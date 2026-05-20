@@ -23,6 +23,8 @@ according to the following docs:
 
 ## tip
 
+* FEATURE: [querying API](https://docs.victoriametrics.com/victorialogs/querying/): set the `VL-Partial-Response` HTTP header in responses from [query endpoints](https://docs.victoriametrics.com/victorialogs/querying/#http-api). The header is set to `true` if the [response is partial](https://docs.victoriametrics.com/victorialogs/querying/#partial-responses) and to `false` if the response is complete. The header is set to `unknown` for streaming queries, which do not buffer the final result in memory. See [#718](https://github.com/VictoriaMetrics/VictoriaLogs/issues/718).
+
 * BUGFIX: [web UI](https://docs.victoriametrics.com/victorialogs/querying/#web-ui): fix downloading logs from a tab that was opened before a VictoriaLogs upgrade. Previously the download could fail with `error loading dynamically imported module` until the page was reloaded. See [#1893](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1893).
 
 ## [v1.55.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.55.0)
