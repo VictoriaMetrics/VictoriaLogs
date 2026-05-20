@@ -136,11 +136,8 @@ func newStorageNode(s *Storage, addr string, ac *promauth.Config, isTLS bool) *s
 	return sn
 }
 
-func (sn *storageNode) runQuery(qctx *logstorage.QueryContext, processBlock func(db *logstorage.DataBlock)) error {
+func (sn *storageNode) runQuery(qctx *logstorage.QueryContext, qsLocal *logstorage.QueryStats, processBlock func(db *logstorage.DataBlock)) error {
 	args := sn.getCommonArgs(QueryProtocolVersion, qctx)
-
-	qsLocal := &logstorage.QueryStats{}
-	defer qctx.QueryStats.UpdateAtomic(qsLocal)
 
 	path := "/internal/rpc/select/query"
 	responseBody, reqURL, err := sn.getResponseBodyForPathAndArgs(qctx.Context, path, args)
@@ -440,12 +437,13 @@ func (s *Storage) runQuery(stopCh <-chan struct{}, qctx *logstorage.QueryContext
 	qctxLocal := qctx.WithContext(ctxWithCancel)
 
 	errs := make([]error, len(s.sns))
+	queryStats := make([]logstorage.QueryStats, len(s.sns))
 
 	var wg sync.WaitGroup
 	for nodeIdx := range s.sns {
 		wg.Go(func() {
 			sn := s.sns[nodeIdx]
-			err := sn.runQuery(qctxLocal, func(db *logstorage.DataBlock) {
+			err := sn.runQuery(qctxLocal, &queryStats[nodeIdx], func(db *logstorage.DataBlock) {
 				writeBlock(uint(nodeIdx), db)
 			})
 			errs[nodeIdx] = sn.handleError(ctxWithCancel, cancel, err, qctx.AllowPartialResponse)
@@ -453,7 +451,19 @@ func (s *Storage) runQuery(stopCh <-chan struct{}, qctx *logstorage.QueryContext
 	}
 	wg.Wait()
 
-	return getFirstError(errs, qctx.AllowPartialResponse)
+	// Update query stats only after all the vlstorage nodes finished query execution,
+	// since the completeness is known only after that.
+	for i := range queryStats {
+		qctx.QueryStats.UpdateAtomic(&queryStats[i])
+	}
+
+	if err := getFirstError(errs, qctx.AllowPartialResponse); err != nil {
+		return err
+	}
+	isPartial := isPartialResponse(errs)
+	qctx.QueryStats.MergeQueryCompleteness(isPartial)
+
+	return nil
 }
 
 // GetFieldNames executes qctx and returns field names seen in results.
@@ -683,6 +693,8 @@ func (s *Storage) getValuesWithHits(qctx *logstorage.QueryContext, limit uint64,
 	if err := getFirstError(errs, qctx.AllowPartialResponse); err != nil {
 		return nil, err
 	}
+	isPartial := isPartialResponse(errs)
+	qctx.QueryStats.MergeQueryCompleteness(isPartial)
 
 	vhs := logstorage.MergeValuesWithHits(results, limit, resetHitsOnLimitExceeded)
 
@@ -822,6 +834,16 @@ func getFirstError(errs []error, allowPartialResponse bool) error {
 
 	err := fmt.Errorf("all the vlstorage nodes are unavailable for querying; a sample error: %w", errs[0])
 	return newStatusBadGatewayError(err)
+}
+
+// isPartialResponse returns true if some of errs are non-nil.
+func isPartialResponse(errs []error) bool {
+	for _, err := range errs {
+		if err != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func newStatusBadGatewayError(err error) error {
