@@ -270,6 +270,10 @@ func (lmp *logMessageProcessor) AddRow(timestamp int64, fields []logstorage.Fiel
 	lmp.lr.MustAdd(lmp.cp.TenantID, timestamp, fields, streamFieldsLen)
 
 	if lmp.cp.Debug {
+		if lmp.lr.RowsCount() == 0 {
+			lmp.lr.ResetKeepSettings()
+			return
+		}
 		s := lmp.lr.GetRowString(0)
 		lmp.lr.ResetKeepSettings()
 		logger.Infof("remoteAddr=%s; requestURI=%s; ignoring log entry because of `debug` arg: %s", lmp.cp.DebugRemoteAddr, lmp.cp.DebugRequestURI, s)
@@ -306,6 +310,10 @@ func (lmp *logMessageProcessor) AddInsertRow(r *logstorage.InsertRow) {
 	lmp.lr.MustAddInsertRow(r)
 
 	if lmp.cp.Debug {
+		if lmp.lr.RowsCount() == 0 {
+			lmp.lr.ResetKeepSettings()
+			return
+		}
 		s := lmp.lr.GetRowString(0)
 		lmp.lr.ResetKeepSettings()
 		logger.Infof("remoteAddr=%s; requestURI=%s; ignoring log entry because of `debug` arg: %s", lmp.cp.DebugRemoteAddr, lmp.cp.DebugRequestURI, s)
