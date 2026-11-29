@@ -225,15 +225,11 @@ func writeJSONObjectKeyValue(w io.Writer, f logstorage.Field, isMultiline bool) 
 }
 
 func getJSONString(s string) string {
-	data, err := json.Marshal(s)
-	if err != nil {
+	var sb strings.Builder
+	e := json.NewEncoder(&sb)
+	e.SetEscapeHTML(false)
+	if err := e.Encode(s); err != nil {
 		panic(fmt.Errorf("unexpected error when marshaling string to JSON: %w", err))
 	}
-	return jsonHTMLReplacer.Replace(string(data))
+	return strings.TrimSuffix(sb.String(), "\n")
 }
-
-var jsonHTMLReplacer = strings.NewReplacer(
-	`\u003c`, "\u003c",
-	`\u003e`, "\u003e",
-	`\u0026`, "\u0026",
-)
