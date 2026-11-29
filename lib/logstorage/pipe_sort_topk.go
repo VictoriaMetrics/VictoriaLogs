@@ -64,6 +64,9 @@ type pipeTopkProcessorShard struct {
 	byColumnsIsTime []bool
 	otherColumns    []Field
 
+	// keptTimestamps is a temporary buffer for the _time values of the rows kept from the current block.
+	keptTimestamps []int64
+
 	// stateSizeBudget is the remaining budget for the whole state size for the shard.
 	// The per-shard budget is provided in chunks from the parent pipeTopkProcessor.
 	stateSizeBudget int
@@ -246,7 +249,35 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 		if slices.Contains(byColumnsIsTime, true) {
 			timestamps = br.getTimestamps()
 		}
-		for rowIdx := range br.rowsLen {
+
+		// The threshold can be used only if the rows contain _time values read from the storage.
+		t := shard.ps.timeSortedNThreshold
+		if !byColumnsIsTime[0] {
+			t = nil
+		}
+		var threshold int64
+		if t != nil {
+			threshold = t.load()
+		}
+		keptTimestamps := shard.keptTimestamps[:0]
+
+		for n := range br.rowsLen {
+			rowIdx := n
+			if t != nil && t.isDesc {
+				// Rows in storage blocks are sorted by _time. Visit them starting from the best rows,
+				// so the remaining rows are rejected without copying them once the heap is full.
+				rowIdx = br.rowsLen - 1 - n
+			}
+
+			timestamp := int64(0)
+			if timestamps != nil {
+				timestamp = timestamps[rowIdx]
+			}
+			if t != nil && t.isWorse(timestamp, threshold) {
+				// Fast path - the row cannot be returned, since the pipe has already seen enough better rows.
+				continue
+			}
+
 			for i, values := range byColumnValues {
 				v := ""
 				if !byColumnsIsTime[i] {
@@ -255,18 +286,23 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 				byColumns[i] = v
 			}
 
-			timestamp := int64(0)
-			if timestamps != nil {
-				timestamp = timestamps[rowIdx]
+			if shard.addRow(br, byColumns, byColumnsIsTime, csOther, rowIdx, timestamp) && t != nil {
+				keptTimestamps = append(keptTimestamps, timestamp)
 			}
-
-			shard.addRow(br, byColumns, byColumnsIsTime, csOther, rowIdx, timestamp)
 		}
 		shard.byColumns = byColumns
+
+		if len(keptTimestamps) > 0 {
+			t.update(keptTimestamps)
+		}
+		shard.keptTimestamps = keptTimestamps
 	}
 }
 
-func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string, byColumnsIsTime []bool, csOther []*blockResultColumn, rowIdx int, timestamp int64) {
+// addRow adds the given row to shard if it is among the best rows.
+//
+// true is returned if the row has been added.
+func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string, byColumnsIsTime []bool, csOther []*blockResultColumn, rowIdx int, timestamp int64) bool {
 	// Construct partition key
 	b := shard.partitionKey[:0]
 	for _, c := range shard.partitionColumns {
@@ -283,7 +319,7 @@ func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string,
 	maxRows := shard.ps.offset + shard.ps.limit
 	if uint64(len(rs.rows)) >= maxRows && !topkLess(shard.ps, r, rs.rows[0]) {
 		// Fast path - nothing to add.
-		return
+		return false
 	}
 
 	// Slow path - add r to rs.
@@ -313,6 +349,7 @@ func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string,
 		rs.rows[0] = r
 		heap.Fix(rs, 0)
 	}
+	return true
 }
 
 func (shard *pipeTopkProcessorShard) getRowsByPartition(partition string) *pipeTopkRows {

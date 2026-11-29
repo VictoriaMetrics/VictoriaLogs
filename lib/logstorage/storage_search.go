@@ -130,6 +130,9 @@ type storageSearchOptions struct {
 	// timeOffset is the offset in nanoseconds, which must be subtracted from the selected _time values
 	// before these values are passed to query pipes.
 	timeOffset int64
+
+	// timeSortedNThreshold is an optional threshold for skipping blocks, which cannot contain rows returned by the query.
+	timeSortedNThreshold *timeSortedNThreshold
 }
 
 // partitionSearchOptions is search options for the partition.
@@ -158,6 +161,9 @@ type partitionSearchOptions struct {
 
 	// hiddenFieldsFilter is the filter of fields, which must be hidden during query
 	hiddenFieldsFilter *prefixfilter.Filter
+
+	// timeSortedNThreshold is an optional threshold for skipping blocks, which cannot contain rows returned by the query.
+	timeSortedNThreshold *timeSortedNThreshold
 }
 
 func (pso *partitionSearchOptions) matchStreamID(sid *streamID) bool {
@@ -227,6 +233,11 @@ func (s *Storage) runQuery(qctx *QueryContext, writeBlock writeBlockResultFunc) 
 
 	sso := s.getSearchOptions(qctx.TenantIDs, q, qctx.HiddenFieldsFilters)
 
+	// If the query contains a `sort by (_time) limit N` pipe (or `first` / `last`),
+	// the pipe shares a threshold with the search, so the search can skip blocks.
+	pipes, t := initTimeSortedNThreshold(q.pipes, sso.timeOffset)
+	sso.timeSortedNThreshold = t
+
 	search := func(stopCh <-chan struct{}, writeBlockToPipes writeBlockResultFunc) error {
 		workersCount := q.GetParallelReaders(s.defaultParallelReaders)
 		s.searchParallel(workersCount, sso, qctx.QueryStats, stopCh, writeBlockToPipes)
@@ -234,7 +245,7 @@ func (s *Storage) runQuery(qctx *QueryContext, writeBlock writeBlockResultFunc) 
 	}
 
 	concurrency := q.GetConcurrency()
-	return runPipes(qctx, q.pipes, search, writeBlock, concurrency)
+	return runPipes(qctx, pipes, search, writeBlock, concurrency)
 }
 
 func (s *Storage) getSearchOptions(tenantIDs []TenantID, q *Query, hiddenFieldsFilters []string) *storageSearchOptions {
@@ -1320,6 +1331,13 @@ func (s *Storage) searchParallel(workersCount int, sso *storageSearchOptions, qs
 						continue
 					}
 
+					th := &bsw.bh.timestampsHeader
+					if bsw.pso.timeSortedNThreshold.canSkipTimeRange(th.minTimestamp, th.maxTimestamp) {
+						// The block cannot contain rows returned by the query, since the threshold has been moved after the block was scheduled.
+						bsw.reset()
+						continue
+					}
+
 					rowsProcessed := bsw.bh.rowsCount
 
 					bs.search(qsLocal, bsw, bm)
@@ -1349,7 +1367,25 @@ func (s *Storage) searchParallel(workersCount int, sso *storageSearchOptions, qs
 	ptws, ptwsDecRef := s.getPartitionsForTimeRange(sso.minTimestamp, sso.maxTimestamp)
 	defer ptwsDecRef()
 
-	// Schedule concurrent search across matching partitions.
+	var psfs []partitionSearchFinalizer
+	if sso.timeSortedNThreshold != nil {
+		psfs = searchPartitionsTimeSortedN(ptws, sso, qs, workCh, stopCh)
+	} else {
+		psfs = searchPartitionsConcurrently(ptws, sso, qs, workCh, stopCh)
+	}
+
+	// Wait until workers finish their work
+	close(workCh)
+	wg.Wait()
+
+	// Finalize partition search
+	for _, psf := range psfs {
+		psf()
+	}
+}
+
+// searchPartitionsConcurrently schedules concurrent search across ptws.
+func searchPartitionsConcurrently(ptws []*partitionWrapper, sso *storageSearchOptions, qs *QueryStats, workCh chan<- *blockSearchWorkBatch, stopCh <-chan struct{}) []partitionSearchFinalizer {
 	psfs := make([]partitionSearchFinalizer, len(ptws))
 	var wgSearchers sync.WaitGroup
 	for idx, ptw := range ptws {
@@ -1365,15 +1401,7 @@ func (s *Storage) searchParallel(workersCount int, sso *storageSearchOptions, qs
 		})
 	}
 	wgSearchers.Wait()
-
-	// Wait until workers finish their work
-	close(workCh)
-	wg.Wait()
-
-	// Finalize partition search
-	for _, psf := range psfs {
-		psf()
-	}
+	return psfs
 }
 
 // getPartitionsForTimeRange returns partitions covered by [minTimestamp, maxTimestamp] time range.
@@ -1450,13 +1478,14 @@ func (pt *partition) getSearchOptions(sso *storageSearchOptions) *partitionSearc
 		f = initStreamFilters(sso.tenantIDs, pt.idb, f)
 	}
 	return &partitionSearchOptions{
-		tenantIDs:          tenantIDs,
-		streamIDs:          streamIDs,
-		minTimestamp:       sso.minTimestamp,
-		maxTimestamp:       sso.maxTimestamp,
-		filter:             f,
-		fieldsFilter:       sso.fieldsFilter,
-		hiddenFieldsFilter: sso.hiddenFieldsFilter,
+		tenantIDs:            tenantIDs,
+		streamIDs:            streamIDs,
+		minTimestamp:         sso.minTimestamp,
+		maxTimestamp:         sso.maxTimestamp,
+		filter:               f,
+		fieldsFilter:         sso.fieldsFilter,
+		hiddenFieldsFilter:   sso.hiddenFieldsFilter,
+		timeSortedNThreshold: sso.timeSortedNThreshold,
 	}
 }
 
@@ -1520,6 +1549,11 @@ func initStreamFilters(tenantIDs []TenantID, idb *indexdb, f filter) filter {
 func (ddb *datadb) search(pso *partitionSearchOptions, qs *QueryStats, workCh chan<- *blockSearchWorkBatch, stopCh <-chan struct{}) partitionSearchFinalizer {
 	// Select parts with data for the given time range
 	pws, pwsDecRef := ddb.getPartsForTimeRange(pso.minTimestamp, pso.maxTimestamp)
+
+	if pso.timeSortedNThreshold != nil {
+		searchPartsTimeSortedN(pws, pso, qs, workCh, stopCh)
+		return pwsDecRef
+	}
 
 	// Apply search to matching parts
 	for _, pw := range pws {
