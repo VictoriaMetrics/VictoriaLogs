@@ -13,14 +13,14 @@ import (
 )
 
 func TestInitTimeSortedNThreshold_Success(t *testing.T) {
-	f := func(qStr string, idxExpected int, nExpected int, isDescExpected bool) {
+	f := func(qStr string, idxExpected int, nExpected int, isDescExpected bool, timeOffsetExpected int64) {
 		t.Helper()
 
 		q, err := ParseQuery(qStr)
 		if err != nil {
 			t.Fatalf("cannot parse [%s]: %s", qStr, err)
 		}
-		pipes, th := initTimeSortedNThreshold(q.pipes, 0)
+		pipes, th := initTimeSortedNThreshold(q.pipes, -q.opts.timeOffset)
 		if th == nil {
 			t.Fatalf("expecting a threshold for [%s]", qStr)
 		}
@@ -29,6 +29,9 @@ func TestInitTimeSortedNThreshold_Success(t *testing.T) {
 		}
 		if th.isDesc != isDescExpected {
 			t.Fatalf("unexpected isDesc; got %v; want %v", th.isDesc, isDescExpected)
+		}
+		if th.timeOffset != timeOffsetExpected {
+			t.Fatalf("unexpected timeOffset for [%s]; got %d; want %d", qStr, th.timeOffset, timeOffsetExpected)
 		}
 
 		// Only the pipe at idxExpected must be replaced with the copy, which has the threshold.
@@ -53,28 +56,34 @@ func TestInitTimeSortedNThreshold_Success(t *testing.T) {
 	}
 
 	// desc direction
-	f("* | sort (_time) desc limit 10", 0, 10, true)
-	f("* | sort by (_time desc) limit 20", 0, 20, true)
-	f(`* | first 10 (_time desc)`, 0, 10, true)
-	f(`* | last 10 (_time)`, 0, 10, true)
+	f("* | sort (_time) desc limit 10", 0, 10, true, 0)
+	f("* | sort by (_time desc) limit 20", 0, 20, true, 0)
+	f(`* | first 10 (_time desc)`, 0, 10, true, 0)
+	f(`* | last 10 (_time)`, 0, 10, true, 0)
 
 	// asc direction
-	f("* | sort (_time) limit 10", 0, 10, false)
-	f("* | sort (_time desc) desc limit 10", 0, 10, false)
+	f("* | sort (_time) limit 10", 0, 10, false, 0)
+	f("* | sort (_time desc) desc limit 10", 0, 10, false, 0)
 
 	// offset
-	f("* | sort (_time) desc offset 5 limit 10", 0, 15, true)
+	f("* | sort (_time) desc offset 5 limit 10", 0, 15, true, 0)
 
 	// rank
-	f("* | sort (_time desc) limit 5 rank as position", 0, 5, true)
+	f("* | sort (_time desc) limit 5 rank as position", 0, 5, true, 0)
 
 	// pipes in front of the sort pipe, which keep _time values
-	f("* | fields _time, x | delete x | sort (_time desc) limit 5", 2, 5, true)
-	f("* | time_add 1h at x | sort (_time desc) limit 5", 1, 5, true)
+	f("* | fields _time, x | delete x | sort (_time desc) limit 5", 2, 5, true, 0)
+	f("* | time_add 1h at x | sort (_time desc) limit 5", 1, 5, true, 0)
+
+	// time offset of the query and time_add on _time shift _time values
+	f("options(time_offset=1h) * | sort (_time desc) limit 5", 0, 5, true, -nsecsPerHour)
+	f("* | time_add 1h | sort (_time desc) limit 5", 1, 5, true, -nsecsPerHour)
+	f("options(time_offset=1h) * | time_add -2h | sort (_time desc) limit 5", 1, 5, true, nsecsPerHour)
+	f("* | time_add 1h | time_add 2h | sort (_time desc) limit 5", 2, 5, true, -3*nsecsPerHour)
 
 	// arbitrary pipes after the sort pipe
-	f("* | sort (_time desc) limit 5 | keep x", 0, 5, true)
-	f("* | sort (_time desc) limit 5 | sort (_time) limit 3", 0, 5, true)
+	f("* | sort (_time desc) limit 5 | keep x", 0, 5, true, 0)
+	f("* | sort (_time desc) limit 5 | sort (_time) limit 3", 0, 5, true, 0)
 }
 
 func TestInitTimeSortedNThreshold_Failure(t *testing.T) {
@@ -110,9 +119,8 @@ func TestInitTimeSortedNThreshold_Failure(t *testing.T) {
 	// partition by
 	f("* | sort (_time desc) limit 5 partition by (x)")
 
-	// pipes in front of the sort pipe, which depend on other rows or change _time values
+	// pipes in front of the sort pipe, which depend on other rows
 	f("* | limit 100 | sort (_time desc) limit 5")
-	f("* | time_add 1h | sort (_time desc) limit 5")
 
 	// the first sort pipe isn't eligible
 	f("* | sort (x) limit 10 | sort (_time desc) limit 5")
@@ -261,6 +269,10 @@ func TestStorageRunQuery_TimeSortedN(t *testing.T) {
 	f := func(q string, isDesc bool) {
 		t.Helper()
 
+		// A single reader processes blocks in the order they are scheduled, so the threshold is updated before the next blocks are scheduled.
+		// With multiple readers, all the blocks may be scheduled before the threshold is updated if the readers are slow.
+		q = "options(parallel_readers=1) " + q
+
 		blocks, blocksExpected := checkTimeSortedNQuery(t, s, tenantID, start, end, q, isDesc)
 		if blocks >= blocksExpected {
 			t.Fatalf("expecting skipped blocks for [%s]; got %d blocks; want less than %d blocks", q, blocks, blocksExpected)
@@ -271,7 +283,6 @@ func TestStorageRunQuery_TimeSortedN(t *testing.T) {
 	f("* | sort by (_time) limit 10", false)
 	f("* | first 10 by (_time desc)", true)
 	f("* | last 10 by (_time)", true)
-	f("options(time_offset=1h) * | sort by (_time desc) limit 10", true)
 
 	// pipes in front of the sort pipe
 	f("* | filter level:error | fields _time, id, app | sort by (_time desc) limit 10", true)
@@ -280,6 +291,10 @@ func TestStorageRunQuery_TimeSortedN(t *testing.T) {
 	// unpack_json converts _time to a string column without changing its values
 	f("* | unpack_json | sort by (_time desc) limit 10", true)
 	f("* | unpack_json | sort by (_time) limit 10", false)
+
+	// time_add shifts _time values by a fixed offset
+	f("* | time_add 1h | sort by (_time desc) limit 10", true)
+	f("* | time_add -1h | sort by (_time) limit 10", false)
 
 	// pipes after the sort pipe
 	f("* | sort by (_time desc) limit 10 | fields _time, id", true)

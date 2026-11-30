@@ -14,8 +14,8 @@ import (
 // initTimeSortedNThreshold attaches a new threshold to the `sort`, `first` or `last` pipe, which orders rows by _time and has a limit.
 // It returns the updated pipes and the threshold.
 //
-// The threshold is attached only if the pipes in front of such a pipe process every row independently of other rows and keep _time values,
-// so these values can be compared to the _time values in the storage.
+// The threshold is attached only if the pipes in front of such a pipe process every row independently of other rows and keep _time values
+// or shift them by a fixed offset (`time_add`), so these values can be compared to the _time values in the storage.
 //
 // timeOffset is subtracted from the _time values read from the storage before passing them to pipes.
 //
@@ -24,8 +24,9 @@ func initTimeSortedNThreshold(pipes []pipe, timeOffset int64) ([]pipe, *timeSort
 	for i, p := range pipes {
 		if p.canReturnTimeSortedNResults() {
 			if pa, ok := p.(*pipeTimeAdd); ok && pa.field == "_time" {
-				// The pipe changes _time values, so they cannot be compared to the _time values in the storage.
-				return pipes, nil
+				// The pipe subtracts pa.offset from _time values in the same way as timeOffset is subtracted,
+				// so add pa.offset to timeOffset.
+				timeOffset = SubInt64NoOverflow(timeOffset, -pa.offset)
 			}
 			continue
 		}
