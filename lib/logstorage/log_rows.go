@@ -101,7 +101,7 @@ func (lr *logRows) reset() {
 
 // needFlush returns true if lr contains too much data, so it must be flushed to the storage.
 func (lr *logRows) needFlush() bool {
-	return len(lr.a.b) > (maxUncompressedBlockSize/8)*7
+	return len(lr.a.b) > (maxUncompressedBlockSize/8)*7 || len(lr.rows) > maxUncompressedBlockSize/100
 }
 
 func (lr *logRows) mustAddRows(src *LogRows) {
