@@ -280,10 +280,6 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 				rowIdx = br.rowsLen - 1 - n
 			}
 
-			timestamp := int64(0)
-			if timestamps != nil {
-				timestamp = timestamps[rowIdx]
-			}
 			if t != nil && t.isWorse(thresholdTimestamps[rowIdx], threshold) {
 				// Fast path - the row cannot be returned, since the pipe has already seen enough better rows.
 				continue
@@ -297,6 +293,10 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 				byColumns[i] = v
 			}
 
+			timestamp := int64(0)
+			if timestamps != nil {
+				timestamp = timestamps[rowIdx]
+			}
 			if shard.addRow(br, byColumns, byColumnsIsTime, csOther, rowIdx, timestamp) && t != nil {
 				keptTimestamps = append(keptTimestamps, thresholdTimestamps[rowIdx])
 			}
