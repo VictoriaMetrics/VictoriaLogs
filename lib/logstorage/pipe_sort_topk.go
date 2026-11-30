@@ -67,6 +67,9 @@ type pipeTopkProcessorShard struct {
 	// keptTimestamps is a temporary buffer for the _time values of the rows kept from the current block.
 	keptTimestamps []int64
 
+	// parsedTimestamps is a temporary buffer for the _time values parsed from a string _time column.
+	parsedTimestamps []int64
+
 	// stateSizeBudget is the remaining budget for the whole state size for the shard.
 	// The per-shard budget is provided in chunks from the parent pipeTopkProcessor.
 	stateSizeBudget int
@@ -250,10 +253,18 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 			timestamps = br.getTimestamps()
 		}
 
-		// The threshold can be used only if the rows contain _time values read from the storage.
 		t := shard.ps.timeSortedNThreshold
-		if !byColumnsIsTime[0] {
-			t = nil
+		thresholdTimestamps := timestamps
+		if t != nil && !byColumnsIsTime[0] {
+			// The pipes in front of the sort pipe keep _time values, but they may convert _time to a string column,
+			// so parse the values back.
+			var ok bool
+			shard.parsedTimestamps, ok = tryParseTimestamps(shard.parsedTimestamps[:0], byColumnValues[0])
+			if ok {
+				thresholdTimestamps = shard.parsedTimestamps
+			} else {
+				t = nil
+			}
 		}
 		var threshold int64
 		if t != nil {
@@ -273,7 +284,7 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 			if timestamps != nil {
 				timestamp = timestamps[rowIdx]
 			}
-			if t != nil && t.isWorse(timestamp, threshold) {
+			if t != nil && t.isWorse(thresholdTimestamps[rowIdx], threshold) {
 				// Fast path - the row cannot be returned, since the pipe has already seen enough better rows.
 				continue
 			}
@@ -287,7 +298,7 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 			}
 
 			if shard.addRow(br, byColumns, byColumnsIsTime, csOther, rowIdx, timestamp) && t != nil {
-				keptTimestamps = append(keptTimestamps, timestamp)
+				keptTimestamps = append(keptTimestamps, thresholdTimestamps[rowIdx])
 			}
 		}
 		shard.byColumns = byColumns

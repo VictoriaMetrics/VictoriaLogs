@@ -238,35 +238,17 @@ func TestStorageRunQuery_TimeSortedN(t *testing.T) {
 		s.DebugFlush()
 	}
 
-	blocksSkipped := false
-	f := func(opts, filter, pipesBefore, sortPipe, pipesAfter string, isDesc bool) {
-		t.Helper()
-
-		q := fmt.Sprintf("%s %s %s | %s %s", opts, filter, pipesBefore, sortPipe, pipesAfter)
-		blocks, blocksExpected := checkTimeSortedNQuery(t, s, tenantID, start, end, q, isDesc)
-		if blocks < blocksExpected {
-			blocksSkipped = true
-		}
-	}
-
+	// The results must be correct for various queries.
 	for _, opts := range []string{"", "options(parallel_readers=1)", "options(parallel_readers=3)", "options(time_offset=1h)"} {
 		for _, filter := range []string{"*", "level:error", `{app="app-1"}`, `{app="app-2"} level:error`} {
 			for _, sortPipe := range []string{"sort by (_time) desc limit 1", "sort by (_time desc) limit 7", "sort by (_time) desc offset 3 limit 50", "first 20 by (_time desc)", "last 20 by (_time)"} {
-				f(opts, filter, "", sortPipe, "", true)
+				checkTimeSortedNQuery(t, s, tenantID, start, end, fmt.Sprintf("%s %s | %s", opts, filter, sortPipe), true)
 			}
 			for _, sortPipe := range []string{"sort by (_time) limit 1", "sort by (_time) offset 3 limit 50", "first 20 by (_time)", "last 20 by (_time desc)"} {
-				f(opts, filter, "", sortPipe, "", false)
+				checkTimeSortedNQuery(t, s, tenantID, start, end, fmt.Sprintf("%s %s | %s", opts, filter, sortPipe), false)
 			}
 		}
 	}
-
-	// pipes in front of the sort pipe
-	f("", "*", "| filter level:error | fields _time, id, app", "sort by (_time desc) limit 10", "", true)
-	f("", "*", "| format '<app>' as x", "sort by (_time) limit 10", "", false)
-
-	// pipes after the sort pipe
-	f("", "*", "", "sort by (_time desc) limit 10", "| fields _time, id", true)
-	f("", "*", "", "sort by (_time desc) limit 10 rank as position", "| filter position:<5", true)
 
 	// The time range of the query ends or starts at the middle of a partition, so the rows outside the time range must be ignored.
 	middleNewer := (end-nsecsPerDay)/nsecsPerDay*nsecsPerDay + nsecsPerDay/2
@@ -274,9 +256,34 @@ func TestStorageRunQuery_TimeSortedN(t *testing.T) {
 	checkTimeSortedNQuery(t, s, tenantID, start, middleNewer, "* | sort by (_time desc) limit 10", true)
 	checkTimeSortedNQuery(t, s, tenantID, middleOlder, end, "* | sort by (_time) limit 10", false)
 
-	if !blocksSkipped {
-		t.Fatalf("expecting skipped blocks")
+	// The following queries need a small part of the rows, which are spread among many blocks,
+	// so they must skip blocks in addition to returning correct results.
+	f := func(q string, isDesc bool) {
+		t.Helper()
+
+		blocks, blocksExpected := checkTimeSortedNQuery(t, s, tenantID, start, end, q, isDesc)
+		if blocks >= blocksExpected {
+			t.Fatalf("expecting skipped blocks for [%s]; got %d blocks; want less than %d blocks", q, blocks, blocksExpected)
+		}
 	}
+
+	f("* | sort by (_time desc) limit 10", true)
+	f("* | sort by (_time) limit 10", false)
+	f("* | first 10 by (_time desc)", true)
+	f("* | last 10 by (_time)", true)
+	f("options(time_offset=1h) * | sort by (_time desc) limit 10", true)
+
+	// pipes in front of the sort pipe
+	f("* | filter level:error | fields _time, id, app | sort by (_time desc) limit 10", true)
+	f("* | format '<app>' as x | sort by (_time) limit 10", false)
+
+	// unpack_json converts _time to a string column without changing its values
+	f("* | unpack_json | sort by (_time desc) limit 10", true)
+	f("* | unpack_json | sort by (_time) limit 10", false)
+
+	// pipes after the sort pipe
+	f("* | sort by (_time desc) limit 10 | fields _time, id", true)
+	f("* | sort by (_time desc) limit 10 rank as position | filter position:<5", true)
 }
 
 func TestStorageRunQuery_TimeSortedN_OverlappingParts(t *testing.T) {
