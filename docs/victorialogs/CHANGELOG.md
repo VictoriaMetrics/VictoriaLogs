@@ -24,6 +24,7 @@ according to the following docs:
 ## tip
 
 * BUGFIX: [web UI](https://docs.victoriametrics.com/victorialogs/querying/#web-ui): fix downloading logs from a tab that was opened before a VictoriaLogs upgrade. Previously the download could fail with `error loading dynamically imported module` until the page was reloaded. See [#1893](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1893).
+* BUGFIX: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): properly apply `field:*`, regexp, `seq(...)` and `string_range(...)` filters inside [`stats ... if (...)`](https://docs.victoriametrics.com/victorialogs/logsql/#stats-with-additional-filters) and other pipes to fields stored as integers. Previously such filters could skip all the rows in blocks where the field was stored as an integer column. See [#1985](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1985).
 
 ## [v1.55.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.55.0)
 

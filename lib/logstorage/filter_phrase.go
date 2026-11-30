@@ -370,46 +370,10 @@ func applyToBlockResultGeneric(br *blockResult, bm *bitmap, fieldName, phrase st
 			return bb.B[n] == 1
 		})
 		bbPool.Put(bb)
-	case valueTypeUint8:
-		n, ok := tryParseUint64(phrase)
-		if !ok || n >= (1<<8) {
-			bm.resetBits()
-			return
-		}
-		matchColumnByPhraseGeneric(br, bm, c, phrase, matchFunc)
-	case valueTypeUint16:
-		n, ok := tryParseUint64(phrase)
-		if !ok || n >= (1<<16) {
-			bm.resetBits()
-			return
-		}
-		matchColumnByPhraseGeneric(br, bm, c, phrase, matchFunc)
-	case valueTypeUint32:
-		n, ok := tryParseUint64(phrase)
-		if !ok || n >= (1<<32) {
-			bm.resetBits()
-			return
-		}
-		matchColumnByPhraseGeneric(br, bm, c, phrase, matchFunc)
-	case valueTypeUint64:
-		_, ok := tryParseUint64(phrase)
-		if !ok {
-			bm.resetBits()
-			return
-		}
-		matchColumnByPhraseGeneric(br, bm, c, phrase, matchFunc)
-	case valueTypeInt64:
-		_, ok := tryParseInt64(phrase)
-		if !ok {
-			bm.resetBits()
-			return
-		}
-		matchColumnByPhraseGeneric(br, bm, c, phrase, matchFunc)
-	case valueTypeFloat64:
-		matchColumnByPhraseGeneric(br, bm, c, phrase, matchFunc)
-	case valueTypeIPv4:
-		matchColumnByPhraseGeneric(br, bm, c, phrase, matchFunc)
-	case valueTypeTimestampISO8601:
+	case valueTypeUint8, valueTypeUint16, valueTypeUint32, valueTypeUint64, valueTypeInt64,
+		valueTypeFloat64, valueTypeIPv4, valueTypeTimestampISO8601:
+		// Do not try parsing the phrase as a number here, since matchFunc may match
+		// a part of the value (prefix, substring, regexp, etc.) or an empty phrase.
 		matchColumnByPhraseGeneric(br, bm, c, phrase, matchFunc)
 	default:
 		logger.Panicf("FATAL: unknown valueType=%d", c.valueType)
