@@ -81,7 +81,9 @@ func GetCommonParams(r *http.Request) (*CommonParams, error) {
 	debugRequestURI := ""
 	debugRemoteAddr := ""
 	if debug {
-		debugRequestURI = httpserver.GetRequestURI(r)
+		// Do not use httpserver.GetRequestURI(), since it reads the request body with logs.
+		// See https://github.com/VictoriaMetrics/VictoriaLogs/issues/1816
+		debugRequestURI = r.RequestURI
 		debugRemoteAddr = httpserver.GetQuotedRemoteAddr(r)
 	}
 
