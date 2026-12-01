@@ -67,6 +67,10 @@ type pipeTopkProcessorShard struct {
 	// otherNames contains the names of csOther.
 	// Rows (pipeTopkRow) added to the heap usually come from blocks with the same columns,
 	// so they share this slice instead of copying the names for every row.
+	//
+	// It is reset to nil when a block comes with other columns.
+	// It is allocated when the next row is added to the heap,
+	// so blocks without added rows don't allocate it.
 	otherNames []string
 
 	// keptTimestamps is a temporary buffer for the _time values of the rows kept from the current block.
@@ -188,6 +192,12 @@ func (r *pipeTopkRow) sizeBytes() int {
 	}
 	n += len(r.otherValues) * int(unsafe.Sizeof(r.otherValues[0]))
 
+	// otherNames is shared among rows, but it is counted for every row, so its size is released when the row is dropped.
+	for _, name := range r.otherNames {
+		n += len(name)
+	}
+	n += len(r.otherNames) * int(unsafe.Sizeof(r.otherNames[0]))
+
 	return n
 }
 
@@ -213,7 +223,9 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 			byColumnValues = append(byColumnValues, values)
 		}
 		shard.byColumnValues = byColumnValues
-		shard.setOtherNames(cs)
+		if !areSameColumns(cs, shard.otherNames) {
+			shard.otherNames = nil
+		}
 
 		byColumns := slicesutil.SetLength(shard.byColumns, 1)
 		byColumnsIsTime := slicesutil.SetLength(shard.byColumnsIsTime, 1)
@@ -266,7 +278,9 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 			}
 		}
 		shard.csOther = csOther
-		shard.setOtherNames(csOther)
+		if !areSameColumns(csOther, shard.otherNames) {
+			shard.otherNames = nil
+		}
 
 		// add rows to shard
 		byColumns := slicesutil.SetLength(shard.byColumns, len(byFields))
@@ -362,6 +376,14 @@ func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string,
 		otherValues[i] = c.getValueAtRow(br, rowIdx)
 	}
 	shard.otherValues = otherValues
+	if shard.otherNames == nil {
+		// Allocate a new slice, since the previously added rows refer to the previous one.
+		names := make([]string, len(csOther))
+		for i, c := range csOther {
+			names[i] = strings.Clone(c.name)
+		}
+		shard.otherNames = names
+	}
 	r.otherNames = shard.otherNames
 	r.otherValues = otherValues
 
@@ -383,23 +405,6 @@ func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string,
 		heap.Fix(rs, 0)
 	}
 	return true
-}
-
-// setOtherNames updates shard.otherNames to the names of cs. The current slice is kept if the names are the same.
-func (shard *pipeTopkProcessorShard) setOtherNames(cs []*blockResultColumn) {
-	if areSameColumns(cs, shard.otherNames) {
-		return
-	}
-
-	// Allocate a new slice, since the previously added rows refer to the current one.
-	names := make([]string, len(cs))
-	n := 0
-	for i, c := range cs {
-		names[i] = strings.Clone(c.name)
-		n += len(c.name)
-	}
-	shard.otherNames = names
-	shard.stateSizeBudget -= n + len(names)*int(unsafe.Sizeof(names[0]))
 }
 
 func (shard *pipeTopkProcessorShard) getRowsByPartition(partition string) *pipeTopkRows {
