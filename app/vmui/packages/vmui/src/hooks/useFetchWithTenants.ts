@@ -32,20 +32,8 @@ export const useFetchWithTenants = () => {
       headers.set("AccountID", accountID);
       headers.set("ProjectID", projectID);
     } else {
-      url.pathname = url.pathname.replace(
-        "/select/logsql/",
-        "/select/multitenant/logsql/"
-      );
-
-      const tenantExtraFilters = tenants.map(tenant => {
-        const [accountID, projectID] = tenant.split(":");
-        return `vl_account_id=${accountID}, vl_project_id=${projectID}`;
-      });
-
-      tenants.length && body.append(
-        "extra_stream_filters",
-        `{${tenantExtraFilters.join(" or ")}}`
-      );
+      headers.set("AccountID", "multitenant");
+      tenants.length && url.searchParams.set("tenant_ids", tenants.join(","));
     }
 
     return fetch(url, { ...init, headers, body });
