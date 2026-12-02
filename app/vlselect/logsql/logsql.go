@@ -918,6 +918,13 @@ func ProcessStatsQueryRangeRequest(ctx context.Context, w http.ResponseWriter, r
 		return
 	}
 
+	// Obtain series limit
+	seriesLimit, err := getPositiveInt(r, "series_limit")
+	if err != nil {
+		sendPrometheusError(w, r, err)
+		return
+	}
+
 	labelFields, err := ca.q.GetStatsLabelsAddGroupingByTime(step, offset)
 	if err != nil {
 		sendPrometheusError(w, r, err)
@@ -926,6 +933,7 @@ func ProcessStatsQueryRangeRequest(ctx context.Context, w http.ResponseWriter, r
 
 	m := make(map[string]*statsSeries)
 	var mLock sync.Mutex
+	counterSeries := 0
 
 	addPoint := func(name string, columnIdx int, labels []logstorage.Field, p statsPoint) {
 		dst := encoding.MarshalUint32(nil, uint32(columnIdx))
@@ -935,15 +943,18 @@ func ProcessStatsQueryRangeRequest(ctx context.Context, w http.ResponseWriter, r
 
 		mLock.Lock()
 		ss := m[key]
-		if ss == nil {
+		if ss == nil && (seriesLimit == 0 || counterSeries < seriesLimit) {
 			ss = &statsSeries{
 				key:    key,
 				Name:   name,
 				Labels: labels,
 			}
 			m[key] = ss
+			counterSeries++
 		}
-		ss.Points = append(ss.Points, p)
+		if ss != nil {
+			ss.Points = append(ss.Points, p)
+		}
 		mLock.Unlock()
 	}
 
