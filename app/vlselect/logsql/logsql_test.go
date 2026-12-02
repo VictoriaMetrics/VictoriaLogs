@@ -62,6 +62,68 @@ func TestParseExtraFilters_Failure(t *testing.T) {
 	f(strings.Repeat("a", maxQueryLen.IntN()+1))
 }
 
+func TestParseTenantIDsFilter_Success(t *testing.T) {
+	tenantIDs := []logstorage.TenantID{
+		{AccountID: 42, ProjectID: 0},
+		{AccountID: 42, ProjectID: 1},
+		{AccountID: 43, ProjectID: 0},
+		{AccountID: 43, ProjectID: 5},
+	}
+
+	f := func(s, resultExpected string, matchingTenantIDsExpected []logstorage.TenantID) {
+		t.Helper()
+
+		f, err := parseTenantIDsFilter(s)
+		if err != nil {
+			t.Fatalf("unexpected error in parseTenantIDsFilter: %s", err)
+		}
+		result := f.String()
+		if result != resultExpected {
+			t.Fatalf("unexpected result\ngot\n%s\nwant\n%s", result, resultExpected)
+		}
+
+		var matchingTenantIDs []logstorage.TenantID
+		for _, tenantID := range tenantIDs {
+			if f.MatchTenantID(tenantID) {
+				matchingTenantIDs = append(matchingTenantIDs, tenantID)
+			}
+		}
+		if !reflect.DeepEqual(matchingTenantIDs, matchingTenantIDsExpected) {
+			t.Fatalf("unexpected matching tenants\ngot\n%v\nwant\n%v", matchingTenantIDs, matchingTenantIDsExpected)
+		}
+	}
+
+	f(`42:1`, `vl_account_id:=42 vl_project_id:=1`, []logstorage.TenantID{tenantIDs[1]})
+	f(`42`, `vl_account_id:=42 vl_project_id:=0`, []logstorage.TenantID{tenantIDs[0]})
+	f(`43:*`, `vl_account_id:=43`, []logstorage.TenantID{tenantIDs[2], tenantIDs[3]})
+	f(`42:0,042:1,43:*`, `vl_account_id:=42 vl_project_id:=0 or vl_account_id:=42 vl_project_id:=1 or vl_account_id:=43`, tenantIDs)
+	f(`44:*`, `vl_account_id:=44`, nil)
+}
+
+func TestParseTenantIDsFilter_Failure(t *testing.T) {
+	f := func(s string) {
+		t.Helper()
+
+		_, err := parseTenantIDsFilter(s)
+		if err == nil {
+			t.Fatalf("expecting non-nil error")
+		}
+	}
+
+	f(``)
+	f(`,`)
+	f(`42,`)
+	f(`foo`)
+	f(`*`)
+	f(`*:0`)
+	f(`42:`)
+	f(`42:foo`)
+	f(`42:0:1`)
+	f(`42:0, 43:0`)
+	f(`-1:0`)
+	f(`4294967296:0`)
+}
+
 func TestParseExtraStreamFilters_Success(t *testing.T) {
 	f := func(s, resultExpected string) {
 		t.Helper()

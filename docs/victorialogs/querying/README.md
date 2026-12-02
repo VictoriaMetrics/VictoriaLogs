@@ -149,6 +149,9 @@ for log messages at `(AccountID=12, ProjectID=34)` tenant:
 curl http://localhost:9428/select/logsql/query -H 'AccountID: 12' -H 'ProjectID: 34' -d 'query=error'
 ```
 
+Pass `AccountID: multitenant` request header for querying multiple tenants in a single request.
+See [multitenancy docs](https://docs.victoriametrics.com/victorialogs/#multitenant-querying) for details.
+
 The number of requests to `/select/logsql/query` can be [monitored](https://docs.victoriametrics.com/victorialogs/metrics/)
 with [`vl_http_requests_total{path="/select/logsql/query"}`](https://docs.victoriametrics.com/victorialogs/metrics/#vl_http_requests_total) metric.
 
@@ -956,9 +959,16 @@ See also:
 VictoriaLogs provides `/select/tenant_ids?start=<start>&end=<end>` endpoint, which returns [tenant ids](https://docs.victoriametrics.com/victorialogs/#multitenancy)
 for the ingested logs on the given `[<start> ... <end>)` time range.
 
-This endpoint must be called with empty `AccountID` request header for security reasons - this prevents from unauthorized calls for this endpoint
-from clients who have access to the specified `AccountID` tenant. This can be enforced at `vmauth` side
-according to [these docs](https://docs.victoriametrics.com/victoriametrics/vmauth/#modifying-http-headers).
+If the request contains `AccountID` and `ProjectID` request headers, then only the given tenant is returned,
+since it is the only tenant, which can be queried with these headers. The `AccountID: multitenant` request header returns all the tenants.
+The tenants listed in the [`tenant_ids`](https://docs.victoriametrics.com/victorialogs/#multitenant-querying) query arg without `*`, such as `tenant_ids=12:0,13:1`,
+are returned even if they have no logs on the given time range.
+
+The returned tenants can be limited via [`tenant_ids`](https://docs.victoriametrics.com/victorialogs/#multitenant-querying),
+[`extra_filters` and `extra_stream_filters`](https://docs.victoriametrics.com/victorialogs/querying/#extra-filters) query args.
+Only `vl_account_id` and `vl_project_id` filters, including such labels in stream filters, are taken into account in `extra_filters` and `extra_stream_filters`.
+This allows hiding the tenants, which cannot be queried by the user, at `vmauth` side.
+See [these docs](https://docs.victoriametrics.com/victorialogs/security-and-lb/#multitenant-access-control) for details.
 
 Example response returned by the `/select/tenant_ids` endpoint:
 

@@ -19,14 +19,16 @@ type QueryOpts struct {
 	AccountID string
 	ProjectID string
 
-	Timeout       string
-	Start         string
-	End           string
-	Limit         string
-	Offset        string
-	SortDirection string
-	ExtraFilters  []string
-	Format        string
+	Timeout            string
+	Start              string
+	End                string
+	Limit              string
+	Offset             string
+	SortDirection      string
+	ExtraFilters       []string
+	ExtraStreamFilters []string
+	TenantIDs          []string
+	Format             string
 }
 
 func (qos *QueryOpts) asURLValues() url.Values {
@@ -38,6 +40,8 @@ func (qos *QueryOpts) asURLValues() url.Values {
 	addNonEmpty(uv, "offset", qos.Offset)
 	addNonEmpty(uv, "sort_direction", qos.SortDirection)
 	addNonEmpty(uv, "extra_filters", qos.ExtraFilters...)
+	addNonEmpty(uv, "extra_stream_filters", qos.ExtraStreamFilters...)
+	addNonEmpty(uv, "tenant_ids", qos.TenantIDs...)
 	addNonEmpty(uv, "format", qos.Format)
 	return uv
 }
