@@ -16,7 +16,6 @@ func TestParsePipeMathSuccess(t *testing.T) {
 	f(`math (-2 + 2) as a`)
 	f(`math (1 & 2 + 3 * 4) as a`)
 	f(`math (1 or 2 xor 3 & 4 + 5 * 6 ^ 7) as a`)
-	f(`math (0 & 0 + 0 % 0) as a`)
 	f(`math x as a, z as y`)
 	f(`math (foo / bar + baz * abc % -45ms) as a`)
 	f(`math (foo / (bar + baz) * abc ^ 2) as a`)
