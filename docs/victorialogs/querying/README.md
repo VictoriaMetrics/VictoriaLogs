@@ -580,7 +580,7 @@ and the given optional timezone offset specified in the `<offset>`.
 The stats is returned in the format compatible with [Prometheus querying API](https://prometheus.io/docs/prometheus/latest/querying/api/#range-queries).
 
 The endpoint accepts an optional `series_limit` query argument for limiting the number of returned time series. This is useful for sampling a small number of result series
-from high-cardinality stats queries. If `series_limit` is not set or is set to `0`, then all the series are returned.
+from high-cardinality stats queries. The selected series may vary between requests because their order is not deterministic. If `series_limit` is not set or is set to `0`, then all the series are returned.
 
 {{% available_from "#" %}}
 
