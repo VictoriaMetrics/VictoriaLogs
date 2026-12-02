@@ -441,8 +441,7 @@ func deleteHandler(w http.ResponseWriter, r *http.Request, path string) {
 }
 
 func processDeleteRunTaskRequest(ctx context.Context, w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, fmt.Sprintf("Only POST method is allowed; got %s.", r.Method), http.StatusMethodNotAllowed)
+	if !httpserver.CheckCSRF(w, r) {
 		return
 	}
 
@@ -474,6 +473,10 @@ func processDeleteRunTaskRequest(ctx context.Context, w http.ResponseWriter, r *
 }
 
 func processDeleteStopTaskRequest(ctx context.Context, w http.ResponseWriter, r *http.Request) {
+	if !httpserver.CheckCSRF(w, r) {
+		return
+	}
+
 	taskID := r.FormValue("task_id")
 	if taskID == "" {
 		httpserver.Errorf(w, r, "missing task_id arg")

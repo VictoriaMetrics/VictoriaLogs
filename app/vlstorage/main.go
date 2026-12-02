@@ -279,8 +279,7 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 
-	if strings.HasPrefix(path, "/internal/") && r.Method != "POST" {
-		http.Error(w, fmt.Sprintf("Only POST method is allowed; got %s.", r.Method), http.StatusMethodNotAllowed)
+	if strings.HasPrefix(path, "/internal/") && !httpserver.CheckCSRF(w, r) {
 		return true
 	}
 

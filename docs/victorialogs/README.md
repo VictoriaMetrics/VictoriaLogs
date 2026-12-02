@@ -393,7 +393,7 @@ The following HTTP endpoints are exposed at `http://victoria-logs:9428/` in this
   rewrites all the stored logs. That's why it isn't recommended to delete logs on a frequent basis - it is intended for rare exceptional cases
   such as GDPR compliance or removal of accidentally written security-sensitive data.
 
-- `/delete/stop_task?task_id=<id>` - cancels the deletion task with the given `<id>`. If the canceled task was already running,
+- `POST /delete/stop_task?task_id=<id>` - cancels the deletion task with the given `<id>`. If the canceled task was already running,
   then it doesn't restore already deleted data.
 
 - `/delete/active_tasks` - returns a JSON array with the following information about active deletion tasks:
