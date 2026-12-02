@@ -143,6 +143,21 @@ func testMultitenantQuery(t *testing.T, sut multitenantQueryApp) {
 		`{"_msg":"c1","vl_account_id":"2","vl_project_id":"21"}`,
 	})
 
+	// `*` matches any AccountID
+	f(`*`, apptest.QueryOpts{
+		AccountID: "multitenant",
+		TenantIDs: []string{"*:12,2:*"},
+	}, []string{
+		`{"_msg":"b1","vl_account_id":"1","vl_project_id":"12"}`,
+		`{"_msg":"c1","vl_account_id":"2","vl_project_id":"21"}`,
+	})
+	f(`*`, apptest.QueryOpts{
+		AccountID: "multitenant",
+		TenantIDs: []string{"*:*", "1:12"},
+	}, []string{
+		`{"_msg":"b1","vl_account_id":"1","vl_project_id":"12"}`,
+	})
+
 	// multiple tenant_ids args are combined with AND
 	f(`*`, apptest.QueryOpts{
 		AccountID: "multitenant",
@@ -196,6 +211,15 @@ func testMultitenantQuery(t *testing.T, sut multitenantQueryApp) {
 		AccountID: "1",
 		ProjectID: "11",
 		TenantIDs: []string{"1:11,2:21"},
+	}, []string{
+		`{"_msg":"a1"}`,
+		`{"_msg":"a2"}`,
+	})
+
+	f(`*`, apptest.QueryOpts{
+		AccountID: "1",
+		ProjectID: "11",
+		TenantIDs: []string{"*:11"},
 	}, []string{
 		`{"_msg":"a1"}`,
 		`{"_msg":"a2"}`,
@@ -261,6 +285,9 @@ func testMultitenantQuery(t *testing.T, sut multitenantQueryApp) {
 	fTenantIDs(apptest.QueryOpts{
 		AccountID: "multitenant",
 		TenantIDs: []string{"1:*,2:21", "1:11,2:*"},
+	}, `[{"account_id":1,"project_id":11},{"account_id":2,"project_id":21}]`)
+	fTenantIDs(apptest.QueryOpts{
+		TenantIDs: []string{"*:11,*:21"},
 	}, `[{"account_id":1,"project_id":11},{"account_id":2,"project_id":21}]`)
 	fTenantIDs(apptest.QueryOpts{
 		ExtraFilters: []string{"vl_project_id:21"},

@@ -1787,9 +1787,7 @@ func parseExtraFiltersArgs(r *http.Request) ([]*logstorage.Filter, error) {
 	return filters, nil
 }
 
-// parseTenantIDsFilter converts a comma-separated list of tenants such as `42:0,42:*,43` into a filter over vl_account_id and vl_project_id fields.
-//
-// `42:*` means all the projects for the account 42, while `43` means `43:0`.
+// parseTenantIDsFilter converts a comma-separated list of tenants such as `42:0,42:*,*:1,43` into a filter over vl_account_id and vl_project_id fields.
 func parseTenantIDsFilter(s string) (*logstorage.Filter, error) {
 	if s == "" {
 		// Do not treat an empty arg as all the tenants, since this may give access to all the tenants
@@ -1802,23 +1800,31 @@ func parseTenantIDsFilter(s string) (*logstorage.Filter, error) {
 	for _, entry := range tenants {
 		accountIDStr, projectIDStr, found := strings.Cut(entry, ":")
 
-		accountID, err := strconv.ParseUint(accountIDStr, 10, 32)
-		if err != nil {
-			return nil, fmt.Errorf("cannot parse AccountID from %q at `tenant_ids=%s`: %w", entry, s, err)
-		}
-		if projectIDStr == "*" {
-			a = append(a, fmt.Sprintf("vl_account_id:=%d", accountID))
-			continue
-		}
-
-		projectID := uint64(0)
-		if found {
-			projectID, err = strconv.ParseUint(projectIDStr, 10, 32)
+		var filters []string
+		// `*` without `:ProjectID` isn't allowed.
+		if accountIDStr != "*" || !found {
+			accountID, err := strconv.ParseUint(accountIDStr, 10, 32)
 			if err != nil {
-				return nil, fmt.Errorf("cannot parse ProjectID from %q at `tenant_ids=%s`: %w", entry, s, err)
+				return nil, fmt.Errorf("cannot parse AccountID from %q at `tenant_ids=%s`: %w", entry, s, err)
 			}
+			filters = append(filters, fmt.Sprintf("vl_account_id:=%d", accountID))
 		}
-		a = append(a, fmt.Sprintf("(vl_account_id:=%d vl_project_id:=%d)", accountID, projectID))
+		if projectIDStr != "*" {
+			projectID := uint64(0)
+			if found {
+				var err error
+				projectID, err = strconv.ParseUint(projectIDStr, 10, 32)
+				if err != nil {
+					return nil, fmt.Errorf("cannot parse ProjectID from %q at `tenant_ids=%s`: %w", entry, s, err)
+				}
+			}
+			filters = append(filters, fmt.Sprintf("vl_project_id:=%d", projectID))
+		}
+		if len(filters) == 0 {
+			// `*:*` matches all the tenants.
+			return logstorage.ParseFilter("*")
+		}
+		a = append(a, "("+strings.Join(filters, " ")+")")
 	}
 	return logstorage.ParseFilter(strings.Join(a, " or "))
 }

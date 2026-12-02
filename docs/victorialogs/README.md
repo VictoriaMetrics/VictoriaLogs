@@ -517,7 +517,8 @@ Pass `AccountID: multitenant` request header to `/select/logsql/*` endpoints for
 The `ProjectID` request header is ignored in this case.
 
 Use `tenant_ids` query arg for selecting the needed tenants. It accepts a comma-separated list of tenants in the form `AccountID:ProjectID`.
-`AccountID:*` selects all the projects for the given `AccountID`, while `AccountID` without `:ProjectID` means `AccountID:0`.
+Either part can be `*` for matching any value: `AccountID:*` selects all the projects for the given `AccountID`, `*:ProjectID` selects the given `ProjectID` for all the accounts,
+and `*:*` selects all the tenants. `AccountID` without `:ProjectID` means `AccountID:0`.
 For example, the following query searches logs containing the `error` word across the `(AccountID=12, ProjectID=34)` tenant and all the projects of the `AccountID=13`:
 
 ```sh

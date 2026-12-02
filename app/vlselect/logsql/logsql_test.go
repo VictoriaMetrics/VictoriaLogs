@@ -98,6 +98,10 @@ func TestParseTenantIDsFilter_Success(t *testing.T) {
 	f(`43:*`, `vl_account_id:=43`, []logstorage.TenantID{tenantIDs[2], tenantIDs[3]})
 	f(`42:0,042:1,43:*`, `vl_account_id:=42 vl_project_id:=0 or vl_account_id:=42 vl_project_id:=1 or vl_account_id:=43`, tenantIDs)
 	f(`44:*`, `vl_account_id:=44`, nil)
+	f(`*:5`, `vl_project_id:=5`, []logstorage.TenantID{tenantIDs[3]})
+	f(`*:*`, `*`, tenantIDs)
+	f(`42:1,*:*`, `*`, tenantIDs)
+	f(`44:*,*:0`, `vl_account_id:=44 or vl_project_id:=0`, []logstorage.TenantID{tenantIDs[0], tenantIDs[2]})
 }
 
 func TestParseTenantIDsFilter_Failure(t *testing.T) {
@@ -115,7 +119,9 @@ func TestParseTenantIDsFilter_Failure(t *testing.T) {
 	f(`42,`)
 	f(`foo`)
 	f(`*`)
-	f(`*:0`)
+	f(`*:`)
+	f(`*:foo`)
+	f(`**:0`)
 	f(`42:`)
 	f(`42:foo`)
 	f(`42:0:1`)
