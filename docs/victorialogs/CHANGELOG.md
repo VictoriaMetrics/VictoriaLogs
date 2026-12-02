@@ -23,6 +23,10 @@ according to the following docs:
 
 ## tip
 
+**Update note:** [log deletion](https://docs.victoriametrics.com/victorialogs/#how-to-delete-logs): `/delete/stop_task` no longer accepts `GET` requests. Use `POST` instead.
+
+* SECURITY: reject cross-origin browser requests at state-changing HTTP endpoints: `/delete/run_task`, `/delete/stop_task`, `/internal/force_merge`, `/internal/force_flush`, `/internal/rpc/force_flush`, `/internal/log_new_streams`, `/internal/partition/*`, `/internal/rpc/select/*` and `/internal/rpc/delete/*`, and reject `GET` requests at `/delete/stop_task`. Previously, a malicious web page could trigger these endpoints through the browser of a user logged in via [vmauth SSO](https://docs.victoriametrics.com/victoriametrics/vmauth/#single-sign-on-sso) or another cookie-based authenticating proxy. Non-browser clients such as `curl` don't send `Origin` and `Sec-Fetch-Site` headers, so the cross-origin check doesn't affect them. See [GHSA-xf94-7395-3395](https://github.com/VictoriaMetrics/VictoriaMetrics/security/advisories/GHSA-xf94-7395-3395).
+
 * FEATURE: all VictoriaLogs components: publish [Docker images](https://hub.docker.com/u/victoriametrics) for the `linux/s390x` [IBM Z](https://en.wikipedia.org/wiki/IBM_Z) architecture. See [VictoriaMetrics#12152](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12152).
 * FEATURE: [alerts](https://github.com/VictoriaMetrics/VictoriaLogs/blob/master/deployment/docker/rules): add the `ProcessNearMaxMapCount` alerting rule, which fires when the number of memory-mapped files gets close to the `vm.max_map_count` limit. VictoriaLogs crashes with the `cannot mmap` error when the limit is reached. See [#1991](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1991).
 * FEATURE: [dashboards/single](https://grafana.com/grafana/dashboards/22084) and [dashboards/cluster](https://grafana.com/grafana/dashboards/23274): add the `Memory-mapped files` panel to the `Resource usage` section. The panel shows the number of memory-mapped files and the `vm.max_map_count` limit. See [#1991](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1991).
