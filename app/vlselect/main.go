@@ -294,6 +294,7 @@ func logRequestErrorIfNeeded(ctx context.Context, w http.ResponseWriter, r *http
 	case context.DeadlineExceeded:
 		err = &httpserver.ErrorWithStatusCode{
 			Err: fmt.Errorf("the request couldn't be executed in %.3f seconds; possible solutions: "+
+				"to optimize the query according to https://docs.victoriametrics.com/victorialogs/logsql/#performance-tips; "+
 				"to increase -search.maxQueryDuration=%s; to pass bigger value to 'timeout' query arg", time.Since(startTime).Seconds(), maxQueryDuration),
 			StatusCode: http.StatusServiceUnavailable,
 		}
