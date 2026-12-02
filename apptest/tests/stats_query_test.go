@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -168,6 +169,69 @@ func TestStatsQueryHistogram(t *testing.T) {
 	}
 	if response != responseExpected {
 		t.Fatalf("unexpected response\ngot\n%s\nwant\n%s", response, responseExpected)
+	}
+}
+
+func TestVlsingleStatsQueryRange_SeriesLimit(t *testing.T) {
+	tc := apptest.NewTestCase(t)
+	defer tc.Stop()
+
+	sut := tc.MustStartDefaultVlsingle()
+
+	records := []string{
+		`{"_msg":"a","_time":"2025-01-01T00:00:00Z","x":"1"}`,
+		`{"_msg":"b","_time":"2025-01-01T00:00:01Z","x":"2"}`,
+		`{"_msg":"c","_time":"2025-01-01T00:00:02Z","x":"3"}`,
+	}
+	sut.JSONLineWrite(t, records, apptest.IngestOpts{})
+	sut.ForceFlush(t)
+
+	countSeries := func(body string) int {
+		t.Helper()
+		var resp struct {
+			Data struct {
+				Result []json.RawMessage `json:"result"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(body), &resp); err != nil {
+			t.Fatalf("cannot unmarshal response: %s", err)
+		}
+		return len(resp.Data.Result)
+	}
+
+	opts := apptest.StatsQueryRangeOpts{
+		Start: "2025-01-01T00:00:00Z",
+		End:   "2025-01-01T00:05:00Z",
+		Step:  "5m",
+	}
+
+	// no series_limit - all 3 series returned
+	result, status := sut.StatsQueryRangeRaw(t, `* | stats by (x) count() q`, opts)
+	if status != http.StatusOK {
+		t.Fatalf("unexpected status; got %d; want %d", status, http.StatusOK)
+	}
+	if n := countSeries(result); n != 3 {
+		t.Fatalf("unexpected number of series; got %d; want %d", n, 3)
+	}
+
+	// series_limit=1 - only 1 series returned
+	opts.SeriesLimit = "1"
+	result, status = sut.StatsQueryRangeRaw(t, `* | stats by (x) count() q`, opts)
+	if status != http.StatusOK {
+		t.Fatalf("unexpected status; got %d; want %d", status, http.StatusOK)
+	}
+	if n := countSeries(result); n != 1 {
+		t.Fatalf("unexpected number of series; got %d; want %d", n, 1)
+	}
+
+	// series_limit=2 - only 2 series returned
+	opts.SeriesLimit = "2"
+	result, status = sut.StatsQueryRangeRaw(t, `* | stats by (x) count() q`, opts)
+	if status != http.StatusOK {
+		t.Fatalf("unexpected status; got %d; want %d", status, http.StatusOK)
+	}
+	if n := countSeries(result); n != 2 {
+		t.Fatalf("unexpected number of series; got %d; want %d", n, 2)
 	}
 }
 

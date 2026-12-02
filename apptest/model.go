@@ -216,6 +216,7 @@ type StatsQueryRangeOpts struct {
 	Start        string
 	End          string
 	Step         string
+	SeriesLimit  string
 	ExtraFilters []string
 }
 
@@ -225,6 +226,7 @@ func (qos *StatsQueryRangeOpts) asURLValues() url.Values {
 	addNonEmpty(uv, "start", qos.Start)
 	addNonEmpty(uv, "end", qos.End)
 	addNonEmpty(uv, "step", qos.Step)
+	addNonEmpty(uv, "series_limit", qos.SeriesLimit)
 	addNonEmpty(uv, "extra_filters", qos.ExtraFilters...)
 	return uv
 }
