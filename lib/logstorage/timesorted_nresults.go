@@ -89,6 +89,10 @@ type timeSortedNThreshold struct {
 	timeOffset int64
 
 	// value is the current threshold. It only moves towards better _time values.
+	//
+	// It is updated under mu together with best, since update is called by workers in parallel.
+	// It is read without mu, so block skipping doesn't wait for update. This is why it is atomic.
+	// A stale value is safe, since it is worse than the current one, so fewer blocks are skipped.
 	value atomic.Int64
 
 	// mu protects best.
