@@ -23,7 +23,7 @@ according to the following docs:
 
 ## tip
 
-* BUGFIX: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): do not treat a lone `-` as a zero duration or byte size. Previously, filters such as `>"-"` were serialized into unparsable `>-`, and the `-` field value could be treated as `0` in some pipes, and queries with such filters could panic while the parsed query was cloned for time-sorted results. See [#1948](https://github.com/VictoriaMetrics/VictoriaLogs/pull/1948).
+* BUGFIX: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): do not treat a lone `-` as the number `0`. Previously, filters such as `user:>"-"` could crash VictoriaLogs when the query ends with `| sort by (_time) desc limit N` or when the `limit` query arg is passed to [`/select/logsql/query`](https://docs.victoriametrics.com/victorialogs/querying/#querying-logs), as the [web UI](https://docs.victoriametrics.com/victorialogs/querying/#web-ui) and Grafana do. Field values equal to `-` were also treated as `0` by numeric filters and stats functions. See [#1948](https://github.com/VictoriaMetrics/VictoriaLogs/pull/1948).
 
 ## [v1.54.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.54.0)
 
