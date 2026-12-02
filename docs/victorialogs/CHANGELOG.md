@@ -23,6 +23,8 @@ according to the following docs:
 
 ## tip
 
+* FEATURE: [querying](https://docs.victoriametrics.com/victorialogs/querying/): use the same slow query log format as VictoriaMetrics. The `executionDuration` field in the slow query log is renamed to `duration`, and the `waitDuration` field is removed. See [VictoriaMetrics#11814](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/11814#issuecomment-7349372840).
+
 * BUGFIX: [web UI](https://docs.victoriametrics.com/victorialogs/querying/#web-ui): fix downloading logs from a tab that was opened before a VictoriaLogs upgrade. Previously the download could fail with `error loading dynamically imported module` until the page was reloaded. See [#1893](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1893).
 * BUGFIX: [data ingestion](https://docs.victoriametrics.com/victorialogs/data-ingestion/): read ingestion params only from the request URL query args and headers. Previously, the request body with logs could be lost while the response was still `200` if the request had `Content-Type: application/x-www-form-urlencoded`. `curl` sets this `Content-Type` by default for `-d` and `--data-binary`. See [#1816](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1816).
 * BUGFIX: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): properly match regexps such as `.+foo.+` in [regexp filter](https://docs.victoriametrics.com/victorialogs/logsql/#regexp-filter) and [stream filter](https://docs.victoriametrics.com/victorialogs/logsql/#stream-filter) when the text inside the regexp is found at the start of the value. Previously, `.+foo.+` didn't match `foofoox`. See [VictoriaMetrics#11941](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/11941).
