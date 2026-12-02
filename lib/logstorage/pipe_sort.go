@@ -8,12 +8,10 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"unsafe"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/atomicutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
-	"github.com/VictoriaMetrics/VictoriaMetrics/lib/memory"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/stringsutil"
 	"github.com/valyala/quicktemplate"
 
@@ -172,20 +170,15 @@ func (ps *pipeSort) addPartitionByTime(step int64) {
 }
 
 func newPipeSortProcessor(ps *pipeSort, stopCh <-chan struct{}, cancel func(), ppNext pipeProcessor) pipeProcessor {
-	maxStateSize := int64(float64(memory.Allowed()) * 0.2)
-
 	psp := &pipeSortProcessor{
 		ps:     ps,
 		stopCh: stopCh,
 		cancel: cancel,
 		ppNext: ppNext,
-
-		maxStateSize: maxStateSize,
 	}
 	psp.shards.Init = func(shard *pipeSortProcessorShard) {
 		shard.ps = ps
 	}
-	psp.stateSizeBudget.Store(maxStateSize)
 
 	return psp
 }
@@ -198,8 +191,7 @@ type pipeSortProcessor struct {
 
 	shards atomicutil.Slice[pipeSortProcessorShard]
 
-	maxStateSize    int64
-	stateSizeBudget atomic.Int64
+	mem queryMemoryReservation
 }
 
 type pipeSortProcessorShard struct {
@@ -456,26 +448,20 @@ func (psp *pipeSortProcessor) writeBlock(workerID uint, br *blockResult) {
 
 	shard := psp.shards.Get(workerID)
 
-	for shard.stateSizeBudget < 0 {
-		// steal some budget for the state size from the global budget.
-		remaining := psp.stateSizeBudget.Add(-stateSizeBudgetChunk)
-		if remaining < 0 {
-			// The state size is too big. Stop processing data in order to avoid OOM crash.
-			if remaining+stateSizeBudgetChunk >= 0 {
-				// Notify worker goroutines to stop calling writeBlock() in order to save CPU time.
-				psp.cancel()
-			}
-			return
-		}
-		shard.stateSizeBudget += stateSizeBudgetChunk
-	}
-
 	shard.writeBlock(br)
+
+	if !psp.mem.refill(&shard.stateSizeBudget) {
+		// Stop processing new blocks, so the state doesn't grow further.
+		// flush() will return the query memory limit error.
+		psp.cancel()
+	}
 }
 
 func (psp *pipeSortProcessor) flush() error {
-	if n := psp.stateSizeBudget.Load(); n <= 0 {
-		return fmt.Errorf("cannot calculate [%s], since it requires more than %dMB of memory", psp.ps.String(), psp.maxStateSize/(1<<20))
+	defer psp.mem.release()
+
+	if psp.mem.failed.Load() {
+		return fmt.Errorf("cannot calculate [%s]: %w", psp.ps.String(), queryMemoryLimitError())
 	}
 
 	if needStop(psp.stopCh) {

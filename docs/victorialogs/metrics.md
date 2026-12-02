@@ -164,6 +164,11 @@ These metrics follow the Prometheus exposition format and can be used for monito
 
 **Description:** Number of daily partitions currently active in storage. Each partition typically represents one day of log data. Count decreases when old partitions are deleted due to retention policies.
 
+### vl_snapshots
+**Type:** Gauge
+
+**Description:** Number of [partition snapshots](https://docs.victoriametrics.com/victorialogs/#backup-and-restore) stored in active partitions right now. A new snapshot takes almost no disk space, but an old snapshot may take more space over time. Snapshots older than `-snapshotsMaxAge` (`3d` by default) are deleted automatically. See [how to remove snapshots](https://docs.victoriametrics.com/victorialogs/#how-to-remove-snapshots). To check that backups run, use `vl_http_requests_total{path="/internal/partition/snapshot/create"}`, which counts requests to create snapshots.
+
 ### vl_storage_log_min_timestamp_seconds
 **Type:** Gauge
 
@@ -290,7 +295,7 @@ These metrics follow the Prometheus exposition format and can be used for monito
 ### vl_slow_queries_total
 **Type:** Counter
 
-**Description:** The number of queries logged as slow because they took longer than `-search.logSlowQueryDuration` including the time spent waiting in the queue. In [cluster](https://docs.victoriametrics.com/victorialogs/cluster/) `vlstorage` nodes expose this metric too, which helps finding the slow node.
+**Description:** The number of queries logged as slow because their execution took longer than `-search.logSlowQueryDuration`. In [cluster](https://docs.victoriametrics.com/victorialogs/cluster/) `vlstorage` nodes expose this metric too, which helps finding the slow node.
 
 
 ## Concurrency and Resource Metrics
@@ -314,6 +319,21 @@ These metrics follow the Prometheus exposition format and can be used for monito
 **Type:** Gauge
 
 **Description:** Current number of queries actively executing. Real-time query processing load when the system approaches the `-search.maxConcurrentRequests` capacity limit.
+
+### vl_query_memory_limit_reached_total
+**Type:** Counter
+
+**Description:** Number of times queries couldn't obtain memory because of the [`vl_query_memory_limit_bytes`](https://docs.victoriametrics.com/victorialogs/metrics/#vl_query_memory_limit_bytes) limit. Such queries fail with an error instead of risking an out-of-memory crash. A single failed query may increase it more than once.
+
+### vl_query_memory_limit_bytes
+**Type:** Gauge
+
+**Description:** Maximum amount of memory all concurrently executed queries may use together for their execution state. It is set to half of the memory available to VictoriaLogs, which is controlled by `-memory.allowedPercent` or `-memory.allowedBytes` command-line flags. Queries fail once their combined memory would exceed this limit.
+
+### vl_query_memory_usage_bytes
+**Type:** Gauge
+
+**Description:** Current amount of memory reserved by the running queries for their execution state. Real-time query memory load when the system approaches the [`vl_query_memory_limit_bytes`](https://docs.victoriametrics.com/victorialogs/metrics/#vl_query_memory_limit_bytes) limit.
 
 ### vl_concurrent_internalselect_requests_wait_duration
 **Type:** Summary

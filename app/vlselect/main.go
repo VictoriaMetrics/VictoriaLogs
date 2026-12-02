@@ -5,6 +5,7 @@ import (
 	"embed"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -72,10 +73,17 @@ func Init() {
 	vmalertproxy.Init(*vmalertProxyURL)
 
 	internalselect.Init(*logSlowQueryDuration)
+
+	queryMemoryMetrics = metrics.NewSet()
+	queryMemoryMetrics.RegisterMetricsWriter(writeQueryMemoryMetrics)
+	metrics.RegisterSet(queryMemoryMetrics)
 }
 
 // Stop stops vlselect
 func Stop() {
+	metrics.UnregisterSet(queryMemoryMetrics, true)
+	queryMemoryMetrics = nil
+
 	internalselect.Stop()
 
 	concurrencyLimitCh = nil
@@ -94,6 +102,17 @@ var (
 		return float64(len(concurrencyLimitCh))
 	})
 )
+
+var queryMemoryMetrics *metrics.Set
+
+func writeQueryMemoryMetrics(w io.Writer) {
+	var s logstorage.QueryMemoryStats
+	logstorage.UpdateQueryMemoryStats(&s)
+
+	metrics.WriteGaugeUint64(w, `vl_query_memory_limit_bytes`, s.MaxSize)
+	metrics.WriteGaugeUint64(w, `vl_query_memory_usage_bytes`, s.Usage)
+	metrics.WriteCounterUint64(w, `vl_query_memory_limit_reached_total`, s.LimitReached)
+}
 
 //go:embed vmui
 var vmuiFiles embed.FS
@@ -242,19 +261,20 @@ func selectHandler(w http.ResponseWriter, r *http.Request, path string) bool {
 	defer decRequestConcurrency()
 
 	waitDuration := time.Since(startTime)
+	executionStartTime := time.Now()
 
 	ok := processSelectRequest(ctxWithTimeout, w, r, path)
 	if !ok {
 		return false
 	}
 
-	// Log slow queries
+	// Log slow queries without counting the time spent in the queue.
 	if *logSlowQueryDuration > 0 {
-		d := time.Since(startTime)
+		d := time.Since(executionStartTime)
 		if d >= *logSlowQueryDuration {
 			remoteAddr := httpserver.GetQuotedRemoteAddr(r)
 			requestURI := httpserver.GetRequestURI(r)
-			logger.Warnf("slow query according to -search.logSlowQueryDuration=%s: remoteAddr=%s, totalDuration=%.3f seconds, waitDuration=%.3f seconds; requestURI: %q",
+			logger.Warnf("slow query according to -search.logSlowQueryDuration=%s: remoteAddr=%s, executionDuration=%.3f seconds, waitDuration=%.3f seconds; requestURI: %q",
 				*logSlowQueryDuration, remoteAddr, d.Seconds(), waitDuration.Seconds(), requestURI)
 			slowQueries.Inc()
 		}
