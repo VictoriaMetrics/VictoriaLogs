@@ -24,6 +24,7 @@ according to the following docs:
 ## tip
 
 * BUGFIX: [web UI](https://docs.victoriametrics.com/victorialogs/querying/#web-ui): fix downloading logs from a tab that was opened before a VictoriaLogs upgrade. Previously the download could fail with `error loading dynamically imported module` until the page was reloaded. See [#1893](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1893).
+* FEATURE: [querying API](https://docs.victoriametrics.com/victorialogs/querying/): add `series_limit` query arg to [`/select/logsql/stats_query_range`](https://docs.victoriametrics.com/victorialogs/querying/#querying-log-range-stats) for limiting the number of returned time series. This is useful for sampling a small number of result series from high-cardinality stats queries. See [#1343](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1343).
 
 ## [v1.55.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.55.0)
 

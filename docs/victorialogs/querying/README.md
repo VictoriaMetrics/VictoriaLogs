@@ -579,6 +579,11 @@ for the given [`query`](https://docs.victoriametrics.com/victorialogs/logsql/) o
 and the given optional timezone offset specified in the `<offset>`.
 The stats is returned in the format compatible with [Prometheus querying API](https://prometheus.io/docs/prometheus/latest/querying/api/#range-queries).
 
+The endpoint accepts an optional `series_limit` query argument for limiting the number of returned time series. This is useful for sampling a small number of result series
+from high-cardinality stats queries. If `series_limit` is not set or is set to `0`, then all the series are returned.
+
+{{% available_from "#" %}}
+
 Every returned point at the timestamp `T` contains the stats for logs with the [`_time`](https://docs.victoriametrics.com/victorialogs/keyconcepts/#time-field) field in the `[T, T+step)` interval.
 The returned timestamps are aligned to the `<step>` at the given timezone `<offset>`, so the first returned point can have a timestamp smaller than the `<start>`.
 
