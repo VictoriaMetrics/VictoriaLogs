@@ -2,6 +2,7 @@ package filecollector
 
 import (
 	"bytes"
+	"math"
 	"regexp"
 	"time"
 
@@ -73,7 +74,8 @@ func initMultilineConfigs() {
 		parsedMultilineConfigs = append(parsedMultilineConfigs, &multilineConfig{
 			startRe:  re,
 			maxLines: maxLines,
-			maxBytes: int(maxBytes),
+			// Cap the limit, since int is 32-bit on 32-bit platforms.
+			maxBytes: int(min(maxBytes, math.MaxInt)),
 			timeout:  timeout,
 		})
 	}
