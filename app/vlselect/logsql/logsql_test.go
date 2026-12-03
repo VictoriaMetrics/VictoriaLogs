@@ -128,6 +128,10 @@ func TestParseTenantIDsFilter_Failure(t *testing.T) {
 	f(`42:0, 43:0`)
 	f(`-1:0`)
 	f(`4294967296:0`)
+
+	// invalid entries after `*:*`
+	f(`*:*,foo`)
+	f(`*:*,42:x`)
 }
 
 func TestParseExtraStreamFilters_Success(t *testing.T) {

@@ -1822,7 +1822,7 @@ func parseTenantIDsFilter(s string) (*logstorage.Filter, error) {
 		}
 		if len(filters) == 0 {
 			// `*:*` matches all the tenants.
-			return logstorage.ParseFilter("*")
+			filters = append(filters, "*")
 		}
 		a = append(a, "("+strings.Join(filters, " ")+")")
 	}
