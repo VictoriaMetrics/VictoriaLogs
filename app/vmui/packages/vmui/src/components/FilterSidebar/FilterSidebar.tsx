@@ -1,4 +1,4 @@
-import { FC, useEffect, useMemo, useRef, useCallback, useState, Fragment } from "preact/compat";
+import { FC, useEffect, useMemo, useRef, useCallback, useState } from "preact/compat";
 import { useFilterSidebarSticky } from "./hooks/useFilterSidebarSticky";
 import LineLoader from "../Main/LineLoader/LineLoader";
 import FilterSidebarField from "./FilterSidebarField/FilterSidebarField";
@@ -83,27 +83,16 @@ const FilterSidebar: FC<Props> = ({
   }, [extraFilters]);
 
   const fields = useMemo(() => {
+    if (isServerSearch && search.trim()) {
+      return sortSidebarItems(streamFieldNames, DEFAULT_FILTER_SIDEBAR_SORT);
+    }
+
     if (isSearchRequired) {
-      return search.trim()
-        ? []
-        : sortSidebarItems(
-          allFields.filter(f => selectedFilters.has(f.value)),
-          DEFAULT_FILTER_SIDEBAR_SORT,
-          selectedFilters,
-        );
+      return sortSidebarItems(allFields, DEFAULT_FILTER_SIDEBAR_SORT);
     }
 
-    if (isServerSearch) {
-      return sortSidebarItems(streamFieldNames, DEFAULT_FILTER_SIDEBAR_SORT, selectedFilters);
-    }
-
-    const sorted = sortSidebarItems(allFields, DEFAULT_FILTER_SIDEBAR_SORT, selectedFilters);
-    return filterSidebarItemsBySearch(sorted, search);
+    return filterSidebarItemsBySearch(sortSidebarItems(allFields, DEFAULT_FILTER_SIDEBAR_SORT), search);
   }, [allFields, streamFieldNames, search, isServerSearch, isSearchRequired, selectedFilters]);
-
-  const firstAvailableIndex = fields.findIndex(f => !selectedFilters.has(f.value));
-  const selectedCount = firstAvailableIndex === -1 ? fields.length : firstAvailableIndex;
-  const availableCount = fields.length - selectedCount;
 
   const handleSearchKeyDown = (event: TextFieldKeyboardEvent) => {
     if (event.key === "Escape") setSearch("");
@@ -147,7 +136,7 @@ const FilterSidebar: FC<Props> = ({
 
   useEffect(() => {
     const filter = search.trim();
-    if (!isServerSearch || !filter) return;
+    if (!isServerSearch) return;
 
     debouncedSearchStreams(filter);
 
@@ -210,25 +199,16 @@ const FilterSidebar: FC<Props> = ({
       />
 
       <div className="vm-filter-sidebar-list">
-        {fields.map((field, index) => (
-          <Fragment key={field.value}>
-            {index === 0 && selectedCount > 0 && (
-              <p className="vm-filter-sidebar-list__title">Selected ({selectedCount})</p>
-            )}
-
-            {index === firstAvailableIndex && (
-              <p className="vm-filter-sidebar-list__title">Available ({availableCount})</p>
-            )}
-
-            <FilterSidebarField
-              query={query}
-              field={field}
-              extraFilters={extraFilters}
-              onAddFilter={onAddFilter}
-              onRemoveByValue={onRemoveByValue}
-              onReplaceFiltersByField={onReplaceFiltersByField}
-            />
-          </Fragment>
+        {fields.map((field) => (
+          <FilterSidebarField
+            key={field.value}
+            query={query}
+            field={field}
+            extraFilters={extraFilters}
+            onAddFilter={onAddFilter}
+            onRemoveByValue={onRemoveByValue}
+            onReplaceFiltersByField={onReplaceFiltersByField}
+          />
         ))}
       </div>
 
