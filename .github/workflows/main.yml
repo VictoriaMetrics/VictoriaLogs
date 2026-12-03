@@ -7,6 +7,7 @@ on:
     paths:
       - '**.go'
       - 'go.*'
+      - 'Makefile'
       - '.github/workflows/main.yml'
   pull_request:
     branches:
@@ -14,6 +15,7 @@ on:
     paths:
       - '**.go'
       - 'go.*'
+      - 'Makefile'
       - '.github/workflows/main.yml'
 
 concurrency:
