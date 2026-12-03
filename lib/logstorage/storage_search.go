@@ -1353,7 +1353,13 @@ func (s *Storage) searchParallel(workersCount int, sso *storageSearchOptions, qs
 	psfs := make([]partitionSearchFinalizer, len(ptws))
 	var wgSearchers sync.WaitGroup
 	for idx, ptw := range ptws {
-		partitionSearchConcurrencyLimitCh <- struct{}{}
+		select {
+		case partitionSearchConcurrencyLimitCh <- struct{}{}:
+		case <-stopCh:
+			// The search has been canceled. Do not wait until other queries free up the slot.
+			psfs[idx] = func() {}
+			continue
+		}
 		wgSearchers.Go(func() {
 			qsLocal := &QueryStats{}
 
