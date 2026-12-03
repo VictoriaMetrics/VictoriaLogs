@@ -143,9 +143,6 @@ func (sn *storageNode) runQuery(qctx *logstorage.QueryContext, processBlock func
 	defer qctx.QueryStats.UpdateAtomic(qsLocal)
 
 	path := "/internal/select/query"
-	if qctx.IsMultiTenant {
-		path += "_multitenant"
-	}
 	responseBody, reqURL, err := sn.getResponseBodyForPathAndArgs(qctx.Context, path, args)
 	if err != nil {
 		return err
@@ -293,13 +290,14 @@ func (sn *storageNode) getCommonArgs(version string, qctx *logstorage.QueryConte
 	}
 	args.Set("hidden_fields_filters", string(hiddenFieldsFilters))
 
+	if qctx.IsMultiTenant {
+		args.Set("is_multitenant", "1")
+	}
+
 	return args
 }
 
 func (sn *storageNode) getValuesWithHits(qctx *logstorage.QueryContext, path string, args url.Values) ([]logstorage.ValueWithHits, error) {
-	if qctx.IsMultiTenant {
-		path += "_multitenant"
-	}
 	data, err := sn.getResponseForPathAndArgs(qctx.Context, path, args)
 	if err != nil {
 		return nil, err
