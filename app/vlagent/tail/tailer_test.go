@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -253,6 +254,172 @@ func TestCommitPartialLines(t *testing.T) {
 	f(isFull, readLinesExpected, newInode, offsetExpected)
 }
 
+// TestCommitBeforeLine verifies that a pending multi-line log entry is read again from its first line after restart.
+func TestCommitBeforeLine(t *testing.T) {
+	checkpointsPath := filepath.Join(t.TempDir(), "checkpoints.json")
+	logFilePath, inode := createTestLogFile(t)
+
+	f := func(linesExpected int, entriesExpected []string, offsetExpected int) {
+		t.Helper()
+
+		tailer := Start(checkpointsPath)
+
+		// Flush doesn't process the pending log entry in order to simulate vlagent crash while the log entry is pending.
+		proc := newTestMultilineProcessor(false)
+		proc.expect(linesExpected)
+		tailer.StartRead(logFilePath, proc)
+		proc.wait()
+
+		tailer.Stop()
+
+		proc.verifyEntries(t, entriesExpected)
+		verifyCheckpoint(t, tailer, logFilePath, inode, offsetExpected)
+	}
+
+	// The last log entry is pending, so it isn't committed.
+	writeToFile(t, logFilePath, "A1\n a2\nB1\n b2\n")
+	f(4, []string{"A1\n a2"}, len("A1\n a2\n"))
+
+	// The pending log entry is read again from its first line after restart.
+	writeToFile(t, logFilePath, " b3\nC1\n")
+	f(4, []string{"B1\n b2\n b3"}, len("A1\n a2\nB1\n b2\n b3\n"))
+}
+
+// TestFlushCommitsReadLines verifies that the read position is committed after the pending log entry is flushed.
+func TestFlushCommitsReadLines(t *testing.T) {
+	checkpointsPath := filepath.Join(t.TempDir(), "checkpoints.json")
+	logFilePath, inode := createTestLogFile(t)
+
+	data := "A1\n a2\nB1\n b2\n"
+	writeToFile(t, logFilePath, data)
+
+	tailer := Start(checkpointsPath)
+	proc := newTestMultilineProcessor(true)
+	proc.expect(4)
+	tailer.StartRead(logFilePath, proc)
+	proc.wait()
+	proc.waitFlush(t)
+	tailer.Stop()
+
+	proc.verifyEntries(t, []string{"A1\n a2", "B1\n b2"})
+	verifyCheckpoint(t, tailer, logFilePath, inode, len(data))
+
+	// The flushed log entries aren't read again after restart.
+	tailer = Start(checkpointsPath)
+	proc = newTestMultilineProcessor(true)
+	tailer.StartRead(logFilePath, proc)
+	proc.waitFlush(t)
+	tailer.Stop()
+
+	proc.verifyEntries(t, nil)
+	verifyCheckpoint(t, tailer, logFilePath, inode, len(data))
+}
+
+// TestMultilineEntryRotation verifies that a pending multi-line log entry is completed from the rotated file
+// and is flushed before switching to the new file.
+func TestMultilineEntryRotation(t *testing.T) {
+	checkpointsPath := filepath.Join(t.TempDir(), "checkpoints.json")
+	logFilePath, inode := createTestLogFile(t)
+
+	// Simulate vlagent crash while the log entry is pending.
+	writeToFile(t, logFilePath, "A1\n a2\n")
+	tailer := Start(checkpointsPath)
+	proc := newTestMultilineProcessor(false)
+	proc.expect(2)
+	tailer.StartRead(logFilePath, proc)
+	proc.wait()
+	tailer.Stop()
+
+	proc.verifyEntries(t, nil)
+	verifyCheckpoint(t, tailer, logFilePath, inode, 0)
+
+	// The log file is rotated while vlagent is down, and the application continues writing the log entry to the rotated file.
+	oldPath := rotateRenameCreate(t, logFilePath)
+	newInode := updateInode(t, logFilePath, inode)
+	writeToFile(t, oldPath, " a3\n")
+	writeToFile(t, logFilePath, "B1\n")
+
+	tailer = Start(checkpointsPath)
+	proc = newTestMultilineProcessor(true)
+	proc.expect(4)
+	tailer.StartRead(logFilePath, proc)
+	proc.wait()
+	proc.waitFlush(t)
+	tailer.Stop()
+
+	proc.verifyEntries(t, []string{"A1\n a2\n a3", "B1"})
+	verifyCheckpoint(t, tailer, logFilePath, newInode, len("B1\n"))
+}
+
+// TestMultilineEntryFlushOnRotation verifies that a pending multi-line log entry is flushed before switching to the new file,
+// even if the processor keeps it on idle Flush calls.
+func TestMultilineEntryFlushOnRotation(t *testing.T) {
+	checkpointsPath := filepath.Join(t.TempDir(), "checkpoints.json")
+	logFilePath, inode := createTestLogFile(t)
+
+	writeToFile(t, logFilePath, "A1\n a2\n")
+	tailer := Start(checkpointsPath)
+	proc := newTestMultilineProcessor(false)
+	proc.expect(2)
+	tailer.StartRead(logFilePath, proc)
+	proc.wait()
+
+	rotateRenameCreate(t, logFilePath)
+	newInode := updateInode(t, logFilePath, inode)
+
+	// The line at the start of the new file must not be appended to the log entry from the rotated file.
+	proc.expect(1)
+	writeToFile(t, logFilePath, " b1\n")
+	proc.wait()
+	tailer.Stop()
+
+	proc.verifyEntries(t, []string{"A1\n a2"})
+	verifyCheckpoint(t, tailer, logFilePath, newInode, 0)
+}
+
+// TestMultilineEntryFlushOnDelete verifies that a pending multi-line log entry is flushed when the file is deleted.
+func TestMultilineEntryFlushOnDelete(t *testing.T) {
+	checkpointsPath := filepath.Join(t.TempDir(), "checkpoints.json")
+	logFilePath, _ := createTestLogFile(t)
+
+	writeToFile(t, logFilePath, "A1\n a2\n")
+	tailer := Start(checkpointsPath)
+	proc := newTestMultilineProcessor(false)
+	proc.expect(2)
+	tailer.StartRead(logFilePath, proc)
+	proc.wait()
+
+	// logFilePath is a symlink, so remove both the target file and the symlink.
+	target, err := os.Readlink(logFilePath)
+	if err != nil {
+		t.Fatalf("cannot read symlink %q: %s", logFilePath, err)
+	}
+	for _, path := range []string{target, logFilePath} {
+		if err := os.Remove(path); err != nil {
+			t.Fatalf("cannot remove %q: %s", path, err)
+		}
+	}
+	proc.waitClose(t)
+	tailer.Stop()
+
+	proc.verifyEntries(t, []string{"A1\n a2"})
+}
+
+func verifyCheckpoint(t *testing.T, tailer *Tailer, logFilePath string, inodeExpected uint64, offsetExpected int) {
+	t.Helper()
+
+	cp, ok := tailer.checkpointsDB.get(logFilePath)
+	if !ok {
+		t.Fatalf("checkpoint for %q is missing", logFilePath)
+	}
+	if cp.Inode != inodeExpected {
+		t.Fatalf("unexpected inode in checkpoint; got %d; want %d", cp.Inode, inodeExpected)
+	}
+	if cp.Offset != int64(offsetExpected) {
+		t.Fatalf("unexpected offset in checkpoint; got %d; want %d", cp.Offset, offsetExpected)
+	}
+}
+
 // TestRestoringFromFingerprint verifies that vlagent restores checkpoints
 // for a file with the same inode based on its fingerprint.
 func TestRestoringFromFingerprint(t *testing.T) {
@@ -341,14 +508,19 @@ func (p *testProcessor) expect(n int) {
 	p.wg.Add(n)
 }
 
-func (p *testProcessor) TryAddLine(line []byte) bool {
+func (p *testProcessor) TryAddLine(line []byte) Commit {
 	defer p.wg.Done()
 	p.lines = append(p.lines, string(line))
-	commit := p.commitFn == nil || p.commitFn(line)
-	return commit
+	if p.commitFn == nil || p.commitFn(line) {
+		return CommitLine
+	}
+	return CommitNone
 }
 
-func (p *testProcessor) Flush() {}
+func (p *testProcessor) Flush(_ bool) bool {
+	// Uncommitted lines are kept until the line, which completes them, is read.
+	return p.commitFn == nil
+}
 
 func (p *testProcessor) MustClose() {}
 
@@ -365,6 +537,106 @@ func (p *testProcessor) verify(expected string) error {
 		return fmt.Errorf("unexpected log lines;\ngot:\n%q\nwant:\n%q", got, expected)
 	}
 	return nil
+}
+
+// testMultilineProcessor joins lines starting with a space with the previous line into a single log entry.
+type testMultilineProcessor struct {
+	// flushPending defines whether Flush(false) processes the pending log entry.
+	// Flush(true) always processes it.
+	flushPending bool
+
+	entries []string
+	pending []string
+
+	linesWG  sync.WaitGroup
+	flushCh  chan struct{}
+	closedCh chan struct{}
+}
+
+func newTestMultilineProcessor(flushPending bool) *testMultilineProcessor {
+	return &testMultilineProcessor{
+		flushPending: flushPending,
+		flushCh:      make(chan struct{}, 1),
+		closedCh:     make(chan struct{}),
+	}
+}
+
+// waitClose waits for the MustClose call.
+func (p *testMultilineProcessor) waitClose(t *testing.T) {
+	t.Helper()
+
+	select {
+	case <-p.closedCh:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("timeout while waiting for MustClose call")
+	}
+}
+
+func (p *testMultilineProcessor) expect(n int) {
+	p.linesWG.Add(n)
+}
+
+func (p *testMultilineProcessor) wait() {
+	p.linesWG.Wait()
+}
+
+// waitFlush waits for the next Flush call.
+func (p *testMultilineProcessor) waitFlush(t *testing.T) {
+	t.Helper()
+
+	select {
+	case <-p.flushCh:
+	default:
+	}
+	select {
+	case <-p.flushCh:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("timeout while waiting for Flush call")
+	}
+}
+
+func (p *testMultilineProcessor) TryAddLine(line []byte) Commit {
+	defer p.linesWG.Done()
+
+	if len(p.pending) > 0 && strings.HasPrefix(string(line), " ") {
+		p.pending = append(p.pending, string(line))
+		return CommitNone
+	}
+	p.flush()
+	p.pending = append(p.pending, string(line))
+	return CommitBeforeLine
+}
+
+func (p *testMultilineProcessor) flush() {
+	if len(p.pending) == 0 {
+		return
+	}
+	p.entries = append(p.entries, strings.Join(p.pending, "\n"))
+	p.pending = p.pending[:0]
+}
+
+func (p *testMultilineProcessor) Flush(force bool) bool {
+	ok := p.flushPending || force
+	if ok {
+		p.flush()
+	}
+	select {
+	case p.flushCh <- struct{}{}:
+	default:
+	}
+	return ok
+}
+
+func (p *testMultilineProcessor) MustClose() {
+	close(p.closedCh)
+}
+
+func (p *testMultilineProcessor) verifyEntries(t *testing.T, entriesExpected []string) {
+	t.Helper()
+
+	if !slices.Equal(p.entries, entriesExpected) {
+		t.Fatalf("unexpected log entries;\ngot:\n%q\nwant:\n%q", p.entries, entriesExpected)
+	}
 }
 
 // rotateRenameCreate rotates the currentFile using "rename-create" (aka "create" in logrotate) rotation method,

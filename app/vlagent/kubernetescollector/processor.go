@@ -17,6 +17,7 @@ import (
 	"github.com/VictoriaMetrics/metrics"
 	"github.com/valyala/fastjson"
 
+	"github.com/VictoriaMetrics/VictoriaLogs/app/vlagent/tail"
 	"github.com/VictoriaMetrics/VictoriaLogs/app/vlinsert/insertutil"
 	"github.com/VictoriaMetrics/VictoriaLogs/lib/logstorage"
 )
@@ -99,9 +100,9 @@ func newLogFileProcessor(storage insertutil.LogRowsStorage, commonFields []logst
 	}
 }
 
-func (lfp *logFileProcessor) TryAddLine(logLine []byte) bool {
+func (lfp *logFileProcessor) TryAddLine(logLine []byte) tail.Commit {
 	if len(logLine) == 0 {
-		return true
+		return tail.CommitLine
 	}
 
 	if logLine[0] == '{' {
@@ -117,12 +118,12 @@ func (lfp *logFileProcessor) TryAddLine(logLine []byte) bool {
 			namespace := mustGetFieldValByName(lfp.commonFields, "kubernetes.pod_namespace")
 			invalidCRILineLogger.Errorf("skipping invalid json-file log line %q from Pod %q in Namespace %q: %s; "+
 				"see https://docs.victoriametrics.com/victorialogs/vlagent/#troubleshooting for more details", logLine, pod, namespace, err)
-			return true
+			return tail.CommitLine
 		}
 
 		lfp.addLineInternal(criLine.timestamp, criLine.content, criLine.stream)
 
-		return true
+		return tail.CommitLine
 	}
 
 	criLine, err := parseCRILine(logLine)
@@ -134,7 +135,7 @@ func (lfp *logFileProcessor) TryAddLine(logLine []byte) bool {
 		lfp.partialCRIStderr.reset()
 		invalidCRILineLogger.Errorf("skipping invalid CRI log line %q from Pod %q in Namespace %q: %s; "+
 			"see https://docs.victoriametrics.com/victorialogs/vlagent/#troubleshooting for more details", logLine, pod, namespace, err)
-		return true
+		return tail.CommitLine
 	}
 
 	prevState := &lfp.partialCRIStderr
@@ -144,18 +145,18 @@ func (lfp *logFileProcessor) TryAddLine(logLine []byte) bool {
 	timestamp, content, ok := lfp.joinPartialLines(prevState, criLine)
 	if !ok {
 		// The log content is not yet complete.
-		return false
+		return tail.CommitNone
 	}
 	defer prevState.reset()
 
 	if len(content) == 0 {
 		// The log content is truncated or empty.
 		// Skip such lines.
-		return true
+		return tail.CommitLine
 	}
 
 	lfp.addLineInternal(timestamp, content, criLine.stream)
-	return true
+	return tail.CommitLine
 }
 
 var invalidCRILineLogger = logger.WithThrottler("invalid_cri_log_line", 5*time.Second)
@@ -451,8 +452,11 @@ func fieldIndex(fields []logstorage.Field, names []string) int {
 	return -1
 }
 
-func (lfp *logFileProcessor) Flush() {
+func (lfp *logFileProcessor) Flush(_ bool) bool {
 	lfp.flushMetrics()
+
+	// Partial CRI lines are kept until the final part is read, so they cannot be committed.
+	return false
 }
 
 var rowsIngestedTotal = metrics.GetOrCreateCounter(fmt.Sprintf("vl_rows_ingested_total{type=%q}", "kubernetes_logs"))
@@ -469,7 +473,7 @@ func (lfp *logFileProcessor) flushMetrics() {
 }
 
 func (lfp *logFileProcessor) MustClose() {
-	lfp.Flush()
+	lfp.Flush(true)
 	lfp.partialCRIStdout.reset()
 	lfp.partialCRIStderr.reset()
 	logstorage.PutLogRows(lfp.lr)

@@ -61,6 +61,7 @@ func Init(tmpDataPath string) {
 
 	initTenantIDs()
 	initExtraFields()
+	initMultilineConfigs()
 	initHostname()
 
 	tailer = tail.Start(*checkpointsPath)

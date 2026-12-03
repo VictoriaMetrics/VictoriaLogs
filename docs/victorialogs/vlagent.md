@@ -444,7 +444,8 @@ Patterns are evaluated in the order they are specified.
 If a file is already being collected by an earlier pattern, subsequent patterns will not start collecting it again -
 each file is processed at most once.
 
-Each `-fileCollector.glob` is paired positionally with its corresponding `-fileCollector.excludeGlob` and `-fileCollector.extraFields`.
+Each `-fileCollector.glob` is paired positionally with its corresponding `-fileCollector.excludeGlob`, `-fileCollector.extraFields`
+and [multi-line flags](https://docs.victoriametrics.com/victorialogs/vlagent/#multi-line-logs).
 The first `glob` pairs with the first `excludeGlob` and the first `extraFields`, the second with the second, and so on.
 Use an empty string `''` as a placeholder when a specific position requires no exclude pattern or extra fields:
 
@@ -461,6 +462,66 @@ Use an empty string `''` as a placeholder when a specific position requires no e
 -fileCollector.excludeGlob=''
 -fileCollector.extraFields='{"app":"nginx_logs"}'
 ```
+
+### Multi-line logs
+
+By default, `vlagent` collects every line from the file as a separate log entry.
+Some log entries span multiple lines, such as errors with stack traces from PHP, Java, Python or Go.
+Set `-fileCollector.multilineStartRegexp` to a [regular expression](https://github.com/google/re2/wiki/Syntax) matching the first line of every log entry,
+so the following lines, which do not match it, are joined with the previous line via `\n` into a single log entry.
+
+For example, the following flags join PHP errors with their stack traces:
+
+```sh
+-fileCollector.glob=/var/log/php/error.log
+-fileCollector.multilineStartRegexp='^\[\d{2}-\w{3}-\d{4} '
+```
+
+The following lines are collected as a single log entry then:
+
+```
+[02-Dec-2026 15:00:00 UTC] PHP Fatal error:  Uncaught RuntimeException: boom in /var/www/app/src/Hook.php:12
+Stack trace:
+#0 /var/www/app/src/Worker.php(40): App\Hook->handle()
+#1 {main}
+  thrown in /var/www/app/src/Hook.php on line 12
+```
+
+A log entry is sent when the next log entry starts, or when the file has no new lines for `-fileCollector.multilineTimeout` (`1s` by default),
+so the last log entry in the file isn't delayed until the next entry is written.
+Increase `-fileCollector.multilineTimeout` if the application may pause for longer between writing lines of a single log entry,
+otherwise such a log entry is split into parts.
+A log entry is also sent before switching to the new file on [log rotation](#log-rotation) and when the file is deleted.
+If the log entry starts with `{`, then it is parsed as JSON after joining the lines, so `-fileCollector.multilineStartRegexp='^\{'` collects pretty-printed JSON logs.
+
+The following flags limit the size of a multi-line log entry in order to protect from a regular expression, which doesn't match the first line of log entries:
+
+- `-fileCollector.multilineMaxLines` - the maximum number of lines in a log entry. Default is `1000`.
+- `-fileCollector.multilineMaxBytes` - the maximum size of a log entry. Default is `256KiB`.
+
+When the limit is reached, the next line starts a new log entry, and the `vl_multiline_entries_split_total` metric is incremented.
+No lines are lost in this case.
+
+The checkpoint for the file points to the first line of the log entry, which isn't sent yet.
+So such a log entry is read again from its first line after `vlagent` restart and isn't split into parts.
+If the file is deleted while `vlagent` is stopped, then this log entry is lost.
+
+Multi-line flags are paired positionally with `-fileCollector.glob` in the same way as `-fileCollector.extraFields`.
+A single `-fileCollector.multilineStartRegexp` value applies to all the `-fileCollector.glob` values.
+So if multiple `-fileCollector.glob` values are set, then specify `-fileCollector.multilineStartRegexp` for each of them,
+and use an empty string `''` at the position of files with single-line logs:
+
+```sh
+-fileCollector.glob=/var/log/nginx/*.log
+-fileCollector.multilineStartRegexp=''
+
+-fileCollector.glob=/var/log/php/error.log
+-fileCollector.multilineStartRegexp='^\[\d{2}-\w{3}-\d{4} '
+```
+
+A comma outside quotes and braces separates flag values, so use `[,]` for matching a comma in the regular expression.
+For example, `-fileCollector.multilineStartRegexp='^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[,]\d{3} '` matches the first line of Java log entries
+such as `2026-12-02 15:00:00,123 ERROR ...`.
 
 ### Log rotation
 

@@ -16,28 +16,55 @@ import (
 	"github.com/VictoriaMetrics/metrics"
 )
 
+// Commit tells the Tailer which read position can be stored in the checkpointsDB after Processor.TryAddLine call.
+type Commit uint8
+
+const (
+	// CommitNone means that the line is accumulated together with the previous uncommitted lines,
+	// so the previously committed position must be kept.
+	CommitNone Commit = iota
+
+	// CommitBeforeLine means that all the lines before the given line are processed,
+	// while the given line itself is accumulated.
+	//
+	// This is useful for multi-line log entries, which end only when the first line of the next entry is read.
+	CommitBeforeLine
+
+	// CommitLine means that the given line and all the lines before it are processed.
+	CommitLine
+)
+
 // Processor processes log lines from a single file.
 // Log lines can be accumulated within a single file without committing them to the checkpointsDB.
 type Processor interface {
-	// TryAddLine processes a log line and returns true if it should be committed to the checkpointsDB.
-	// Returns true if the current line should be committed to checkpointsDB, false otherwise.
+	// TryAddLine processes a log line and returns the read position, which can be committed to the checkpointsDB.
 	//
 	// This allows accumulating multiple lines within a file before committing, which is useful for:
 	// - Multi-line log entries that span across lines.
 	// - Batching multiple log lines for efficiency.
 	// - Custom log parsing that needs context from multiple lines.
 	//
-	// Note: when a log file is rotated, no checkpoint will be written until TryAddLine returns true,
-	// ensuring log entries spanning multiple files are handled correctly.
-	TryAddLine(line []byte) bool
+	// Note: when a log file is rotated, no checkpoint will be written until TryAddLine returns CommitBeforeLine or CommitLine
+	// or until Flush returns true, ensuring log entries spanning multiple files are handled correctly.
+	TryAddLine(line []byte) Commit
 
 	// Flush flushes any internally accumulated state.
 	// The caller is responsible for invoking Flush when no new log lines are expected for a while,
 	// ensuring the accumulated state is propagated without waiting for the next line.
-	Flush()
+	//
+	// force is false when the file has no new lines at the moment, so the Processor may keep the lines,
+	// which are likely to be continued soon, such as the last lines of a multi-line log entry.
+	// force is true when no more lines are going to be read from the file, since it is rotated or deleted.
+	//
+	// Flush returns true if all the lines passed to TryAddLine are processed,
+	// so the current read position can be committed to the checkpointsDB.
+	Flush(force bool) bool
 
 	// MustClose releases all resources associated with the Processor and ensures proper cleanup of internal states.
 	// It must be called after the target log file is deleted or vlagent is shutting down.
+	//
+	// MustClose may drop the lines, which aren't committed to the checkpointsDB yet,
+	// since they are read again after vlagent restart. Call Flush before MustClose in order to process them.
 	MustClose()
 }
 
@@ -193,6 +220,9 @@ func (fc *Tailer) process(lf *logFile, proc Processor) {
 
 	for {
 		if needStop(fc.stopCh) {
+			// Do not flush the lines accumulated by proc, since they aren't committed to the checkpointsDB yet,
+			// so they are read again after the restart. Flushing them may split a multi-line log entry,
+			// which is still being written to the file, into two log entries.
 			return
 		}
 
@@ -209,7 +239,7 @@ func (fc *Tailer) process(lf *logFile, proc Processor) {
 		switch lf.status() {
 		case logFileStatusNotRotated:
 			// No more lines to read and file hasn't rotated - wait before checking again.
-			proc.Flush()
+			fc.flushAndCommit(lf, proc, false)
 			bt.Wait(fc.stopCh)
 			continue
 		case logFileStatusRotated:
@@ -233,6 +263,9 @@ func (fc *Tailer) process(lf *logFile, proc Processor) {
 				lf.dropTail()
 			}
 
+			// Flush the lines accumulated from the rotated file before switching to the new file.
+			fc.flushAndCommit(lf, proc, true)
+
 			if lf.tryReopen() {
 				fc.checkpointsDB.set(lf.checkpoint())
 			} else {
@@ -249,10 +282,21 @@ func (fc *Tailer) process(lf *logFile, proc Processor) {
 					"because it does not end with a newline", lf.tail.B, lf.path)
 				lf.dropTail()
 			}
+
+			// The file won't be read again, so flush the lines accumulated by proc.
+			proc.Flush(true)
 			return
 		default:
 			logger.Panicf("BUG: unexpected log file status")
 		}
+	}
+}
+
+// flushAndCommit flushes the lines accumulated by proc and commits the current read position
+// to the checkpointsDB if proc has processed all the lines read from lf.
+func (fc *Tailer) flushAndCommit(lf *logFile, proc Processor, force bool) {
+	if proc.Flush(force) && lf.commitReadLines() {
+		fc.checkpointsDB.set(lf.checkpoint())
 	}
 }
 

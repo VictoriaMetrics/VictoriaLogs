@@ -66,6 +66,23 @@ See the docs at https://docs.victoriametrics.com/victorialogs/vlagent/ .
      Fields that may contain the _msg field. Default: message, msg, log. See https://docs.victoriametrics.com/victorialogs/keyconcepts/#message-field
      Supports an array of values separated by comma or specified via multiple flags.
      Each array item can contain comma inside single-quoted or double-quoted string, {}, [] and () braces.
+  -fileCollector.multilineMaxBytes array
+     The maximum size of a multi-line log entry for files collected by the -fileCollector.glob at the same position. The next line starts a new log entry when the limit is reached. See -fileCollector.multilineStartRegexp
+     Supports the following optional suffixes for size values: KB, MB, GB, TB, KiB, MiB, GiB, TiB. (default 262144)
+     Supports array of values separated by comma or specified via multiple flags.
+     Empty values are set to default value.
+  -fileCollector.multilineMaxLines array
+     The maximum number of lines in a multi-line log entry for files collected by the -fileCollector.glob at the same position. The next line starts a new log entry when the limit is reached. See -fileCollector.multilineStartRegexp (default 1000)
+     Supports array of values separated by comma or specified via multiple flags.
+     Empty values are set to default value.
+  -fileCollector.multilineStartRegexp array
+     Regexp matching the first line of a multi-line log entry in files collected by the -fileCollector.glob at the same position. Lines not matching the regexp are appended to the previous log entry. For example, -fileCollector.multilineStartRegexp='^\[\d{2}-\w{3}-\d{4} ' joins PHP errors with their stack traces. By default, every line is collected as a separate log entry. See https://docs.victoriametrics.com/victorialogs/vlagent/#multi-line-logs
+     Supports an array of values separated by comma or specified via multiple flags.
+     Each array item can contain comma inside single-quoted or double-quoted string, {}, [] and () braces.
+  -fileCollector.multilineTimeout array
+     The pending multi-line log entry is sent when the file collected by the -fileCollector.glob at the same position has no new lines for this duration. Increase it if lines of a single log entry may be written with bigger delays. See -fileCollector.multilineStartRegexp (default 1s)
+     Supports array of values separated by comma or specified via multiple flags.
+     Empty values are set to default value.
   -fileCollector.refreshInterval duration
      How often vlagent checks for new files matching the glob pattern (default 10s)
   -fileCollector.streamFields array

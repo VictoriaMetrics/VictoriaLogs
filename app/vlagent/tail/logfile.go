@@ -244,14 +244,39 @@ func (lf *logFile) addLine(p Processor, line []byte) {
 		// This is the first line of the current file.
 		lf.fingerprint = calcFingerprint(line)
 	}
+	lineOffset := lf.offset
 	lf.offset += int64(len(line) + len("\n"))
 
-	ok := p.TryAddLine(line)
-	if ok {
-		lf.commitInode = lf.inode
-		lf.commitFingerprint = lf.fingerprint
-		lf.commitOffset = lf.offset
+	switch c := p.TryAddLine(line); c {
+	case CommitNone:
+	case CommitBeforeLine:
+		lf.commit(lineOffset)
+	case CommitLine:
+		lf.commit(lf.offset)
+	default:
+		logger.Panicf("BUG: unexpected commit value returned by Processor.TryAddLine: %d", c)
 	}
+}
+
+func (lf *logFile) commit(offset int64) {
+	lf.commitInode = lf.inode
+	lf.commitFingerprint = lf.fingerprint
+	lf.commitOffset = offset
+}
+
+// commitReadLines commits all the lines read from the current file.
+//
+// It returns false if the committed position remains unchanged.
+func (lf *logFile) commitReadLines() bool {
+	if lf.fingerprint == 0 {
+		// No lines were read from the current file yet.
+		return false
+	}
+	if lf.commitInode == lf.inode && lf.commitFingerprint == lf.fingerprint && lf.commitOffset == lf.offset {
+		return false
+	}
+	lf.commit(lf.offset)
+	return true
 }
 
 // maxFingerprintDataLen is the maximum length of the first line used to calculate the fingerprint.
