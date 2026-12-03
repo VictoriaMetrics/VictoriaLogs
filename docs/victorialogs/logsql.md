@@ -448,7 +448,8 @@ It is possible to specify generic offset for the selected time range by appendin
 - `_time:2023-07Z offset 5h30m` matches logs on July, 2023 by UTC with offset 5h30m.
 - `_time:[2023-02-01Z, 2023-03-01Z) offset 1w` matches logs the week before the time range `[2023-02-01Z, 2023-03-01Z)` by UTC.
 
-See also [`time_offset` option](https://docs.victoriametrics.com/victorialogs/logsql/#query-options), which allows applying the given offset to all the filters on `_time` field without the need to modify the query.
+See also [`time_offset` option](https://docs.victoriametrics.com/victorialogs/logsql/#time_offset-query-option), which allows applying the given offset to all the filters
+on `_time` field without the need to modify the query.
 
 See also [`time_add` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#time_add-pipe), which allows adding the given duration to the given log field.
 
@@ -3881,7 +3882,7 @@ _time:5m | time_add 1w at transaction_time
 See also:
 
 - [`_time` filter](https://docs.victoriametrics.com/victorialogs/logsql/#time-filter).
-- [`time_offset` option](https://docs.victoriametrics.com/victorialogs/logsql/#query-options).
+- [`time_offset` option](https://docs.victoriametrics.com/victorialogs/logsql/#time_offset-query-option).
 
 ### top pipe
 
@@ -5703,6 +5704,8 @@ over the last hour 7 days ago.
 ```logsql
 options(time_offset=7d) _time:1h error | stats count() as 'errors_7d_ago'
 ```
+
+See also [`time_add` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#time_add-pipe).
 
 ### `global_filter` query option
 
