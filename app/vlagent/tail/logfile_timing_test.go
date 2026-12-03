@@ -56,10 +56,12 @@ func benchmarkReadLines(b *testing.B, lineLen, count int) {
 
 type noopProcessor struct{}
 
-func (noopProcessor) TryAddLine(_ []byte) bool {
-	return true
+func (noopProcessor) TryAddLine(_ []byte) Commit {
+	return CommitLine
 }
 
-func (noopProcessor) Flush() {}
+func (noopProcessor) Flush(_ bool) bool {
+	return true
+}
 
 func (noopProcessor) MustClose() {}
