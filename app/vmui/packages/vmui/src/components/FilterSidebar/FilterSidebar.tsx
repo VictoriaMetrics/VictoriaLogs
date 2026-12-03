@@ -78,10 +78,6 @@ const FilterSidebar: FC<Props> = ({
   const isSearchRequired = isStreamsLimitExceeded || (isServerSearch && !search.trim());
   const showInputSearch = isServerSearch || allFields.length > SIDEBAR_SEARCH_THRESHOLD.field || search.length > 0;
 
-  const selectedFilters = useMemo(() => {
-    return new Set(extraFilters.filter(isStreamFilter).map(filter => filter.field));
-  }, [extraFilters]);
-
   const fields = useMemo(() => {
     if (isServerSearch && search.trim()) {
       return sortSidebarItems(streamFieldNames, DEFAULT_FILTER_SIDEBAR_SORT);
@@ -92,7 +88,7 @@ const FilterSidebar: FC<Props> = ({
     }
 
     return filterSidebarItemsBySearch(sortSidebarItems(allFields, DEFAULT_FILTER_SIDEBAR_SORT), search);
-  }, [allFields, streamFieldNames, search, isServerSearch, isSearchRequired, selectedFilters]);
+  }, [allFields, streamFieldNames, search, isServerSearch, isSearchRequired]);
 
   const handleSearchKeyDown = (event: TextFieldKeyboardEvent) => {
     if (event.key === "Escape") setSearch("");

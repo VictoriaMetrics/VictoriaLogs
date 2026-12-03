@@ -81,11 +81,6 @@ const FilterSidebarField: FC<Props> = ({
   const isLimitExceeded = streamValues.length > SIDEBAR_ITEMS_LIMIT;
   const showInputSearch = isServerSearch || allValues.length > SIDEBAR_SEARCH_THRESHOLD.value || search.length > 0;
 
-  const selectedFilters = useMemo(() => {
-    const filtered = filtersByName.filter(filter => filter.value !== "");
-    return new Set(filtered.map(filter => filter.value));
-  }, [filtersByName]);
-
   const values = useMemo(() => {
     if (isServerSearch && search.trim()) {
       return sortSidebarItems(streamValues, sort);
@@ -96,7 +91,7 @@ const FilterSidebarField: FC<Props> = ({
     }
 
     return filterSidebarItemsBySearch(sortSidebarItems(allValues, sort), search);
-  }, [allValues, search, isServerSearch, streamValues, selectedFilters, sort, isLimitExceeded]);
+  }, [allValues, search, isServerSearch, streamValues, sort, isLimitExceeded]);
 
   const hasFilter = !!filtersByName.length;
   const hitsShort = formatNumberShort(field.hits);
