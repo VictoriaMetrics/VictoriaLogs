@@ -1,5 +1,5 @@
-github.com/VictoriaMetrics/VictoriaMetrics v1.157.1-0.20261202124237-80df2d287506 h1:ifLMGInhpuS88rFeOOmE+0VAbkU2Y2gpfyWK29ex050=
-github.com/VictoriaMetrics/VictoriaMetrics v1.157.1-0.20261202124237-80df2d287506/go.mod h1:rTUpMxHGs7l5B6HVgj4TRuI2ARuZu/Jr6N9Ypqg/1X8=
+github.com/VictoriaMetrics/VictoriaMetrics v1.157.1-0.20261202172409-c75a237ad22c h1:Q3Q3YKQZxN+UN1rqsq77zPVga//etxtc+Pycx2xf/Vc=
+github.com/VictoriaMetrics/VictoriaMetrics v1.157.1-0.20261202172409-c75a237ad22c/go.mod h1:rTUpMxHGs7l5B6HVgj4TRuI2ARuZu/Jr6N9Ypqg/1X8=
 github.com/VictoriaMetrics/easyproto v1.2.0 h1:FJT9uNXA2isppFuJErbLqD306KoFlehl7Wn2dg/6oIE=
 github.com/VictoriaMetrics/easyproto v1.2.0/go.mod h1:QlGlzaJnDfFd8Lk6Ci/fuLxfTo3/GThPs2KH23mv710=
 github.com/VictoriaMetrics/metrics v1.45.0 h1:Tv8dZRAjkO90rBTxYrWOHUWFBHsAKdKcZYmS/Wbo2EU=
