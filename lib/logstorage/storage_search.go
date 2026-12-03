@@ -1350,11 +1350,19 @@ func (s *Storage) searchParallel(workersCount int, sso *storageSearchOptions, qs
 	defer ptwsDecRef()
 
 	// Schedule concurrent search across matching partitions.
+	//
+	// Every query can search one partition at a time via its own slot, so heavy queries cannot delay it.
+	// Additional partitions are searched concurrently only when partitionSearchConcurrencyLimitCh has free slots.
 	psfs := make([]partitionSearchFinalizer, len(ptws))
+	ownSlotCh := make(chan struct{}, 1)
 	var wgSearchers sync.WaitGroup
 	for idx, ptw := range ptws {
+		var slotCh chan struct{}
 		select {
+		case ownSlotCh <- struct{}{}:
+			slotCh = ownSlotCh
 		case partitionSearchConcurrencyLimitCh <- struct{}{}:
+			slotCh = partitionSearchConcurrencyLimitCh
 		case <-stopCh:
 			// The search has been canceled. Do not wait until other queries free up the slot.
 			psfs[idx] = func() {}
@@ -1367,7 +1375,7 @@ func (s *Storage) searchParallel(workersCount int, sso *storageSearchOptions, qs
 
 			qs.UpdateAtomic(qsLocal)
 
-			<-partitionSearchConcurrencyLimitCh
+			<-slotCh
 		})
 	}
 	wgSearchers.Wait()
