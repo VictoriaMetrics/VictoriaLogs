@@ -96,7 +96,7 @@ func newQueryContext(ctx context.Context, qs *QueryStats, tenantIDs []TenantID, 
 	}
 }
 
-// storageSearchOptions contain options used for search in the Storage.
+// storageSearchOptions contains options used for search in the Storage.
 //
 // This struct must be created via Storage.getSearchOptions() call.
 type storageSearchOptions struct {
@@ -127,8 +127,7 @@ type storageSearchOptions struct {
 	// hiddenFieldsFilter is the filter of fields, which must be hidden during query
 	hiddenFieldsFilter *prefixfilter.Filter
 
-	// timeOffset is the offset in nanoseconds, which must be subtracted from the selected _time values
-	// before these values are passed to query pipes.
+	// timeOffset is the offset in nanoseconds, which must be added to the selected _time values before these values are passed to query pipes.
 	timeOffset int64
 }
 
@@ -268,7 +267,7 @@ func (s *Storage) getSearchOptions(tenantIDs []TenantID, q *Query, hiddenFieldsF
 		filter:             f,
 		fieldsFilter:       fieldsFilter,
 		hiddenFieldsFilter: hiddenFieldsFilter,
-		timeOffset:         -q.opts.timeOffset,
+		timeOffset:         q.opts.timeOffset,
 	}
 }
 
@@ -1324,9 +1323,7 @@ func (s *Storage) searchParallel(workersCount int, sso *storageSearchOptions, qs
 
 					bs.search(qsLocal, bsw, bm)
 					if bs.br.rowsLen > 0 {
-						if sso.timeOffset != 0 {
-							bs.subTimeOffsetToTimestamps(sso.timeOffset)
-						}
+						bs.addTimeOffset(sso.timeOffset)
 						writeBlock(uint(workerID), &bs.br)
 					}
 					bsw.reset()
