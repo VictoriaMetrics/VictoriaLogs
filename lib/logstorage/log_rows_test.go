@@ -423,3 +423,69 @@ func TestInsertRow_MarshalJSON(t *testing.T) {
 		},
 	}, `{"_time":"1970-01-01T00:00:00.123456789Z","x":"\"y\""}`)
 }
+
+func TestLogRowsMustAddRow_ReusePreviousRow(t *testing.T) {
+	f := func(rows [][]Field, arenaLenExpected int) {
+		t.Helper()
+
+		lr := getLogRows()
+		defer putLogRows(lr)
+
+		for i, fields := range rows {
+			lr.mustAddRow(streamID{}, int64(i), fields)
+		}
+
+		if !reflect.DeepEqual(lr.rows, rows) {
+			t.Fatalf("unexpected rows\ngot\n%v\nwant\n%v", lr.rows, rows)
+		}
+		if arenaLen := len(lr.a.b); arenaLen != arenaLenExpected {
+			t.Fatalf("unexpected arena length; got %d; want %d", arenaLen, arenaLenExpected)
+		}
+	}
+
+	row := []Field{
+		{Name: "host", Value: "app-1"},
+		{Name: "path", Value: "/users"},
+	}
+
+	// identical rows
+	f([][]Field{row, row, row}, 19)
+
+	// changed value
+	f([][]Field{row, {
+		{Name: "host", Value: "app-2"},
+		{Name: "path", Value: "/users"},
+	}}, 24)
+
+	// a new field in the middle of the row
+	f([][]Field{row, {
+		{Name: "host", Value: "app-1"},
+		{Name: "trace_id", Value: "abc"},
+		{Name: "path", Value: "/users"},
+	}}, 40)
+
+	// a new field at the end of the row
+	f([][]Field{row, {
+		{Name: "host", Value: "app-1"},
+		{Name: "path", Value: "/users"},
+		{Name: "user", Value: "bob"},
+	}}, 26)
+}
+
+func TestLogRowsNeedFlush_IdenticalRows(t *testing.T) {
+	lr := getLogRows()
+	defer putLogRows(lr)
+
+	// Identical rows do not grow the arena, so needFlush() must rely on the number of rows.
+	fields := []Field{
+		{Name: "level", Value: "error"},
+		{Name: "_msg", Value: "connection refused"},
+	}
+	for i := range 1_000_000 {
+		lr.mustAddRow(streamID{}, int64(i), fields)
+		if lr.needFlush() {
+			return
+		}
+	}
+	t.Fatalf("needFlush() must return true for %d identical rows", lr.Len())
+}
