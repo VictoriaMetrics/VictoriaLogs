@@ -61,7 +61,7 @@ func TestVlsingleInternalEndpointsRequirePOST(t *testing.T) {
 }
 
 // TestVlsingleDeprecatedInternalRPCPaths verifies that the internal RPC endpoints are served
-// both at the /internal/rpc/* paths and at the deprecated /internal/* paths used by the previous release.
+// both at the /internal/rpc/* paths and at the deprecated /internal/* paths.
 //
 // This test must be removed together with the support for the deprecated /internal/* RPC paths.
 func TestVlsingleDeprecatedInternalRPCPaths(t *testing.T) {
