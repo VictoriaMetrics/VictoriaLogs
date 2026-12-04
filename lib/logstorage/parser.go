@@ -1978,6 +1978,13 @@ func (f *Filter) MatchRow(row []Field) bool {
 	return f.f.matchRow(row)
 }
 
+// MatchTenantID returns false if f cannot match logs of the given tenantID.
+//
+// Only vl_account_id and vl_project_id filters are checked, including such labels in stream filters, while the rest of filters are treated as matching.
+func (f *Filter) MatchTenantID(tenantID TenantID) bool {
+	return matchTenantID(getTenantFilter(f.f), tenantID)
+}
+
 // ParseFilter parses LogsQL filter
 //
 // See https://docs.victoriametrics.com/victorialogs/logsql/#filters

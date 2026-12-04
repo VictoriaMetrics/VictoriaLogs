@@ -253,6 +253,20 @@ func (app *Vlcluster) LogsQLQueryRaw(t *testing.T, query string, opts QueryOpts)
 	return app.selectNode.cli.PostFormWithTenant(t, opts.AccountID, opts.ProjectID, url, values)
 }
 
+// TenantIDs sends HTTP POST request to /select/tenant_ids endpoint and returns the plain response.
+//
+// See https://docs.victoriametrics.com/victorialogs/querying/#querying-tenants
+func (app *Vlcluster) TenantIDs(t *testing.T, opts QueryOpts) string {
+	t.Helper()
+
+	url := fmt.Sprintf("http://%s/select/tenant_ids", app.selectNode.httpListenAddr)
+	res, statusCode := app.selectNode.cli.PostFormWithTenant(t, opts.AccountID, opts.ProjectID, url, opts.asURLValues())
+	if statusCode != http.StatusOK {
+		t.Fatalf("unexpected status code from %s: %d; want %d; response\n%s", url, statusCode, http.StatusOK, res)
+	}
+	return res
+}
+
 // LiveTail sends HTTP POST request to /select/logsql/tail endpoint and returns the response.
 //
 // The caller must call Close on the returned response.

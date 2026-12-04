@@ -1383,19 +1383,6 @@ func appendJSONRow(dst []byte, columns []logstorage.BlockColumn, rowIdx int) []b
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#querying-tenants
 func ProcessTenantIDsRequest(ctx context.Context, w http.ResponseWriter, r *http.Request) {
-	accountID := r.Header.Get("AccountID")
-	if accountID != "" {
-		// Security measure - prevent from requesting tenant_ids for requests with the already specified tenant.
-		// This allows enforcing the needed tenants at vmauth side, so they won't have access to /select/tenant_ids endpoint.
-		// See https://docs.victoriametrics.com/victoriametrics/vmauth/#modifying-http-headers
-		err := &httpserver.ErrorWithStatusCode{
-			Err:        fmt.Errorf("the /select/tenant_ids endpoint cannot be requested with non-empty AccountID=%q header", accountID),
-			StatusCode: http.StatusForbidden,
-		}
-		httpserver.Errorf(w, r, "%s", err)
-		return
-	}
-
 	start, okStart, err := getTimeNsec(r, "start")
 	if err != nil {
 		httpserver.Errorf(w, r, "%s", err)
@@ -1424,11 +1411,48 @@ func ProcessTenantIDsRequest(ctx context.Context, w http.ResponseWriter, r *http
 		return
 	}
 
-	tenantIDs, err := vlstorage.GetTenantIDs(ctx, start, end)
+	// tenant_ids, extra_filters and extra_stream_filters args limit the returned tenants,
+	// so vmauth can hide the tenants, which cannot be queried by the user.
+	//
+	// If the request lists the exact tenants via tenant_ids without `*` or via AccountID and ProjectID headers,
+	// then these tenants are filtered instead of the tenants from the storage.
+	tenantIDsFilters, tenantIDs, err := parseTenantIDsArgs(r)
 	if err != nil {
-		httpserver.Errorf(w, r, "cannot obtain tenantIDs: %s", err)
+		httpserver.Errorf(w, r, "%s", err)
 		return
 	}
+	extraFilters, err := parseExtraFiltersArgs(r)
+	if err != nil {
+		httpserver.Errorf(w, r, "%s", err)
+		return
+	}
+	filters := append(tenantIDsFilters, extraFilters...)
+
+	if r.Header.Get("AccountID") != "multitenant" && logstorage.HasTenantIDFromRequest(r) {
+		tenantID, err := logstorage.GetTenantIDFromRequest(r)
+		if err != nil {
+			httpserver.Errorf(w, r, "cannot obtain tenantID: %s", err)
+			return
+		}
+		tenantIDs = []logstorage.TenantID{tenantID}
+	}
+
+	if tenantIDs == nil {
+		// slow path: request does not specify exact tenants via tenant_ids or accountID and projectID headers
+		tenantIDs, err = vlstorage.GetTenantIDs(ctx, start, end)
+		if err != nil {
+			httpserver.Errorf(w, r, "cannot obtain tenantIDs: %s", err)
+			return
+		}
+	}
+	tenantIDs = slices.DeleteFunc(tenantIDs, func(tenantID logstorage.TenantID) bool {
+		for _, f := range filters {
+			if !f.MatchTenantID(tenantID) {
+				return true
+			}
+		}
+		return false
+	})
 
 	data, err := json.Marshal(tenantIDs)
 	if err != nil {
@@ -1463,6 +1487,9 @@ type commonArgs struct {
 	// tenantIDs is the list of tenantIDs to query.
 	tenantIDs []logstorage.TenantID
 
+	// Whether the request contains `AccountID: multitenant` header.
+	isMultiTenant bool
+
 	// Whether to allow partial response when some of vlstorage nodes are unavailable for querying.
 	// This option makes sense only for cluster setup when vlselect queries vlstorage nodes.
 	allowPartialResponse bool
@@ -1481,7 +1508,7 @@ type commonArgs struct {
 }
 
 func (ca *commonArgs) newQueryContext(ctx context.Context) *logstorage.QueryContext {
-	return logstorage.NewQueryContext(ctx, &ca.qs, ca.tenantIDs, ca.q, ca.allowPartialResponse, ca.hiddenFieldsFilters)
+	return logstorage.NewQueryContext(ctx, &ca.qs, ca.tenantIDs, ca.isMultiTenant, ca.q, ca.allowPartialResponse, ca.hiddenFieldsFilters)
 }
 
 func (ca *commonArgs) updatePerQueryStatsMetrics() {
@@ -1498,13 +1525,6 @@ func parseCommonArgs(r *http.Request) (*commonArgs, error) {
 // This is used by live tailing, since it processes only newly ingested logs
 // and doesn't scan historical data even if the query contains a wide time filter.
 func parseCommonArgsExt(r *http.Request, skipMaxQueryTimeRangeCheck bool) (*commonArgs, error) {
-	// Extract tenantID
-	tenantID, err := logstorage.GetTenantIDFromRequest(r)
-	if err != nil {
-		return nil, fmt.Errorf("cannot obtain tenantID: %w", err)
-	}
-	tenantIDs := []logstorage.TenantID{tenantID}
-
 	// Parse optional start and end args
 	start, startOK, err := getTimeNsec(r, "start")
 	if err != nil {
@@ -1588,22 +1608,42 @@ func parseCommonArgsExt(r *http.Request, skipMaxQueryTimeRangeCheck bool) (*comm
 		endAligned = end
 	}
 
-	// Parse optional extra_filters
-	for _, extraFiltersStr := range r.Form["extra_filters"] {
-		extraFilters, err := parseExtraFilters(extraFiltersStr)
-		if err != nil {
-			return nil, err
-		}
-		q.AddExtraFilters(extraFilters)
+	// Parse optional extra_filters and extra_stream_filters
+	extraFilters, err := parseExtraFiltersArgs(r)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range extraFilters {
+		q.AddExtraFilters(f)
 	}
 
-	// Parse optional extra_stream_filters
-	for _, extraStreamFiltersStr := range r.Form["extra_stream_filters"] {
-		extraStreamFilters, err := parseExtraStreamFilters(extraStreamFiltersStr)
-		if err != nil {
-			return nil, err
+	// Parse optional tenant_ids
+	tenantIDsFilters, exactTenantIDs, err := parseTenantIDsArgs(r)
+	if err != nil {
+		return nil, err
+	}
+
+	isMultiTenant := r.Header.Get("AccountID") == "multitenant"
+	tenantIDs := exactTenantIDs
+	if isMultiTenant {
+		for _, f := range tenantIDsFilters {
+			q.AddExtraFilters(f)
 		}
-		q.AddExtraFilters(extraStreamFilters)
+	} else {
+		tenantID, err := logstorage.GetTenantIDFromRequest(r)
+		if err != nil {
+			return nil, fmt.Errorf("cannot obtain tenantID: %w", err)
+		}
+		tenantIDs = []logstorage.TenantID{tenantID}
+
+		// tenant_ids filters apply for both normal query and multitenant query.
+		for _, f := range tenantIDsFilters {
+			if !f.MatchTenantID(tenantID) {
+				// Search no tenants, so the query returns empty response for the tenant, which isn't allowed by tenant_ids.
+				tenantIDs = nil
+				break
+			}
+		}
 	}
 
 	if maxRange := maxQueryTimeRange.Duration(); maxRange > 0 && !skipMaxQueryTimeRangeCheck {
@@ -1629,8 +1669,9 @@ func parseCommonArgsExt(r *http.Request, skipMaxQueryTimeRangeCheck bool) (*comm
 	}
 
 	ca := &commonArgs{
-		q:         q,
-		tenantIDs: tenantIDs,
+		q:             q,
+		tenantIDs:     tenantIDs,
+		isMultiTenant: isMultiTenant,
 
 		allowPartialResponse: allowPartialResponse,
 		hiddenFieldsFilters:  hiddenFieldsFilters,
@@ -1687,6 +1728,105 @@ func getTimeNsec(r *http.Request, argName string) (int64, bool, error) {
 		return 0, false, fmt.Errorf("cannot parse %s=%s: %w", argName, s, err)
 	}
 	return nsecs, true, nil
+}
+
+// parseTenantIDsArgs returns filters from tenant_ids args at r.
+//
+// tenant_ids are converted into filters on vl_account_id and vl_project_id fields.
+// Multiple tenant_ids args are combined with AND, so every arg can only narrow down the tenants allowed by other args.
+//
+// It also returns the sorted tenants from the first tenant_ids arg without `*`. They are nil if there is no such arg.
+func parseTenantIDsArgs(r *http.Request) ([]*logstorage.Filter, []logstorage.TenantID, error) {
+	var filters []*logstorage.Filter
+	var exactTenantIDs []logstorage.TenantID
+
+	for _, s := range r.Form["tenant_ids"] {
+		f, err := parseTenantIDsFilter(s)
+		if err != nil {
+			return nil, nil, err
+		}
+		filters = append(filters, f)
+
+		// collect exact tenant IDs from the first tenant_ids arg without `*`.
+		if exactTenantIDs == nil && !strings.Contains(s, "*") {
+			var tenantIDs []logstorage.TenantID
+			for _, entry := range strings.Split(s, ",") {
+				// use _ because the entry has been already validated by parseTenantIDsFilter.
+				tenantID, _ := logstorage.ParseTenantID(entry)
+				tenantIDs = append(tenantIDs, tenantID)
+			}
+			exactTenantIDs = logstorage.MergeTenantIDs([][]logstorage.TenantID{tenantIDs})
+		}
+	}
+	return filters, exactTenantIDs, nil
+}
+
+// parseExtraFiltersArgs returns filters from extra_filters and extra_stream_filters args at r.
+func parseExtraFiltersArgs(r *http.Request) ([]*logstorage.Filter, error) {
+	var filters []*logstorage.Filter
+
+	for _, s := range r.Form["extra_filters"] {
+		f, err := parseExtraFilters(s)
+		if err != nil {
+			return nil, err
+		}
+		if f != nil {
+			filters = append(filters, f)
+		}
+	}
+
+	for _, s := range r.Form["extra_stream_filters"] {
+		f, err := parseExtraStreamFilters(s)
+		if err != nil {
+			return nil, err
+		}
+		if f != nil {
+			filters = append(filters, f)
+		}
+	}
+	return filters, nil
+}
+
+// parseTenantIDsFilter converts a comma-separated list of tenants such as `42:0,42:*,*:1,43` into a filter over vl_account_id and vl_project_id fields.
+func parseTenantIDsFilter(s string) (*logstorage.Filter, error) {
+	if s == "" {
+		// Do not treat an empty arg as all the tenants, since this may give access to all the tenants
+		// when vmauth puts an empty value into tenant_ids.
+		return nil, fmt.Errorf("the `tenant_ids` arg cannot be empty")
+	}
+
+	var a []string
+	tenants := strings.Split(s, ",")
+	for _, entry := range tenants {
+		accountIDStr, projectIDStr, found := strings.Cut(entry, ":")
+
+		var filters []string
+		// `*` without `:ProjectID` isn't allowed.
+		if accountIDStr != "*" || !found {
+			accountID, err := strconv.ParseUint(accountIDStr, 10, 32)
+			if err != nil {
+				return nil, fmt.Errorf("cannot parse AccountID from %q at `tenant_ids=%s`: %w", entry, s, err)
+			}
+			filters = append(filters, fmt.Sprintf("vl_account_id:=%d", accountID))
+		}
+		if projectIDStr != "*" {
+			projectID := uint64(0)
+			if found {
+				var err error
+				projectID, err = strconv.ParseUint(projectIDStr, 10, 32)
+				if err != nil {
+					return nil, fmt.Errorf("cannot parse ProjectID from %q at `tenant_ids=%s`: %w", entry, s, err)
+				}
+			}
+			filters = append(filters, fmt.Sprintf("vl_project_id:=%d", projectID))
+		}
+		if len(filters) == 0 {
+			// `*:*` matches all the tenants.
+			filters = append(filters, "*")
+		}
+		a = append(a, "("+strings.Join(filters, " ")+")")
+	}
+	return logstorage.ParseFilter(strings.Join(a, " or "))
 }
 
 func parseExtraFilters(s string) (*logstorage.Filter, error) {
@@ -1868,8 +2008,9 @@ func (ca *commonArgs) writeResponseHeaders(h http.Header, startTime time.Time) {
 	accessControlExposeHeaders := []string{"VL-Request-Duration-Seconds"}
 	h.Set("VL-Request-Duration-Seconds", fmt.Sprintf("%.3f", time.Since(startTime).Seconds()))
 
-	if len(ca.tenantIDs) == 1 {
+	if !ca.isMultiTenant && len(ca.tenantIDs) == 1 {
 		// Write the used AccountID and ProjectID, so the client could show them properly.
+		// tenantIDs is empty if the tenant isn't allowed by tenant_ids.
 		accessControlExposeHeaders = append(accessControlExposeHeaders, "AccountID", "ProjectID")
 		tenantID := ca.tenantIDs[0]
 		h.Set("AccountID", fmt.Sprintf("%d", tenantID.AccountID))

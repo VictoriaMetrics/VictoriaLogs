@@ -266,6 +266,20 @@ func (app *Vlsingle) StatsQueryRangeRaw(t *testing.T, query string, opts StatsQu
 	return app.node.cli.PostForm(t, url, values)
 }
 
+// TenantIDs sends HTTP POST request to /select/tenant_ids endpoint and returns the plain response.
+//
+// See https://docs.victoriametrics.com/victorialogs/querying/#querying-tenants
+func (app *Vlsingle) TenantIDs(t *testing.T, opts QueryOpts) string {
+	t.Helper()
+
+	url := fmt.Sprintf("http://%s/select/tenant_ids", app.node.httpListenAddr)
+	res, statusCode := app.node.cli.PostFormWithTenant(t, opts.AccountID, opts.ProjectID, url, opts.asURLValues())
+	if statusCode != http.StatusOK {
+		t.Fatalf("unexpected status code from %s: %d; want %d; response\n%s", url, statusCode, http.StatusOK, res)
+	}
+	return res
+}
+
 // LiveTail sends HTTP POST request to /select/logsql/tail endpoint and returns the response.
 //
 // The caller must call Close on the returned response.

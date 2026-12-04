@@ -482,8 +482,9 @@ func processTenantIDsRequest(ctx context.Context, w http.ResponseWriter, r *http
 }
 
 type commonParams struct {
-	TenantIDs []logstorage.TenantID
-	Query     *logstorage.Query
+	TenantIDs     []logstorage.TenantID
+	IsMultiTenant bool
+	Query         *logstorage.Query
 
 	// Whether to disable compression of the response sent to the vlselect.
 	DisableCompression bool
@@ -499,7 +500,7 @@ type commonParams struct {
 }
 
 func (cp *commonParams) NewQueryContext(ctx context.Context) *logstorage.QueryContext {
-	return logstorage.NewQueryContext(ctx, &cp.qs, cp.TenantIDs, cp.Query, cp.AllowPartialResponse, cp.HiddenFieldsFilters)
+	return logstorage.NewQueryContext(ctx, &cp.qs, cp.TenantIDs, cp.IsMultiTenant, cp.Query, cp.AllowPartialResponse, cp.HiddenFieldsFilters)
 }
 
 func (cp *commonParams) UpdatePerQueryStatsMetrics() {
@@ -544,8 +545,9 @@ func getCommonParams(r *http.Request, expectedProtocolVersion string) (*commonPa
 	}
 
 	cp := &commonParams{
-		TenantIDs: tenantIDs,
-		Query:     q,
+		TenantIDs:     tenantIDs,
+		IsMultiTenant: r.FormValue("is_multitenant") == "1",
+		Query:         q,
 
 		DisableCompression: disableCompression,
 

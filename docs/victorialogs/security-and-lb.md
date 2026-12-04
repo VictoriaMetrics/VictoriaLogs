@@ -241,6 +241,33 @@ unauthorized_user:
     - "ProjectID: 7"
 ```
 
+### Multitenant access control
+
+Requests with `AccountID: multitenant` header can query multiple tenants in a single request.
+See [these docs](https://docs.victoriametrics.com/victorialogs/#multitenant-querying) for details.
+
+If a user must access only a single tenant, then set `AccountID` and `ProjectID` headers at `vmauth` as shown [above](https://docs.victoriametrics.com/victorialogs/security-and-lb/#proxying-requests-to-the-given-tenants).
+These headers override the `AccountID: multitenant` header sent by the user.
+
+If a user must access only some tenants, then set `tenant_ids` query arg with the allowed tenants at `url_prefix`
+and merge it with the `tenant_ids` arg sent by the user via `merge_query_args` option.
+For example, the following config allows the user to query all the projects of `AccountID=12` and the `(AccountID=13, ProjectID=0)` tenant:
+
+```yaml
+users:
+- username: foo
+  password: bar
+  url_map:
+  - src_paths: ["/select/.*"]
+    merge_query_args: [tenant_ids]
+    url_prefix: "http://victoria-logs:9428/?tenant_ids=12:*,13:0"
+```
+
+VictoriaLogs queries only the tenants present in every `tenant_ids` arg, so the user can only narrow down the allowed tenants.
+The `tenant_ids` arg applies to all the subqueries, and it also limits the tenants returned by [`/select/tenant_ids`](https://docs.victoriametrics.com/victorialogs/querying/#querying-tenants),
+so the user sees only the allowed tenants.
+Without `merge_query_args`, `vmauth` drops the `tenant_ids` arg sent by the user. See [these docs](https://docs.victoriametrics.com/victoriametrics/vmauth/#query-args-handling).
+
 ### Access control inside a single tenant
 
 VictoriaLogs can apply extra filters for each request to the select APIs according to [these docs](https://docs.victoriametrics.com/victorialogs/querying/#extra-filters).

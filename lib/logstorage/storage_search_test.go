@@ -171,6 +171,101 @@ func TestStorageRunQuery(t *testing.T) {
 			t.Fatalf("unexpected number of matching rows; got %d; want %d", n, expectedRowsCount)
 		}
 	})
+	t.Run("matching-multitenant-query-tenant-filter", func(t *testing.T) {
+		f := func(t *testing.T, query string, rowsExpected int) {
+			t.Helper()
+
+			q := mustParseQuery(query)
+			qs := &QueryStats{}
+			qctx := NewQueryContext(context.Background(), qs, nil, true, q, false, nil)
+
+			var rowsCountTotal atomic.Uint32
+			writeBlock := func(_ uint, db *DataBlock) {
+				rowsCountTotal.Add(uint32(db.RowsCount()))
+
+				// Verify that vl_account_id and vl_project_id columns contain the tenant of every row.
+				accountIDs := db.GetColumnByName("vl_account_id")
+				projectIDs := db.GetColumnByName("vl_project_id")
+				tenantIDs := db.GetColumnByName("tenant.id")
+				if accountIDs == nil || projectIDs == nil || tenantIDs == nil {
+					panic(fmt.Errorf("missing vl_account_id, vl_project_id or tenant.id column for the query [%s]", q))
+				}
+				for i, tenantIDExpected := range tenantIDs.Values {
+					tenantID := fmt.Sprintf("{accountID=%s,projectID=%s}", accountIDs.Values[i], projectIDs.Values[i])
+					if tenantID != tenantIDExpected {
+						panic(fmt.Errorf("unexpected tenant for the query [%s]; got %s; want %s", q, tenantID, tenantIDExpected))
+					}
+				}
+
+				// Verify that _stream contains the tenant of every row.
+				streams := db.GetColumnByName("_stream")
+				if streams == nil {
+					panic(fmt.Errorf("missing _stream column for the query [%s]", q))
+				}
+				for i, stream := range streams.Values {
+					suffix := fmt.Sprintf(`,job="foobar",vl_account_id="%s",vl_project_id="%s"}`, accountIDs.Values[i], projectIDs.Values[i])
+					if !strings.HasSuffix(stream, suffix) {
+						panic(fmt.Errorf("unexpected _stream for the query [%s]; got %s; want it to end with %s", q, stream, suffix))
+					}
+				}
+			}
+			if err := s.RunQuery(qctx, writeBlock); err != nil {
+				t.Fatalf("unexpected error returned from the query [%s]: %s", q, err)
+			}
+
+			if n := rowsCountTotal.Load(); n != uint32(rowsExpected) {
+				t.Fatalf("unexpected number of matching rows for query %q; got %d; want %d", query, n, rowsExpected)
+			}
+		}
+
+		rowsPerTenant := streamsPerTenant * blocksPerStream * rowsPerBlock
+		rowsPerTenantStream := blocksPerStream * rowsPerBlock
+		rowsTotal := tenantsCount * rowsPerTenant
+		f(t, `vl_account_id:2`, rowsPerTenant)
+		f(t, `vl_account_id:2 AND _stream:{job="foobar",instance="host-1:234"}`, rowsPerTenantStream)
+		f(t, `vl_account_id:2 OR vl_project_id:31`, 2*rowsPerTenant)
+		f(t, `!vl_account_id:2`, rowsTotal-rowsPerTenant)
+
+		// vl_account_id and vl_project_id in stream filters
+		f(t, `{vl_account_id="2",instance="host-1:234"}`, rowsPerTenantStream)
+		f(t, `{vl_account_id=~"1"}`, rowsPerTenant)
+		f(t, `{vl_account_id="2" or vl_project_id="31"}`, 2*rowsPerTenant)
+		f(t, `{vl_account_id!="2"}`, rowsTotal-rowsPerTenant)
+		f(t, `!{vl_account_id="2"}`, rowsTotal-rowsPerTenant)
+
+		// vl_account_id and vl_project_id in both stream filters and field filters
+		f(t, `{vl_account_id="2"} vl_project_id:=21`, rowsPerTenant)
+		f(t, `{vl_account_id="2"} vl_project_id:=31`, 0)
+		f(t, `{vl_account_id=~"1|2"} vl_project_id:=11`, rowsPerTenant)
+		f(t, `{vl_account_id="2"} or vl_project_id:=31`, 2*rowsPerTenant)
+		f(t, `{instance="host-1:234"} vl_account_id:in(1,2)`, 2*rowsPerTenantStream)
+		f(t, `{vl_account_id="2"} stream-id:="stream_id=1"`, rowsPerTenantStream)
+		f(t, `{vl_account_id="2"} !{instance="host-1:234"}`, rowsPerTenant-rowsPerTenantStream)
+
+		// regexp, in and not_in in stream filters must match the whole tenant value.
+		// The stored tenants have vl_account_id from 0 to 10 and vl_project_id=10*vl_account_id+1.
+		f(t, `{vl_account_id=~"0"}`, rowsPerTenant)
+		f(t, `{vl_account_id=~"1.*"}`, 2*rowsPerTenant)
+		f(t, `{vl_account_id!~"1|2"}`, rowsTotal-2*rowsPerTenant)
+		f(t, `{vl_account_id!~"1.*"}`, rowsTotal-2*rowsPerTenant)
+		f(t, `{vl_project_id=~"[12]1"}`, 2*rowsPerTenant)
+		f(t, `{vl_account_id in (1,2)}`, 2*rowsPerTenant)
+		f(t, `{vl_account_id not_in (1,2)}`, rowsTotal-2*rowsPerTenant)
+		f(t, `{vl_account_id in (*)}`, rowsTotal)
+		f(t, `{vl_account_id not_in (*)}`, 0)
+		f(t, `{vl_account_id=~"1|2",instance=~"host-[01]:234"}`, 4*rowsPerTenantStream)
+
+		// stream filters with multiple OR branches
+		f(t, `{vl_account_id="1",instance="host-0:234" or vl_account_id="2",instance="host-1:234"}`, 2*rowsPerTenantStream)
+		f(t, `{vl_account_id="1" or vl_account_id="2",instance="host-1:234"}`, rowsPerTenant+rowsPerTenantStream)
+		f(t, `{vl_account_id=~"1|2",instance=~"host-[01]:234" or vl_project_id="31"}`, 4*rowsPerTenantStream+rowsPerTenant)
+		f(t, `{vl_account_id="1",instance="host-0:234" or vl_account_id="1",instance="host-1:234"} error`, 0)
+		f(t, `{vl_account_id="1",instance="host-0:234" or vl_account_id="1",instance="host-1:234"} "log message"`, 2*rowsPerTenantStream)
+
+		// vl_account_id in stream filters inside subqueries
+		f(t, `{vl_account_id="2"} _msg:in({vl_account_id="3"} | fields _msg)`, rowsPerTenant)
+		f(t, `{vl_account_id="2"} _msg:in({vl_account_id="12345"} | fields _msg)`, 0)
+	})
 	t.Run("matching-in-filter", func(t *testing.T) {
 		q := mustParseQuery(`source-file:in(foobar,/foo/bar/baz)`)
 		var rowsCountTotal atomic.Uint32
@@ -1704,7 +1799,155 @@ func storeRowsForSearchHiddenFieldsFilters(s *Storage, tenantIDs []TenantID, now
 
 func newTestQueryContext(tenantIDs []TenantID, q *Query) *QueryContext {
 	qs := &QueryStats{}
-	return NewQueryContext(context.Background(), qs, tenantIDs, q, false, nil)
+	return NewQueryContext(context.Background(), qs, tenantIDs, false, q, false, nil)
+}
+
+func TestStorageGetFieldNamesMultitenant(t *testing.T) {
+	t.Parallel()
+
+	path := t.TempDir()
+	s := MustOpenStorage(path, &StorageConfig{
+		Retention: 24 * time.Hour,
+	})
+	defer s.MustClose()
+
+	now := time.Now().UnixNano()
+	lr := GetLogRows(nil, nil, nil, nil, "")
+	for i := range 3 {
+		tenantID := TenantID{
+			AccountID: uint32(i + 1),
+			ProjectID: uint32(i + 11),
+		}
+		fields := []Field{
+			{Name: "_msg", Value: fmt.Sprintf("message-%d", i)},
+		}
+		if i < 2 {
+			fields = append(fields,
+				Field{Name: "vl_account_id", Value: "stored-account-id"},
+				Field{Name: "vl_project_id", Value: "stored-project-id"},
+			)
+		}
+		lr.mustAdd(tenantID, now+int64(i), fields)
+	}
+	s.MustAddRows(lr)
+	PutLogRows(lr)
+	s.DebugFlush()
+
+	q := mustParseQuery("vl_account_id:*")
+	qs := &QueryStats{}
+	qctx := NewQueryContext(context.Background(), qs, nil, true, q, false, nil)
+	results, err := s.GetFieldNames(qctx, "vl_")
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+
+	resultsExpected := []ValueWithHits{
+		{"vl_account_id", 3},
+		{"vl_project_id", 3},
+	}
+	if !reflect.DeepEqual(results, resultsExpected) {
+		t.Fatalf("unexpected result; got\n%v\nwant\n%v", results, resultsExpected)
+	}
+}
+
+func TestInitTenantStreamFilters(t *testing.T) {
+	t.Parallel()
+
+	f := func(query, resultExpected string) {
+		t.Helper()
+
+		q := mustParseQuery(query)
+		qStr := q.String()
+		if result := initTenantStreamFilters(q).String(); result != resultExpected {
+			t.Fatalf("unexpected result for query [%s]\ngot\n%s\nwant\n%s", query, result, resultExpected)
+		}
+		if s := q.String(); s != qStr {
+			t.Fatalf("the original query must not be modified\ngot\n%s\nwant\n%s", s, qStr)
+		}
+	}
+
+	f(`{app="nginx"} error`, `{app="nginx"} error`)
+	f(`{vl_account_id="12",app="nginx"} error`, `{app="nginx"} vl_account_id:=12 error`)
+	f(`{vl_account_id!="12"}`, `!vl_account_id:=12`)
+	f(`!{vl_account_id="12"}`, `!(vl_account_id:=12)`)
+	f(`{vl_account_id in ("12","13")}`, `vl_account_id:~"^(?:12|13)$"`)
+	f(`{vl_account_id="12" or app="nginx"}`, `vl_account_id:=12 or {app="nginx"}`)
+	f(`{vl_account_id="12"} x:in({vl_account_id="13"} | fields x)`, `vl_account_id:=12 x:in({vl_account_id="13"} | fields x)`)
+	f(`options(global_filter=({vl_account_id="12"})) error`, `options(global_filter=(vl_account_id:=12)) error`)
+
+	// vl_account_id and vl_project_id in both stream filters and field filters
+	f(`{vl_account_id="12",app="nginx"} vl_project_id:=34`, `{app="nginx"} vl_account_id:=12 vl_project_id:=34`)
+	f(`{vl_account_id="12"} or vl_project_id:=34`, `vl_account_id:=12 or vl_project_id:=34`)
+	f(`vl_account_id:=12 {vl_project_id="34"} error`, `vl_project_id:=34 vl_account_id:=12 error`)
+
+	// regexp, in and not_in in stream filters
+	f(`{vl_account_id=~"1.*"}`, `vl_account_id:~"^(?:1.*)$"`)
+	f(`{vl_account_id!~"1|2"}`, `!vl_account_id:~"^(?:1|2)$"`)
+	f(`{vl_account_id not_in ("12","13")}`, `!vl_account_id:~"^(?:12|13)$"`)
+	f(`{vl_account_id in (*)}`, `vl_account_id:~"^(?:.*)$"`)
+	f(`{vl_account_id=~"1",app=~"ng.*"}`, `{app=~"ng.*"} vl_account_id:~"^(?:1)$"`)
+
+	// stream filters with multiple OR branches
+	f(`{vl_account_id="12",app="nginx" or vl_account_id="13",app="apache"} error`, `(vl_account_id:=12 {app="nginx"} or vl_account_id:=13 {app="apache"}) error`)
+	f(`{vl_account_id="12" or vl_account_id="13",app="nginx" or job="x"}`, `vl_account_id:=12 or vl_account_id:=13 {app="nginx"} or {job="x"}`)
+	f(`{vl_account_id="12",vl_project_id="34",app="nginx" or vl_project_id!="35"} error`, `(vl_account_id:=12 vl_project_id:=34 {app="nginx"} or !vl_project_id:=35) error`)
+	f(`!{vl_account_id="12",app="nginx" or vl_account_id="13"}`, `!(vl_account_id:=12 {app="nginx"} or vl_account_id:=13)`)
+}
+
+func TestGetTenantFilter(t *testing.T) {
+	t.Parallel()
+
+	tenantRows := [][]Field{
+		{
+			{Name: "vl_account_id", Value: "1"},
+			{Name: "vl_project_id", Value: "11"},
+		},
+		{
+			{Name: "vl_account_id", Value: "2"},
+			{Name: "vl_project_id", Value: "21"},
+		},
+		{
+			{Name: "vl_account_id", Value: "1"},
+			{Name: "vl_project_id", Value: "21"},
+		},
+	}
+
+	f := func(query string, matchingTenantIndexesExpected []int) {
+		t.Helper()
+
+		q := mustParseQuery(query)
+		tf := getTenantFilter(q.getFinalFilter())
+
+		var matchingTenantIndexes []int
+		for i, rows := range tenantRows {
+			if tf.matchRow(rows) {
+				matchingTenantIndexes = append(matchingTenantIndexes, i)
+			}
+		}
+		if !reflect.DeepEqual(matchingTenantIndexes, matchingTenantIndexesExpected) {
+			t.Fatalf("unexpected tenant filter matches for query %q; got %v; want %v", query, matchingTenantIndexes, matchingTenantIndexesExpected)
+		}
+	}
+
+	f(`vl_account_id:1`, []int{0, 2})
+	f(`vl_account_id:=1`, []int{0, 2})
+	f(`vl_account_id:~"1|2"`, []int{0, 1, 2})
+	f(`vl_account_id:in(1,2)`, []int{0, 1, 2})
+	f(`vl_project_id:21`, []int{1, 2})
+	f(`vl_account_id:1 AND vl_project_id:21`, []int{2})
+	f(`vl_account_id:1 AND foo:bar`, []int{0, 2})
+	f(`vl_account_id:2 OR vl_project_id:11`, []int{0, 1})
+	f(`vl_account_id:2 OR foo:bar`, []int{0, 1, 2})
+	f(`foo:bar`, []int{0, 1, 2})
+	f(`!vl_account_id:1`, []int{1})
+	f(`vl_account_id:!~"1"`, []int{1})
+	f(`!foo:bar`, []int{0, 1, 2})
+	f(`!(vl_account_id:1 OR vl_project_id:21)`, nil)
+	f(`!(vl_account_id:1 vl_project_id:21)`, []int{0, 1})
+	f(`!(vl_account_id:1 foo:bar)`, []int{0, 1, 2})
+	f(`!{vl_account_id="1"}`, []int{1})
+	f(`!{vl_account_id="1",vl_project_id="21"}`, []int{0, 1})
+	f(`!{vl_account_id="1",app="nginx"}`, []int{0, 1, 2})
 }
 
 func TestStorageRunQueryMemoryLimiter(t *testing.T) {

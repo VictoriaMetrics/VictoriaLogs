@@ -290,6 +290,10 @@ func (sn *storageNode) getCommonArgs(version string, qctx *logstorage.QueryConte
 	}
 	args.Set("hidden_fields_filters", string(hiddenFieldsFilters))
 
+	if qctx.IsMultiTenant {
+		args.Set("is_multitenant", "1")
+	}
+
 	return args
 }
 

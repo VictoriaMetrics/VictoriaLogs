@@ -508,6 +508,70 @@ VictoriaLogs has very low overhead for per-tenant management, so it is OK to hav
 VictoriaLogs doesn't perform per-tenant authorization. Use [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/) or similar tools for per-tenant authorization.
 See [Security and Load balancing docs](https://docs.victoriametrics.com/victorialogs/security-and-lb/) for details.
 
+### Multitenant querying
+
+By default, VictoriaLogs queries a single tenant per request. The tenant is selected via `AccountID` and `ProjectID` request headers.
+A missing `AccountID` or `ProjectID` header means `0`.
+
+Pass `AccountID: multitenant` request header to `/select/logsql/*` endpoints for querying multiple tenants in a single request.
+The `ProjectID` request header is ignored in this case.
+
+Use `tenant_ids` query arg for selecting the needed tenants. It accepts a comma-separated list of tenants in the form `AccountID:ProjectID`.
+Either part can be `*` for matching any value: `AccountID:*` selects all the projects for the given `AccountID`, `*:ProjectID` selects the given `ProjectID` for all the accounts,
+and `*:*` selects all the tenants. `AccountID` without `:ProjectID` means `AccountID:0`.
+For example, the following query searches logs containing the `error` word across the `(AccountID=12, ProjectID=34)` tenant and all the projects of the `AccountID=13`:
+
+```sh
+curl http://localhost:9428/select/logsql/query -H 'AccountID: multitenant' \
+  -d 'tenant_ids=12:34,13:*' -d 'query=error'
+```
+
+Multitenant queries without `tenant_ids` query arg search all the tenants.
+
+The `tenant_ids` query arg also applies to single-tenant queries: if the tenant from `AccountID` and `ProjectID` request headers
+isn't in the `tenant_ids` list, then the query returns no logs.
+If the request contains multiple `tenant_ids` query args, then only the tenants present in every arg are queried.
+This allows limiting the allowed tenants at [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/), while the client can narrow them down further.
+See [Security and Load balancing docs](https://docs.victoriametrics.com/victorialogs/security-and-lb/#multitenant-access-control) for details.
+
+The `vl_account_id` and `vl_project_id` fields are generated from tenant IDs during multitenant querying.
+They are returned in query results unless they are removed by LogsQL pipes such as [`fields`](https://docs.victoriametrics.com/victorialogs/logsql/#fields-pipe) or [`delete`](https://docs.victoriametrics.com/victorialogs/logsql/#delete-pipe).
+They can also be used in LogsQL filters for selecting tenants in more complex cases than `tenant_ids` supports,
+such as `or` conditions, regular expressions, or tenant filters combined with other filters.
+For example, the following query searches logs containing the `error` word across `(AccountID=12, ProjectID=34)` and `(AccountID=13, ProjectID=34)` tenants:
+
+```sh
+curl http://localhost:9428/select/logsql/query -H 'AccountID: multitenant' \
+  -d 'query=vl_account_id:in(12,13) vl_project_id:=34 error'
+```
+
+`vl_account_id` and `vl_project_id` can also be used in [stream filters](https://docs.victoriametrics.com/victorialogs/logsql/#stream-filter).
+For example, `{vl_account_id="12",app="nginx"}` is equivalent to `vl_account_id:=12 {app="nginx"}`.
+
+Filters on `vl_account_id` and `vl_project_id` always match the tenant of the log. So if logs contain stored fields with these names,
+then such filters do not match the stored values. Use other names for such fields.
+
+During multitenant querying, the [`_stream`](https://docs.victoriametrics.com/victorialogs/keyconcepts/#stream-fields) field also has `vl_account_id` and `vl_project_id` labels.
+This helps to tell apart streams with the same labels from different tenants.
+For example, [`/select/logsql/streams`](https://docs.victoriametrics.com/victorialogs/querying/#querying-streams) returns the `{app="nginx"}` stream from the `(AccountID=12, ProjectID=34)` tenant
+as `{app="nginx",vl_account_id="12",vl_project_id="34"}`.
+[`/select/logsql/stream_field_names`](https://docs.victoriametrics.com/victorialogs/querying/#querying-stream-field-names) and [`/select/logsql/stream_field_values`](https://docs.victoriametrics.com/victorialogs/querying/#querying-stream-field-values)
+return `vl_account_id` and `vl_project_id` like other stream fields.
+
+Tenant filters apply only to the query or [subquery](https://docs.victoriametrics.com/victorialogs/logsql/#subqueries) they are written in, like any other LogsQL filter.
+The `tenant_ids` query arg, the [`global_filter`](https://docs.victoriametrics.com/victorialogs/logsql/#global_filter-query-option) query option
+and the [`extra_filters`](https://docs.victoriametrics.com/victorialogs/querying/#extra-filters) query arg apply to all the subqueries.
+For example, the following query searches only `(AccountID=12, ProjectID=34)` tenant, including the `in(...)` subquery:
+
+```logsql
+options(global_filter=(vl_account_id:=12 vl_project_id:=34)) error user_id:in(login | keep user_id)
+```
+
+Without `tenant_ids`, `global_filter` or `extra_filters`, the `in(...)` subquery searches all the tenants, since it doesn't contain filters on `vl_account_id` or `vl_project_id` fields.
+
+Multitenant queries can query all the stored tenants, so they must be protected with proper authorization.
+See [Security and Load balancing docs](https://docs.victoriametrics.com/victorialogs/security-and-lb/#multitenant-access-control) for details.
+
 ### Multitenancy access control
 
 Enforce access control for tenants by using [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/). Access control can be configured for each tenant by setting up the following rules:
