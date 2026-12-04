@@ -82,16 +82,13 @@ const FilterSidebarField: FC<Props> = ({
   const showInputSearch = isServerSearch || allValues.length > SIDEBAR_SEARCH_THRESHOLD.value || search.length > 0;
 
   const values = useMemo(() => {
-    if (isServerSearch && search.trim()) {
-      return sortSidebarItems(streamValues, sort);
-    }
+    const targetValues = isServerSearch && search.trim() ? streamValues : allValues;
+    const sortedValues = sortSidebarItems(targetValues, sort);
+    return isServerSearch ? sortedValues : filterSidebarItemsBySearch(sortedValues, search);
+  }, [allValues, search, isServerSearch, streamValues, sort]);
 
-    if (isLimitExceeded) {
-      return sortSidebarItems(allValues, sort);
-    }
-
-    return filterSidebarItemsBySearch(sortSidebarItems(allValues, sort), search);
-  }, [allValues, search, isServerSearch, streamValues, sort, isLimitExceeded]);
+  const visibleValues = values.slice(0, SIDEBAR_ITEMS_LIMIT);
+  const isValuesTruncated = visibleValues.length < values.length;
 
   const hasFilter = !!filtersByName.length;
   const hitsShort = formatNumberShort(field.hits);
@@ -288,14 +285,14 @@ const FilterSidebarField: FC<Props> = ({
           )}
 
           <FilterSidebarAlert
-            isVisible={isReady && isLimitExceeded}
+            isVisible={isReady && isValuesTruncated}
             variant="warning"
-            title={`More than ${formatNumber(SIDEBAR_ITEMS_LIMIT)} field values found`}
-            message="Start typing to narrow the search."
+            title={`Showing the first ${formatNumber(SIDEBAR_ITEMS_LIMIT)} of ${values.length} values`}
+            message="Search to narrow the results."
           />
 
           <div className="vm-filter-sidebar-field-values">
-            {values.map((fieldValue) => (
+            {visibleValues.map((fieldValue) => (
               <FilterSidebarValue
                 key={fieldValue.value}
                 fieldName={field.value}

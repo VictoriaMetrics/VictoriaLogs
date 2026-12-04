@@ -79,16 +79,13 @@ const FilterSidebar: FC<Props> = ({
   const showInputSearch = isServerSearch || allFields.length > SIDEBAR_SEARCH_THRESHOLD.field || search.length > 0;
 
   const fields = useMemo(() => {
-    if (isServerSearch && search.trim()) {
-      return sortSidebarItems(streamFieldNames, DEFAULT_FILTER_SIDEBAR_SORT);
-    }
+    const targetFields = isServerSearch && search.trim() ? streamFieldNames : allFields;
+    const sortedValues = sortSidebarItems(targetFields, DEFAULT_FILTER_SIDEBAR_SORT);
+    return isServerSearch ? sortedValues : filterSidebarItemsBySearch(sortedValues, search);
+  }, [allFields, streamFieldNames, search, isServerSearch]);
 
-    if (isSearchRequired) {
-      return sortSidebarItems(allFields, DEFAULT_FILTER_SIDEBAR_SORT);
-    }
-
-    return filterSidebarItemsBySearch(sortSidebarItems(allFields, DEFAULT_FILTER_SIDEBAR_SORT), search);
-  }, [allFields, streamFieldNames, search, isServerSearch, isSearchRequired]);
+  const visibleFields = fields.slice(0, SIDEBAR_ITEMS_LIMIT);
+  const isFieldsTruncated = visibleFields.length < fields.length;
 
   const handleSearchKeyDown = (event: TextFieldKeyboardEvent) => {
     if (event.key === "Escape") setSearch("");
@@ -188,14 +185,14 @@ const FilterSidebar: FC<Props> = ({
       />
 
       <FilterSidebarAlert
-        isVisible={isReady && isSearchRequired}
+        isVisible={isReady && isFieldsTruncated}
         variant="warning"
-        title={`More than ${formatNumber(SIDEBAR_ITEMS_LIMIT)} fields found`}
-        message="Start typing to narrow the search."
+        title={`Showing the first ${formatNumber(SIDEBAR_ITEMS_LIMIT)} of ${fields.length} fields`}
+        message="Search to narrow the results."
       />
 
       <div className="vm-filter-sidebar-list">
-        {fields.map((field) => (
+        {visibleFields.map((field) => (
           <FilterSidebarField
             key={field.value}
             query={query}
