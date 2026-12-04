@@ -53,66 +53,65 @@ func TestGetCommonParams_RemoveEmptyTokens(t *testing.T) {
 	}, nil, []string{"_time"}, false, 2)
 }
 
-func TestLogMessageProcessor_AddRowDebugDroppedRow(t *testing.T) {
-	cp := &CommonParams{Debug: true}
-	lmp := &logMessageProcessor{
-		cp: cp,
-		lr: logstorage.GetLogRows(nil, nil, nil, nil, ""),
-	}
-	defer logstorage.PutLogRows(lmp.lr)
+func TestLogMessageProcessorAddRow_Debug(t *testing.T) {
+	f := func(fields []logstorage.Field, debugDroppedExpected uint64) {
+		t.Helper()
 
-	droppedBefore := rowsDroppedTotalDebug.Get()
-	lmp.AddRow(1, []logstorage.Field{{Name: strings.Repeat("x", 129), Value: "value"}}, -1)
-	if n := lmp.lr.RowsCount(); n != 0 {
-		t.Fatalf("unexpected rows after rejected AddRow; got %d; want 0", n)
-	}
-	if n := rowsDroppedTotalDebug.Get(); n != droppedBefore {
-		t.Fatalf("unexpected debug drops after rejected AddRow; got %d; want %d", n, droppedBefore)
+		lmp := &logMessageProcessor{
+			cp: &CommonParams{Debug: true},
+			lr: logstorage.GetLogRows(nil, nil, nil, nil, ""),
+		}
+		defer logstorage.PutLogRows(lmp.lr)
+
+		droppedBefore := rowsDroppedTotalDebug.Get()
+		lmp.AddRow(1, fields, -1)
+		if n := lmp.lr.RowsCount(); n != 0 {
+			t.Fatalf("unexpected rows; got %d; want 0", n)
+		}
+		if n := rowsDroppedTotalDebug.Get() - droppedBefore; n != debugDroppedExpected {
+			t.Fatalf("unexpected debug drops; got %d; want %d", n, debugDroppedExpected)
+		}
 	}
 
-	lmp.AddRow(2, []logstorage.Field{{Name: "_msg", Value: "valid"}}, -1)
-	if n := lmp.lr.RowsCount(); n != 0 {
-		t.Fatalf("unexpected rows after valid AddRow in debug mode; got %d; want 0", n)
-	}
-	if n := rowsDroppedTotalDebug.Get(); n != droppedBefore+1 {
-		t.Fatalf("unexpected debug drops after valid AddRow; got %d; want %d", n, droppedBefore+1)
-	}
+	// the row is rejected by LogRows because of too long field name
+	f([]logstorage.Field{{Name: strings.Repeat("x", 129), Value: "value"}}, 0)
+
+	// valid row
+	f([]logstorage.Field{{Name: "_msg", Value: "valid"}}, 1)
 }
 
-func TestLogMessageProcessor_AddInsertRowDebugDroppedRow(t *testing.T) {
-	cp := &CommonParams{Debug: true}
-	lmp := &logMessageProcessor{
-		cp: cp,
-		lr: logstorage.GetLogRows(nil, nil, nil, nil, ""),
-	}
-	defer logstorage.PutLogRows(lmp.lr)
+func TestLogMessageProcessorAddInsertRow_Debug(t *testing.T) {
+	f := func(fields []logstorage.Field, debugDroppedExpected uint64) {
+		t.Helper()
 
-	st := logstorage.GetStreamTags()
-	streamTagsCanonical := string(st.MarshalCanonical(nil))
-	logstorage.PutStreamTags(st)
+		lmp := &logMessageProcessor{
+			cp: &CommonParams{Debug: true},
+			lr: logstorage.GetLogRows(nil, nil, nil, nil, ""),
+		}
+		defer logstorage.PutLogRows(lmp.lr)
 
-	droppedBefore := rowsDroppedTotalDebug.Get()
-	lmp.AddInsertRow(&logstorage.InsertRow{
-		StreamTagsCanonical: streamTagsCanonical,
-		Fields:              []logstorage.Field{{Name: strings.Repeat("x", 129), Value: "value"}},
-	})
-	if n := lmp.lr.RowsCount(); n != 0 {
-		t.Fatalf("unexpected rows after rejected AddInsertRow; got %d; want 0", n)
-	}
-	if n := rowsDroppedTotalDebug.Get(); n != droppedBefore {
-		t.Fatalf("unexpected debug drops after rejected AddInsertRow; got %d; want %d", n, droppedBefore)
+		st := logstorage.GetStreamTags()
+		streamTagsCanonical := string(st.MarshalCanonical(nil))
+		logstorage.PutStreamTags(st)
+
+		droppedBefore := rowsDroppedTotalDebug.Get()
+		lmp.AddInsertRow(&logstorage.InsertRow{
+			StreamTagsCanonical: streamTagsCanonical,
+			Fields:              fields,
+		})
+		if n := lmp.lr.RowsCount(); n != 0 {
+			t.Fatalf("unexpected rows; got %d; want 0", n)
+		}
+		if n := rowsDroppedTotalDebug.Get() - droppedBefore; n != debugDroppedExpected {
+			t.Fatalf("unexpected debug drops; got %d; want %d", n, debugDroppedExpected)
+		}
 	}
 
-	lmp.AddInsertRow(&logstorage.InsertRow{
-		StreamTagsCanonical: streamTagsCanonical,
-		Fields:              []logstorage.Field{{Name: "_msg", Value: "valid"}},
-	})
-	if n := lmp.lr.RowsCount(); n != 0 {
-		t.Fatalf("unexpected rows after valid AddInsertRow in debug mode; got %d; want 0", n)
-	}
-	if n := rowsDroppedTotalDebug.Get(); n != droppedBefore+1 {
-		t.Fatalf("unexpected debug drops after valid AddInsertRow; got %d; want %d", n, droppedBefore+1)
-	}
+	// the row is rejected by LogRows because of too long field name
+	f([]logstorage.Field{{Name: strings.Repeat("x", 129), Value: "value"}}, 0)
+
+	// valid row
+	f([]logstorage.Field{{Name: "_msg", Value: "valid"}}, 1)
 }
 
 func slicesEqual(a, b []string) bool {
