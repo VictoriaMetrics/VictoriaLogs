@@ -425,6 +425,9 @@ func parsePipeRunningStatsExt(lex *lexer, pipeName string) (pipe, error) {
 			return &ps, nil
 		}
 		if !lex.isKeyword(",") {
+			if lex.isKeyword("by") || lex.isPrevRawToken([]string{"by"}) {
+				return nil, fmt.Errorf("'by (...)' must be put in front of %s functions", pipeName)
+			}
 			return nil, fmt.Errorf("unexpected token %q after [%s]; want ',', '|' or ')'", lex.token, sf)
 		}
 		lex.nextToken()
