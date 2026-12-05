@@ -1502,11 +1502,13 @@ func newTestStorageSearchOptions(tenantIDs []TenantID, f filter, neededColumns [
 	pf.AddAllowFilters(neededColumns)
 
 	return &storageSearchOptions{
-		tenantIDs:    tenantIDs,
-		minTimestamp: math.MinInt64,
-		maxTimestamp: math.MaxInt64,
-		filter:       f,
-		fieldsFilter: &pf,
+		tenantIDs: tenantIDs,
+		filter:    f,
+		cso: &commonSearchOptions{
+			minTimestamp: math.MinInt64,
+			maxTimestamp: math.MaxInt64,
+			fieldsFilter: &pf,
+		},
 	}
 }
 

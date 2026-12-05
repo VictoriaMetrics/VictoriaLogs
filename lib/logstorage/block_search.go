@@ -229,7 +229,7 @@ func (bs *blockSearch) search(qs *QueryStats, bsw *blockSearchWork, bm *bitmap) 
 	bs.br.mustInit(bs, bm)
 
 	// fetch the requested columns to bs.br.
-	bs.br.initColumns(bsw.pso.fieldsFilter)
+	bs.br.initColumns(bsw.pso.cso.fieldsFilter)
 }
 
 func (bs *blockSearch) partFormatVersion() uint {
@@ -237,7 +237,7 @@ func (bs *blockSearch) partFormatVersion() uint {
 }
 
 func (bs *blockSearch) isHiddenField(name string) bool {
-	hff := bs.bsw.pso.hiddenFieldsFilter
+	hff := bs.bsw.pso.cso.hiddenFieldsFilter
 	if hff == nil {
 		// Fast path - there are no hidden fields.
 		return false
