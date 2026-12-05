@@ -41,6 +41,10 @@ type pipeSort struct {
 
 	// partitionByFields contains fields for partitioning the sorted rows.
 	partitionByFields []string
+
+	// timeSortedNThreshold is an optional _time threshold for the topk processor (limit > 0).
+	// If set, the pipe skips rows with _time worse than it, and updates it with the _time of kept rows.
+	timeSortedNThreshold *timeSortedNThreshold
 }
 
 func (ps *pipeSort) String() string {

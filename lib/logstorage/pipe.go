@@ -30,7 +30,8 @@ type pipe interface {
 
 	// canReturnTimeSortedNResults must return true if the given pipe can return N results sorted by _time in either direction.
 	//
-	// The pipe can return time-sorted N results if it keeps the _time field and doesn't change the order of its values.
+	// The pipe can return time-sorted N results if it processes every row independently of other rows
+	// and keeps _time values or shifts them by a constant offset (the `time_add` pipe).
 	canReturnTimeSortedNResults() bool
 
 	// isFixedOutputFieldsOrder must return true if the pipe returns the output log fields in a fixed order.
