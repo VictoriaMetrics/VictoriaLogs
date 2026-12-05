@@ -524,10 +524,14 @@ func getStringsLen(a []string) uint64 {
 	return n
 }
 
-func (bs *blockSearch) subTimeOffsetToTimestamps(timeOffset int64) {
-	bs.bsw.bh.timestampsHeader.subTimeOffset(timeOffset)
+func (bs *blockSearch) addTimeOffset(timeOffset int64) {
+	if timeOffset == 0 {
+		return
+	}
+
+	bs.bsw.bh.timestampsHeader.subTimeOffset(-timeOffset)
 	if bs.timestampsCache != nil {
-		subTimeOffset(bs.timestampsCache.A, timeOffset)
+		subTimeOffset(bs.timestampsCache.A, -timeOffset)
 	}
 }
 

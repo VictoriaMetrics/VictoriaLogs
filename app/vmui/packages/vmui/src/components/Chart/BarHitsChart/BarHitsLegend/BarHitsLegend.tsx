@@ -33,6 +33,7 @@ const BarHitsLegend: FC<Props> = ({ uPlotInst, legendDetails }) => {
     <div className="vm-bar-hits-legend">
       {legendDetails.map((legend) => (
         <BarHitsLegendItem
+          uPlotInst={uPlotInst}
           key={legend.label}
           legend={legend}
           series={series}

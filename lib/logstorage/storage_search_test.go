@@ -752,6 +752,50 @@ func TestStorageRunQuery(t *testing.T) {
 			},
 		})
 	})
+	t.Run("time_add", func(t *testing.T) {
+		f(t, `stream-id:2 tenant.id:5 | first 2 (_time) | keep _time`, [][]Field{
+			{
+				{"_time", string(marshalTimestampRFC3339NanoString(nil, baseTimestamp))},
+			},
+			{
+				{"_time", string(marshalTimestampRFC3339NanoString(nil, baseTimestamp+1))},
+			},
+		})
+		f(t, `stream-id:2 tenant.id:5 | time_add 1h | first 2 (_time) | keep _time`, [][]Field{
+			{
+				{"_time", string(marshalTimestampRFC3339NanoString(nil, baseTimestamp+nsecsPerHour))},
+			},
+			{
+				{"_time", string(marshalTimestampRFC3339NanoString(nil, baseTimestamp+1+nsecsPerHour))},
+			},
+		})
+		f(t, `stream-id:2 tenant.id:5 | time_add -2h | first 2 (_time) | keep _time`, [][]Field{
+			{
+				{"_time", string(marshalTimestampRFC3339NanoString(nil, baseTimestamp-2*nsecsPerHour))},
+			},
+			{
+				{"_time", string(marshalTimestampRFC3339NanoString(nil, baseTimestamp+1-2*nsecsPerHour))},
+			},
+		})
+		f(t, `stream-id:2 tenant.id:5 | time_add -4h | cp _time x | time_add 5h at x | mv x _time | time_add 2h | first 2 (_time) | keep _time`, [][]Field{
+			{
+				{"_time", string(marshalTimestampRFC3339NanoString(nil, baseTimestamp+3*nsecsPerHour))},
+			},
+			{
+				{"_time", string(marshalTimestampRFC3339NanoString(nil, baseTimestamp+1+3*nsecsPerHour))},
+			},
+		})
+		f(t, `stream-id:2 tenant.id:5 | cp _time x | time_add -2h at x | first 2 (_time) | keep _time, x`, [][]Field{
+			{
+				{"_time", string(marshalTimestampRFC3339NanoString(nil, baseTimestamp))},
+				{"x", string(marshalTimestampRFC3339NanoString(nil, baseTimestamp-2*nsecsPerHour))},
+			},
+			{
+				{"_time", string(marshalTimestampRFC3339NanoString(nil, baseTimestamp+1))},
+				{"x", string(marshalTimestampRFC3339NanoString(nil, baseTimestamp+1-2*nsecsPerHour))},
+			},
+		})
+	})
 	t.Run("_stream_id-filter", func(t *testing.T) {
 		f(t, `_stream_id:in(tenant.id:2 | fields _stream_id) | stats count() rows`, [][]Field{
 			{

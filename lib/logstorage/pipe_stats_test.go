@@ -46,6 +46,8 @@ func TestParsePipeStatsFailure(t *testing.T) {
 	f(`stats count() as *`)
 	f(`stats count() as x*`)
 
+	f(`stats count() by (x)`)
+
 	f(`stats count(*) switch(`)
 
 	// double result name

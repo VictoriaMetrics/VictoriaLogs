@@ -19,6 +19,8 @@ func TestParsePipeSortSuccess(t *testing.T) {
 	f(`sort by (x) offset 20 limit 10 rank as bar`)
 	f(`sort by (x desc, y) desc`)
 	f(`sort by (a, b) partition by (y, z) limit 10`)
+	f(`sort by (x) offset 10000000000000000000 limit 1000000000000000000`)
+	f(`sort by (x) offset 1000000000000000000 limit 10000000000000000000`)
 }
 
 func TestParsePipeSortFailure(t *testing.T) {
@@ -44,6 +46,9 @@ func TestParsePipeSortFailure(t *testing.T) {
 	f(`sort by (x*)`)
 	f(`sort by (x) partition by (*)`)
 	f(`sort by (x) partition by (y*)`)
+
+	// the sum of offset and limit exceeds math.MaxUint64
+	f(`sort by (x) offset 10000000000000000000 limit 10000000000000000000`)
 }
 
 func TestPipeSort(t *testing.T) {
