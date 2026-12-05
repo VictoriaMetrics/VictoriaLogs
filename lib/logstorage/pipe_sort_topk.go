@@ -62,7 +62,16 @@ type pipeTopkProcessorShard struct {
 	csOther         []*blockResultColumn
 	byColumns       []string
 	byColumnsIsTime []bool
-	otherColumns    []Field
+	otherValues     []string
+
+	// otherNames contains the names of csOther.
+	// Rows (pipeTopkRow) added to the heap usually come from blocks with the same columns,
+	// so they share this slice instead of copying the names for every row.
+	//
+	// It is reset to nil when a block comes with other columns.
+	// It is allocated when the next row is added to the heap,
+	// so blocks without added rows don't allocate it.
+	otherNames []string
 
 	// keptTimestamps is a temporary buffer for the _time values of the rows kept from the current block.
 	keptTimestamps []int64
@@ -118,37 +127,52 @@ func (rs *pipeTopkRows) Pop() any {
 type pipeTopkRow struct {
 	byColumns       []string
 	byColumnsIsTime []bool
-	otherColumns    []Field
-	timestamp       int64
+
+	// otherNames contains the names for otherValues. It is shared among rows with the same set of columns,
+	// so the names aren't copied per row.
+	otherNames  []string
+	otherValues []string
+
+	timestamp int64
 }
 
 func (r *pipeTopkRow) init(byColumns []string, byColumnsIsTime []bool, timestamp int64) {
 	r.byColumns = byColumns
 	r.byColumnsIsTime = byColumnsIsTime
-	r.otherColumns = nil
+	r.otherNames = nil
+	r.otherValues = nil
 	r.timestamp = timestamp
 }
 
 func (r *pipeTopkRow) clone() *pipeTopkRow {
+	// Copy all the strings into a single buffer, so the number of memory allocations doesn't depend on the number of columns.
+	n := 0
+	for _, v := range r.byColumns {
+		n += len(v)
+	}
+	for _, v := range r.otherValues {
+		n += len(v)
+	}
+	var a arena
+	a.preallocate(n)
+
 	byColumnsCopy := make([]string, len(r.byColumns))
 	for i := range byColumnsCopy {
-		byColumnsCopy[i] = strings.Clone(r.byColumns[i])
+		byColumnsCopy[i] = a.copyString(r.byColumns[i])
 	}
 
 	byColumnsIsTime := append([]bool{}, r.byColumnsIsTime...)
 
-	otherColumnsCopy := make([]Field, len(r.otherColumns))
-	for i := range otherColumnsCopy {
-		src := &r.otherColumns[i]
-		dst := &otherColumnsCopy[i]
-		dst.Name = strings.Clone(src.Name)
-		dst.Value = strings.Clone(src.Value)
+	otherValuesCopy := make([]string, len(r.otherValues))
+	for i := range otherValuesCopy {
+		otherValuesCopy[i] = a.copyString(r.otherValues[i])
 	}
 
 	return &pipeTopkRow{
 		byColumns:       byColumnsCopy,
 		byColumnsIsTime: byColumnsIsTime,
-		otherColumns:    otherColumnsCopy,
+		otherNames:      r.otherNames,
+		otherValues:     otherValuesCopy,
 		timestamp:       r.timestamp,
 	}
 }
@@ -163,10 +187,16 @@ func (r *pipeTopkRow) sizeBytes() int {
 
 	n += len(r.byColumnsIsTime) * int(unsafe.Sizeof(r.byColumnsIsTime[0]))
 
-	for _, f := range r.otherColumns {
-		n += len(f.Name) + len(f.Value)
+	for _, v := range r.otherValues {
+		n += len(v)
 	}
-	n += len(r.otherColumns) * int(unsafe.Sizeof(r.otherColumns[0]))
+	n += len(r.otherValues) * int(unsafe.Sizeof(r.otherValues[0]))
+
+	// otherNames is shared among rows, but it is counted for every row, so its size is released when the row is dropped.
+	for _, name := range r.otherNames {
+		n += len(name)
+	}
+	n += len(r.otherNames) * int(unsafe.Sizeof(r.otherNames[0]))
 
 	return n
 }
@@ -193,6 +223,9 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 			byColumnValues = append(byColumnValues, values)
 		}
 		shard.byColumnValues = byColumnValues
+		if !areSameColumns(cs, shard.otherNames) {
+			shard.otherNames = nil
+		}
 
 		byColumns := slicesutil.SetLength(shard.byColumns, 1)
 		byColumnsIsTime := slicesutil.SetLength(shard.byColumnsIsTime, 1)
@@ -245,6 +278,9 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 			}
 		}
 		shard.csOther = csOther
+		if !areSameColumns(csOther, shard.otherNames) {
+			shard.otherNames = nil
+		}
 
 		// add rows to shard
 		byColumns := slicesutil.SetLength(shard.byColumns, len(byFields))
@@ -335,17 +371,21 @@ func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string,
 
 	// Slow path - add r to rs.
 
-	// Populate r.otherColumns
-	otherColumns := slicesutil.SetLength(shard.otherColumns, len(csOther))
+	otherValues := slicesutil.SetLength(shard.otherValues, len(csOther))
 	for i, c := range csOther {
-		v := c.getValueAtRow(br, rowIdx)
-		otherColumns[i] = Field{
-			Name:  c.name,
-			Value: v,
-		}
+		otherValues[i] = c.getValueAtRow(br, rowIdx)
 	}
-	shard.otherColumns = otherColumns
-	r.otherColumns = otherColumns
+	shard.otherValues = otherValues
+	if shard.otherNames == nil {
+		// Allocate a new slice, since the previously added rows refer to the previous one.
+		names := make([]string, len(csOther))
+		for i, c := range csOther {
+			names[i] = strings.Clone(c.name)
+		}
+		shard.otherNames = names
+	}
+	r.otherNames = shard.otherNames
+	r.otherValues = otherValues
 
 	// Clone r, so it doesn't refer the original data.
 	r = r.clone()
@@ -353,7 +393,11 @@ func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string,
 
 	// Push r to rs.
 	if uint64(len(rs.rows)) < maxRows {
-		heap.Push(rs, r)
+		// The heap is needed only for replacing the worst row, so it is built after rs is full.
+		rs.rows = append(rs.rows, r)
+		if uint64(len(rs.rows)) == maxRows {
+			heap.Init(rs)
+		}
 		shard.stateSizeBudget -= int(unsafe.Sizeof(r))
 	} else {
 		shard.stateSizeBudget += rs.rows[0].sizeBytes()
@@ -381,16 +425,13 @@ func (shard *pipeTopkProcessorShard) getRowsByPartition(partition string) *pipeT
 
 func (shard *pipeTopkProcessorShard) sortRows(stopCh <-chan struct{}) {
 	for _, rs := range shard.rowsByPartition {
-		rows := rs.rows
-		for i := len(rows) - 1; i > 0; i-- {
-			x := heap.Pop(rs)
-			rows[i] = x.(*pipeTopkRow)
-
-			if needStop(stopCh) {
-				return
-			}
+		if needStop(stopCh) {
+			return
 		}
-		rs.rows = rows
+		rows := rs.rows
+		sort.Slice(rows, func(i, j int) bool {
+			return topkLess(shard.ps, rows[i], rows[j])
+		})
 	}
 }
 
@@ -569,10 +610,10 @@ func (wctx *pipeTopkWriteContext) writeNextRow(rs *pipeTopkRows) bool {
 	byFields := ps.byFields
 	rcs := wctx.rcs
 
-	areEqualColumns := len(rcs) == rankFields+len(byFields)+len(r.otherColumns)
+	areEqualColumns := len(rcs) == rankFields+len(byFields)+len(r.otherNames)
 	if areEqualColumns {
-		for i, c := range r.otherColumns {
-			if rcs[rankFields+len(byFields)+i].name != c.Name {
+		for i, name := range r.otherNames {
+			if rcs[rankFields+len(byFields)+i].name != name {
 				areEqualColumns = false
 				break
 			}
@@ -589,8 +630,8 @@ func (wctx *pipeTopkWriteContext) writeNextRow(rs *pipeTopkRows) bool {
 		for _, bf := range byFields {
 			rcs = appendResultColumnWithName(rcs, bf.name)
 		}
-		for _, c := range r.otherColumns {
-			rcs = appendResultColumnWithName(rcs, c.Name)
+		for _, name := range r.otherNames {
+			rcs = appendResultColumnWithName(rcs, name)
 		}
 		wctx.rcs = rcs
 	}
@@ -613,8 +654,7 @@ func (wctx *pipeTopkWriteContext) writeNextRow(rs *pipeTopkRows) bool {
 		wctx.valuesLen += len(v)
 	}
 
-	for i, c := range r.otherColumns {
-		v := c.Value
+	for i, v := range r.otherValues {
 		rcs[rankFields+len(byFields)+i].addValue(v)
 		wctx.valuesLen += len(v)
 	}
