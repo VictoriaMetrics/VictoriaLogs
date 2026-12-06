@@ -248,14 +248,15 @@ func (sn *storageNode) mustSendInsertRequest(pendingData *bytesutil.ByteBuffer) 
 		t := timerpool.Get(time.Second)
 		select {
 		case <-sn.s.freeSlotCh:
+			timerpool.Put(t)
 		case <-t.C:
+			timerpool.Put(t)
 			logger.Errorf("cannot send pending data to storage nodes during the last second, since all of them are unavailable or overloaded; re-trying to send the data")
 		case <-sn.s.sendCtx.Done():
 			timerpool.Put(t)
 			logger.Errorf("dropping %d bytes of data, since all storage nodes are unavailable or overloaded", pendingData.Len())
 			return
 		}
-		timerpool.Put(t)
 	}
 }
 
