@@ -64,12 +64,6 @@ type pipeTopkProcessorShard struct {
 	byColumnsIsTime []bool
 	otherColumns    []Field
 
-	// keptTimestamps is a temporary buffer for the _time values of the rows kept from the current block.
-	keptTimestamps []int64
-
-	// parsedTimestamps is a temporary buffer for the _time values parsed from a string _time column.
-	parsedTimestamps []int64
-
 	// stateSizeBudget is the remaining budget for the whole state size for the shard.
 	// The per-shard budget is provided in chunks from the parent pipeTopkProcessor.
 	stateSizeBudget int
@@ -207,7 +201,7 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 			byColumns[0] = bytesutil.ToUnsafeString(bb.B)
 			byColumnsIsTime[0] = false
 
-			shard.addRow(br, byColumns, byColumnsIsTime, cs, rowIdx, 0)
+			shard.addRow(br, byColumns, byColumnsIsTime, cs, rowIdx, 0, nil)
 		}
 		bbPool.Put(bb)
 		shard.byColumns = byColumns
@@ -253,38 +247,12 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 			timestamps = br.getTimestamps()
 		}
 
-		t := shard.ps.timeSortedNThreshold
-		thresholdTimestamps := timestamps
-		if t != nil && !byColumnsIsTime[0] {
-			// The pipes in front of the sort pipe keep _time values, but they may convert _time to a string column,
-			// so parse the values back.
-			var ok bool
-			shard.parsedTimestamps, ok = tryParseTimestamps(shard.parsedTimestamps[:0], byColumnValues[0])
-			if ok {
-				thresholdTimestamps = shard.parsedTimestamps
-			} else {
-				t = nil
-			}
+		tsnt := shard.ps.timeSortedNThreshold
+		if timestamps == nil {
+			tsnt = nil
 		}
-		var threshold int64
-		if t != nil {
-			threshold = t.load()
-		}
-		keptTimestamps := shard.keptTimestamps[:0]
 
-		for n := range br.rowsLen {
-			rowIdx := n
-			if t != nil && t.isDesc {
-				// Rows in storage blocks are sorted by _time. Visit them starting from the best rows,
-				// so the remaining rows are rejected without copying them once the heap is full.
-				rowIdx = br.rowsLen - 1 - n
-			}
-
-			if t != nil && t.isWorse(thresholdTimestamps[rowIdx], threshold) {
-				// Fast path - the row cannot be returned, since the pipe has already seen enough better rows.
-				continue
-			}
-
+		for rowIdx := range br.rowsLen {
 			for i, values := range byColumnValues {
 				v := ""
 				if !byColumnsIsTime[i] {
@@ -297,23 +265,15 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 			if timestamps != nil {
 				timestamp = timestamps[rowIdx]
 			}
-			if shard.addRow(br, byColumns, byColumnsIsTime, csOther, rowIdx, timestamp) && t != nil {
-				keptTimestamps = append(keptTimestamps, thresholdTimestamps[rowIdx])
-			}
+
+			shard.addRow(br, byColumns, byColumnsIsTime, csOther, rowIdx, timestamp, tsnt)
 		}
 		shard.byColumns = byColumns
-
-		if len(keptTimestamps) > 0 {
-			t.update(keptTimestamps)
-		}
-		shard.keptTimestamps = keptTimestamps
 	}
 }
 
 // addRow adds the given row to shard if it is among the best rows.
-//
-// true is returned if the row has been added.
-func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string, byColumnsIsTime []bool, csOther []*blockResultColumn, rowIdx int, timestamp int64) bool {
+func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string, byColumnsIsTime []bool, csOther []*blockResultColumn, rowIdx int, timestamp int64, tsnt *timeSortedNThreshold) {
 	// Construct partition key
 	b := shard.partitionKey[:0]
 	for _, c := range shard.partitionColumns {
@@ -330,7 +290,7 @@ func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string,
 	maxRows := shard.ps.offset + shard.ps.limit
 	if uint64(len(rs.rows)) >= maxRows && !topkLess(shard.ps, r, rs.rows[0]) {
 		// Fast path - nothing to add.
-		return false
+		return
 	}
 
 	// Slow path - add r to rs.
@@ -360,7 +320,10 @@ func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string,
 		rs.rows[0] = r
 		heap.Fix(rs, 0)
 	}
-	return true
+
+	if uint64(len(rs.rows)) == maxRows {
+		tsnt.updateThreshold(rs.rows[0].timestamp)
+	}
 }
 
 func (shard *pipeTopkProcessorShard) getRowsByPartition(partition string) *pipeTopkRows {

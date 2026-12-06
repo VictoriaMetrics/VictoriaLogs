@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"math"
 	"math/rand"
 	"slices"
 	"strings"
@@ -13,25 +12,19 @@ import (
 )
 
 func TestInitTimeSortedNThreshold_Success(t *testing.T) {
-	f := func(qStr string, idxExpected int, nExpected int, isDescExpected bool, timeOffsetExpected int64) {
+	f := func(qStr string, idxExpected int, isDescExpected bool) {
 		t.Helper()
 
 		q, err := ParseQuery(qStr)
 		if err != nil {
 			t.Fatalf("cannot parse [%s]: %s", qStr, err)
 		}
-		pipes, th := initTimeSortedNThreshold(q.pipes, -q.opts.timeOffset)
+		pipes, th := initTimeSortedNThreshold(q.pipes)
 		if th == nil {
 			t.Fatalf("expecting a threshold for [%s]", qStr)
 		}
-		if th.n != nExpected {
-			t.Fatalf("unexpected n; got %d; want %d", th.n, nExpected)
-		}
 		if th.isDesc != isDescExpected {
 			t.Fatalf("unexpected isDesc; got %v; want %v", th.isDesc, isDescExpected)
-		}
-		if th.timeOffset != timeOffsetExpected {
-			t.Fatalf("unexpected timeOffset for [%s]; got %d; want %d", qStr, th.timeOffset, timeOffsetExpected)
 		}
 
 		// Only the pipe at idxExpected must be replaced with the copy, which has the threshold.
@@ -56,34 +49,27 @@ func TestInitTimeSortedNThreshold_Success(t *testing.T) {
 	}
 
 	// desc direction
-	f("* | sort (_time) desc limit 10", 0, 10, true, 0)
-	f("* | sort by (_time desc) limit 20", 0, 20, true, 0)
-	f(`* | first 10 (_time desc)`, 0, 10, true, 0)
-	f(`* | last 10 (_time)`, 0, 10, true, 0)
+	f("* | sort (_time) desc limit 10", 0, true)
+	f("* | sort by (_time desc) limit 20", 0, true)
+	f(`* | first 10 (_time desc)`, 0, true)
+	f(`* | last 10 (_time)`, 0, true)
 
 	// asc direction
-	f("* | sort (_time) limit 10", 0, 10, false, 0)
-	f("* | sort (_time desc) desc limit 10", 0, 10, false, 0)
+	f("* | sort (_time) limit 10", 0, false)
+	f("* | sort (_time desc) desc limit 10", 0, false)
 
 	// offset
-	f("* | sort (_time) desc offset 5 limit 10", 0, 15, true, 0)
+	f("* | sort (_time) desc offset 5 limit 10", 0, true)
 
 	// rank
-	f("* | sort (_time desc) limit 5 rank as position", 0, 5, true, 0)
+	f("* | sort (_time desc) limit 5 rank as position", 0, true)
 
 	// pipes in front of the sort pipe, which keep _time values
-	f("* | fields _time, x | delete x | sort (_time desc) limit 5", 2, 5, true, 0)
-	f("* | time_add 1h at x | sort (_time desc) limit 5", 1, 5, true, 0)
-
-	// time offset of the query and time_add on _time shift _time values
-	f("options(time_offset=1h) * | sort (_time desc) limit 5", 0, 5, true, -nsecsPerHour)
-	f("* | time_add 1h | sort (_time desc) limit 5", 1, 5, true, -nsecsPerHour)
-	f("options(time_offset=1h) * | time_add -2h | sort (_time desc) limit 5", 1, 5, true, nsecsPerHour)
-	f("* | time_add 1h | time_add 2h | sort (_time desc) limit 5", 2, 5, true, -3*nsecsPerHour)
+	f("* | fields _time, x | delete x | sort (_time desc) limit 5", 2, true)
 
 	// arbitrary pipes after the sort pipe
-	f("* | sort (_time desc) limit 5 | keep x", 0, 5, true, 0)
-	f("* | sort (_time desc) limit 5 | sort (_time) limit 3", 0, 5, true, 0)
+	f("* | sort (_time desc) limit 5 | keep x", 0, true)
+	f("* | sort (_time desc) limit 5 | sort (_time) limit 3", 0, true)
 }
 
 func TestInitTimeSortedNThreshold_Failure(t *testing.T) {
@@ -94,7 +80,7 @@ func TestInitTimeSortedNThreshold_Failure(t *testing.T) {
 		if err != nil {
 			t.Fatalf("cannot parse [%s]: %s", qStr, err)
 		}
-		pipes, th := initTimeSortedNThreshold(q.pipes, 0)
+		pipes, th := initTimeSortedNThreshold(q.pipes)
 		if th != nil {
 			t.Fatalf("unexpected threshold for [%s]", qStr)
 		}
@@ -130,7 +116,7 @@ func TestTimeSortedNThreshold(t *testing.T) {
 	f := func(isDesc bool, n int) {
 		t.Helper()
 
-		th := newTimeSortedNThreshold(uint64(n), isDesc, 0)
+		th := newTimeSortedNThreshold(isDesc)
 
 		rnd := rand.New(rand.NewSource(int64(n)))
 		var seen []int64
@@ -139,38 +125,23 @@ func TestTimeSortedNThreshold(t *testing.T) {
 			for i := range timestamps {
 				// Small values lead to identical timestamps.
 				timestamps[i] = rnd.Int63n(100)
+				th.updateThreshold(timestamps[i])
 			}
-			th.update(timestamps)
 			seen = append(seen, timestamps...)
 
 			if len(seen) < n {
-				if th.canSkipTimeRange(math.MinInt64, math.MinInt64) || th.canSkipTimeRange(math.MaxInt64, math.MaxInt64) {
-					t.Fatalf("unexpected skip after seeing %d rows out of %d", len(seen), n)
-				}
 				continue
 			}
 
-			// The threshold must be equal to the n-th best value seen so far.
+			// The threshold must be equal to the best value seen so far.
 			sorted := slices.Clone(seen)
 			slices.Sort(sorted)
 			if isDesc {
 				slices.Reverse(sorted)
 			}
-			want := sorted[n-1]
-			if got := th.load(); got != want {
-				t.Fatalf("unexpected threshold; got %d; want %d; seen: %v", got, want, sorted)
-			}
-
-			// Time ranges with the threshold cannot be skipped, while time ranges with only worse values can be skipped.
-			better, worse := want+1, want-1
-			if !isDesc {
-				better, worse = want-1, want+1
-			}
-			if th.canSkipTimeRange(want, want) || th.canSkipTimeRange(min(want, better), max(want, better)) {
-				t.Fatalf("unexpected skip of the time range with the threshold %d", want)
-			}
-			if !th.canSkipTimeRange(worse, worse) {
-				t.Fatalf("expecting skip of the time range %d, which is worse than the threshold %d", worse, want)
+			want := sorted[0]
+			if got := th.threshold.Load(); got != want {
+				t.Fatalf("unexpected threshold for isDesc=%v; got %d; want %d; seen: %v", th.isDesc, got, want, sorted)
 			}
 		}
 	}
@@ -178,19 +149,6 @@ func TestTimeSortedNThreshold(t *testing.T) {
 	for _, n := range []int{1, 2, 7, 50} {
 		f(true, n)
 		f(false, n)
-	}
-}
-
-func TestTimeSortedNThreshold_TimeOffset(t *testing.T) {
-	// The _time values read from the storage are decreased by the timeOffset before they are passed to pipes.
-	th := newTimeSortedNThreshold(1, true, 100)
-	th.update([]int64{1000})
-
-	if th.canSkipTimeRange(0, 1100) {
-		t.Fatalf("unexpected skip of the time range, which contains the threshold after applying the time offset")
-	}
-	if !th.canSkipTimeRange(0, 1099) {
-		t.Fatalf("expecting skip of the time range, which is worse than the threshold after applying the time offset")
 	}
 }
 
@@ -247,12 +205,33 @@ func TestStorageRunQuery_TimeSortedN(t *testing.T) {
 	}
 
 	// The results must be correct for various queries.
-	for _, opts := range []string{"", "options(parallel_readers=1)", "options(parallel_readers=3)", "options(time_offset=1h)"} {
-		for _, filter := range []string{"*", "level:error", `{app="app-1"}`, `{app="app-2"} level:error`} {
-			for _, sortPipe := range []string{"sort by (_time) desc limit 1", "sort by (_time desc) limit 7", "sort by (_time) desc offset 3 limit 50", "first 20 by (_time desc)", "last 20 by (_time)"} {
+	for _, opts := range []string{
+		"",
+		"options(parallel_readers=1)",
+		"options(parallel_readers=3)",
+		"options(time_offset=1h)",
+	} {
+		for _, filter := range []string{
+			"*",
+			"level:error",
+			`{app="app-1"}`,
+			`{app="app-2"} level:error`,
+		} {
+			for _, sortPipe := range []string{
+				"sort by (_time) desc limit 1",
+				"sort by (_time desc) limit 7",
+				"sort by (_time) desc offset 3 limit 50",
+				"first 20 by (_time desc)",
+				"last 20 by (_time)",
+			} {
 				checkTimeSortedNQuery(t, s, tenantID, start, end, fmt.Sprintf("%s %s | %s", opts, filter, sortPipe), true)
 			}
-			for _, sortPipe := range []string{"sort by (_time) limit 1", "sort by (_time) offset 3 limit 50", "first 20 by (_time)", "last 20 by (_time desc)"} {
+			for _, sortPipe := range []string{
+				"sort by (_time) limit 1",
+				"sort by (_time) offset 3 limit 50",
+				"first 20 by (_time)",
+				"last 20 by (_time desc)",
+			} {
 				checkTimeSortedNQuery(t, s, tenantID, start, end, fmt.Sprintf("%s %s | %s", opts, filter, sortPipe), false)
 			}
 		}
@@ -287,14 +266,6 @@ func TestStorageRunQuery_TimeSortedN(t *testing.T) {
 	// pipes in front of the sort pipe
 	f("* | filter level:error | fields _time, id, app | sort by (_time desc) limit 10", true)
 	f("* | format '<app>' as x | sort by (_time) limit 10", false)
-
-	// unpack_json converts _time to a string column without changing its values
-	f("* | unpack_json | sort by (_time desc) limit 10", true)
-	f("* | unpack_json | sort by (_time) limit 10", false)
-
-	// time_add shifts _time values by a fixed offset
-	f("* | time_add 1h | sort by (_time desc) limit 10", true)
-	f("* | time_add -1h | sort by (_time) limit 10", false)
 
 	// pipes after the sort pipe
 	f("* | sort by (_time desc) limit 10 | fields _time, id", true)
