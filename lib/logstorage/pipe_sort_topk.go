@@ -201,7 +201,7 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 			byColumns[0] = bytesutil.ToUnsafeString(bb.B)
 			byColumnsIsTime[0] = false
 
-			shard.addRow(br, byColumns, byColumnsIsTime, cs, rowIdx, 0)
+			shard.addRow(br, byColumns, byColumnsIsTime, cs, rowIdx, 0, nil)
 		}
 		bbPool.Put(bb)
 		shard.byColumns = byColumns
@@ -246,6 +246,12 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 		if slices.Contains(byColumnsIsTime, true) {
 			timestamps = br.getTimestamps()
 		}
+
+		tsnt := shard.ps.timeSortedNThreshold
+		if timestamps == nil {
+			tsnt = nil
+		}
+
 		for rowIdx := range br.rowsLen {
 			for i, values := range byColumnValues {
 				v := ""
@@ -260,13 +266,14 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 				timestamp = timestamps[rowIdx]
 			}
 
-			shard.addRow(br, byColumns, byColumnsIsTime, csOther, rowIdx, timestamp)
+			shard.addRow(br, byColumns, byColumnsIsTime, csOther, rowIdx, timestamp, tsnt)
 		}
 		shard.byColumns = byColumns
 	}
 }
 
-func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string, byColumnsIsTime []bool, csOther []*blockResultColumn, rowIdx int, timestamp int64) {
+// addRow adds the given row to shard if it is among the best rows.
+func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string, byColumnsIsTime []bool, csOther []*blockResultColumn, rowIdx int, timestamp int64, tsnt *timeSortedNThreshold) {
 	// Construct partition key
 	b := shard.partitionKey[:0]
 	for _, c := range shard.partitionColumns {
@@ -312,6 +319,10 @@ func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string,
 		shard.stateSizeBudget += rs.rows[0].sizeBytes()
 		rs.rows[0] = r
 		heap.Fix(rs, 0)
+	}
+
+	if uint64(len(rs.rows)) == maxRows {
+		tsnt.updateThreshold(rs.rows[0].timestamp)
 	}
 }
 

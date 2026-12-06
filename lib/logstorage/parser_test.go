@@ -4027,123 +4027,6 @@ func TestQueryGetFilterTimeRange(t *testing.T) {
 	f("_time:2024-05-31Z _time:day_range[08:00, 16:00]", 1717113600000000000, 1717199999999999999)
 }
 
-func TestQueryGetTimeSortedNResultsQuery_Success(t *testing.T) {
-	f := func(qStr, qOptExpected string, offsetExpected, limitExpected uint64, isDescExpected bool) {
-		t.Helper()
-
-		q, err := ParseQuery(qStr)
-		if err != nil {
-			t.Fatalf("cannot parse [%s]: %s", qStr, err)
-		}
-		qOpt, offset, limit, isDesc := q.GetTimeSortedNResultsQuery()
-		if qOpt == nil {
-			t.Fatalf("unexpected nil qOpt")
-		}
-		qOptStr := qOpt.String()
-		if qOptStr != qOptExpected {
-			t.Fatalf("unexpected qOptStr; got %q; want %q", qOptStr, qOptExpected)
-		}
-		if offset != offsetExpected {
-			t.Fatalf("unexpected offset; got %d; want %d", offset, offsetExpected)
-		}
-		if limit != limitExpected {
-			t.Fatalf("unexpected limit; got %d; want %d", limit, limitExpected)
-		}
-		if isDesc != isDescExpected {
-			t.Fatalf("unexpected isDesc; got %v; want %v", isDesc, isDescExpected)
-		}
-	}
-
-	f("* | sort (_time) desc limit 10", "*", 0, 10, true)
-	f("* | sort (_time) desc offset 5 limit 10", "*", 5, 10, true)
-	f("* | sort (_time) desc limit 5 offset 10", "*", 10, 5, true)
-	f("* | sort by (_time desc) limit 20", "*", 0, 20, true)
-	f("_time:5m error | format 'x' as y | sort by (_time desc) | limit 30", "_time:5m error | format x as y", 0, 30, true)
-	f("* | fields _time, x | sort (_time desc) limit 5", "* | fields _time, x", 0, 5, true)
-	f("* | delete x, y* | sort (_time desc) limit 5", "* | delete x, y*", 0, 5, true)
-
-	// fields pipe after the sort pipe
-	f("* | sort (_time desc) limit 5 | fields _time, x", "* | fields _time, x", 0, 5, true)
-
-	// delete pipe after the sort pipe
-	f("* | sort (_time desc) limit 5 | delete x, y*", "* | delete x, y*", 0, 5, true)
-
-	// multiple keep and rm pipes
-	f("* | sort (_time desc) limit 5 | keep _time, x | delete x", "* | fields _time, x | delete x", 0, 5, true)
-
-	// first pipe
-	f(`* | first 10 (_time desc)`, `*`, 0, 10, true)
-
-	// last pipe
-	f(`* | last 10 (_time)`, `*`, 0, 10, true)
-
-	// test asc direction
-	f("* | sort (_time) limit 10", "*", 0, 10, false)
-	f("* | sort (_time) asc limit 10", "*", 0, 10, false)
-	f("* | sort (_time desc) desc limit 10", "*", 0, 10, false)
-	f(`* | first 10 (_time)`, `*`, 0, 10, false)
-	f(`* | last 10 (_time desc)`, `*`, 0, 10, false)
-}
-
-func TestQueryGetTimeSortedNResultsQuery_Failure(t *testing.T) {
-	f := func(qStr string) {
-		t.Helper()
-
-		q, err := ParseQuery(qStr)
-		if err != nil {
-			t.Fatalf("cannot parse [%s]: %s", qStr, err)
-		}
-		qOpt, offset, limit, _ := q.GetTimeSortedNResultsQuery()
-		if qOpt != nil {
-			t.Fatalf("unexpected non-nil qOpt: [%s]", qOpt)
-		}
-		if offset != 0 {
-			t.Fatalf("unexpected offset; got %d; want 0", offset)
-		}
-		if limit != 0 {
-			t.Fatalf("unexpected limit; got %d; want 0", limit)
-		}
-	}
-
-	// No 'sort' pipe at the end
-	f("*")
-	f("foo")
-	f("foo | count()")
-	f("* | sort by (_time desc) | count()")
-
-	// sort by non-_time field
-	f("foo | sort by (x desc)")
-
-	// sort by multiple fields
-	f("* | sort (_time desc, x)")
-
-	// missing limit
-	f("* | sort (_time desc)")
-
-	// unexpected rank
-	f("* | sort (_time desc) limit 5 rank foo")
-
-	// unexpected partition
-	f("* | sort (_time desc) limit 5 partition by (x)")
-
-	// preceding pipes cannot be used for returning N results sorted by _time
-	f("* | stats by (_time:hour) count() y | sort (_time desc) limit 5")
-
-	// missing _time field before the sort pipe
-	f("* | rm _time | sort (_time desc) limit 5")
-	f("* | keep x, y | sort (_time desc) limit 5")
-
-	// missing _time field after the sort pipe
-	f("* | sort (_time desc) limit 5 | keep x")
-	f("* | sort (_time desc) limit 5 | rm _time, x")
-
-	// first with sort by foo additionally to _time
-	f("* | first 10 (_time desc, foo)")
-
-	// last with sort by foo additionally to _time
-	f("* | last 10 (_time, foo)")
-}
-
 func TestQueryCanReturnTimeSortedNResults(t *testing.T) {
 	f := func(qStr string, resultExpected bool) {
 		t.Helper()
@@ -4225,7 +4108,7 @@ func TestQueryCanReturnTimeSortedNResults(t *testing.T) {
 	f("* | split ' '", true)
 	f("* | stats count()", false)
 	f("* | stream_context before 10 after 20", false)
-	f("* | time_add 1h", true)
+	f("* | time_add 1h", false)
 	f("* | top 5 by (x)", false)
 	f("* | total_stats count()", false)
 	f("* | union (x)", false)
@@ -4428,7 +4311,6 @@ func TestQueryGetStatsLabelsAddGroupingByTime_Success(t *testing.T) {
 	f("* | replace ('foo', 'bar') | count() x", nsecsPerDay, 0, []string{"_time"}, `* | replace (foo, bar) | stats by (_time:86400000000000) count(*) as x`)
 	f("* | replace_regexp ('foo', 'bar') | count() x", nsecsPerDay, 0, []string{"_time"}, `* | replace_regexp (foo, bar) | stats by (_time:86400000000000) count(*) as x`)
 	f("* | split 'foo' | count() x", nsecsPerDay, 0, []string{"_time"}, `* | split foo | stats by (_time:86400000000000) count(*) as x`)
-	f("* | time_add 1h | count() x", nsecsPerDay, 0, []string{"_time"}, `* | time_add 1h | stats by (_time:86400000000000) count(*) as x`)
 	f("* | unpack_json x | count() x", nsecsPerDay, 0, []string{"_time"}, `* | unpack_json from x | stats by (_time:86400000000000) count(*) as x`)
 	f("* | unpack_logfmt x | count() x", nsecsPerDay, 0, []string{"_time"}, `* | unpack_logfmt from x | stats by (_time:86400000000000) count(*) as x`)
 	f("* | unpack_syslog x | count() x", nsecsPerDay, 0, []string{"_time"}, `* | unpack_syslog from x | stats by (_time:86400000000000) count(*) as x`)
@@ -4521,6 +4403,7 @@ func TestQueryGetStatsLabelsAddGroupingByTime_Failure(t *testing.T) {
 	f("* | sample 10 | count()")
 	f("* | sort by (x) | count()")
 	f("* | stream_context before 10 after 20 | count()")
+	f("* | time_add 1h | count()")
 	f("* | top 5 by (x) | count()")
 	f("* | union (x) | count()")
 	f("* | uniq (x) | count()")

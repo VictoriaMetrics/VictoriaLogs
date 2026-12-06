@@ -36,7 +36,9 @@ func (pa *pipeTimeAdd) canLiveTail() bool {
 }
 
 func (pa *pipeTimeAdd) canReturnTimeSortedNResults() bool {
-	return true
+	// Return false because the _time field is converted to string representation here,
+	// and this complicates the implementation of optimized sorting by time.
+	return false
 }
 
 func (pa *pipeTimeAdd) isFixedOutputFieldsOrder() bool {

@@ -112,6 +112,19 @@ type commonSearchOptions struct {
 
 	// timeOffset is the offset in nanoseconds, which must be added to the selected _time values before these values are passed to query pipes.
 	timeOffset int64
+
+	// timeSortedNThreshold is an optional threshold for skipping blocks, which cannot contain rows returned by the query.
+	timeSortedNThreshold *timeSortedNThreshold
+}
+
+func (cso *commonSearchOptions) needScanByTime() bool {
+	return cso.timeSortedNThreshold != nil && !cso.timeSortedNThreshold.isDesc
+}
+
+func (cso *commonSearchOptions) canSkipPartitionWrapper(ptw *partitionWrapper) bool {
+	minTimestamp := ptw.day * nsecsPerDay
+	maxTimestamp := minTimestamp + nsecsPerDay - 1
+	return !cso.matchTimeRange(minTimestamp, maxTimestamp)
 }
 
 func (cso *commonSearchOptions) canSkipIndexBlockHeader(ibh *indexBlockHeader) bool {
@@ -124,7 +137,12 @@ func (cso *commonSearchOptions) canSkipBlockHeader(bh *blockHeader) bool {
 }
 
 func (cso *commonSearchOptions) matchTimeRange(minTimestamp, maxTimestamp int64) bool {
-	return minTimestamp <= cso.maxTimestamp && maxTimestamp >= cso.minTimestamp
+	minTimestampNeeded, maxTimestampNeeded := cso.getTimeRange()
+	return minTimestamp <= maxTimestampNeeded && maxTimestamp >= minTimestampNeeded
+}
+
+func (cso *commonSearchOptions) getTimeRange() (int64, int64) {
+	return cso.timeSortedNThreshold.getAdjustedTimeRange(cso.minTimestamp, cso.maxTimestamp, cso.timeOffset)
 }
 
 // storageSearchOptions contains options used for search in the Storage.
@@ -232,6 +250,11 @@ func (s *Storage) runQuery(qctx *QueryContext, writeBlock writeBlockResultFunc) 
 
 	sso := s.getSearchOptions(qctx.TenantIDs, q, qctx.HiddenFieldsFilters)
 
+	// If the query contains a `sort by (_time) limit N` pipe (or `first` / `last`),
+	// the pipe shares a threshold with the search, so the search can skip blocks outside the threshold.
+	pipes, tsnt := initTimeSortedNThreshold(q.pipes)
+	sso.cso.timeSortedNThreshold = tsnt
+
 	search := func(stopCh <-chan struct{}, writeBlockToPipes writeBlockResultFunc) error {
 		workersCount := q.GetParallelReaders(s.defaultParallelReaders)
 		s.searchParallel(workersCount, sso, qctx.QueryStats, stopCh, writeBlockToPipes)
@@ -239,7 +262,7 @@ func (s *Storage) runQuery(qctx *QueryContext, writeBlock writeBlockResultFunc) 
 	}
 
 	concurrency := q.GetConcurrency()
-	return runPipes(qctx, q.pipes, search, writeBlock, concurrency)
+	return runPipes(qctx, pipes, search, writeBlock, concurrency)
 }
 
 func (s *Storage) getSearchOptions(tenantIDs []TenantID, q *Query, hiddenFieldsFilters []string) *storageSearchOptions {
@@ -1330,6 +1353,11 @@ func (s *Storage) searchParallel(workersCount int, sso *storageSearchOptions, qs
 						continue
 					}
 
+					if cso.canSkipBlockHeader(&bsw.bh) {
+						bsw.reset()
+						continue
+					}
+
 					rowsProcessed := bsw.bh.rowsCount
 
 					bs.search(qsLocal, bsw, bm)
@@ -1358,18 +1386,39 @@ func (s *Storage) searchParallel(workersCount int, sso *storageSearchOptions, qs
 	defer ptwsDecRef()
 
 	// Schedule concurrent search across matching partitions.
-	psfs := make([]partitionSearchFinalizer, len(ptws))
+	psfs := make([]partitionSearchFinalizer, 0, len(ptws))
+	var psfsLock sync.Mutex
+
 	var wgSearchers sync.WaitGroup
-	for idx, ptw := range ptws {
-		partitionSearchConcurrencyLimitCh <- struct{}{}
+	var idxGlobal atomic.Int64
+
+	for range workersCount {
 		wgSearchers.Go(func() {
-			qsLocal := &QueryStats{}
+			for {
+				idx := idxGlobal.Add(1) - 1
+				if idx >= int64(len(ptws)) {
+					return
+				}
 
-			psfs[idx] = ptw.pt.search(sso, qsLocal, workCh, stopCh)
+				// Start from the partitions with recently ingested logs, since they are the most interesting for users.
+				ptw := ptws[int64(len(ptws))-1-idx]
+				if cso.needScanByTime() {
+					ptw = ptws[idx]
+				}
 
-			qs.UpdateAtomic(qsLocal)
+				if cso.canSkipPartitionWrapper(ptw) {
+					continue
+				}
 
-			<-partitionSearchConcurrencyLimitCh
+				qsLocal := &QueryStats{}
+
+				psf := ptw.pt.search(sso, qsLocal, workCh, stopCh)
+				psfsLock.Lock()
+				psfs = append(psfs, psf)
+				psfsLock.Unlock()
+
+				qs.UpdateAtomic(qsLocal)
+			}
 		})
 	}
 	wgSearchers.Wait()
@@ -1420,11 +1469,6 @@ func (s *Storage) getPartitionsForTimeRange(minTimestamp, maxTimestamp int64) (p
 
 	return ptws, ptwsDecRef
 }
-
-// partitionSearchConcurrencyLimitCh limits the number of concurrent searches in partition.
-//
-// This is needed for limiting memory usage under high load.
-var partitionSearchConcurrencyLimitCh = make(chan struct{}, cgroup.AvailableCPUs())
 
 type partitionSearchFinalizer func()
 
@@ -1523,10 +1567,24 @@ func initStreamFilters(tenantIDs []TenantID, idb *indexdb, f filter) filter {
 }
 
 func (ddb *datadb) search(pso *partitionSearchOptions, qs *QueryStats, workCh chan<- *blockSearchWorkBatch, stopCh <-chan struct{}) partitionSearchFinalizer {
-	cso := pso.cso
+	// Adjust the time range to search in order to skip parts outside the threshold.
+	// The threshold can be changed by workers processing pipes in parallel, so it must be updated with every call of this function.
+	minTimestamp, maxTimestamp := pso.cso.getTimeRange()
 
 	// Select parts with data for the given time range.
-	pws, pwsDecRef := ddb.getPartsForTimeRange(cso.minTimestamp, cso.maxTimestamp)
+	pws, pwsDecRef := ddb.getPartsForTimeRange(minTimestamp, maxTimestamp)
+
+	if pso.cso.needScanByTime() {
+		// Sort parts in the order of minimum timestamps seen, so older logs are processed first.
+		sort.Slice(pws, func(i, j int) bool {
+			return pws[i].p.ph.MinTimestamp < pws[j].p.ph.MinTimestamp
+		})
+	} else {
+		// Sort parts in the order of their sizes, so recently ingested logs are processed first.
+		sort.Slice(pws, func(i, j int) bool {
+			return pws[i].p.ph.UncompressedSizeBytes < pws[j].p.ph.UncompressedSizeBytes
+		})
+	}
 
 	// Apply search to matching parts.
 	for _, pw := range pws {
@@ -1541,9 +1599,9 @@ func (ddb *datadb) search(pso *partitionSearchOptions, qs *QueryStats, workCh ch
 // The caller must call pwsDecRef on the returned parts when they are no longer needed.
 func (ddb *datadb) getPartsForTimeRange(minTimestamp, maxTimestamp int64) (pws []*partWrapper, pwsDecRef func()) {
 	ddb.partsLock.Lock()
-	pws = appendPartsInTimeRange(nil, ddb.bigParts, minTimestamp, maxTimestamp)
+	pws = appendPartsInTimeRange(nil, ddb.inmemoryParts, minTimestamp, maxTimestamp)
 	pws = appendPartsInTimeRange(pws, ddb.smallParts, minTimestamp, maxTimestamp)
-	pws = appendPartsInTimeRange(pws, ddb.inmemoryParts, minTimestamp, maxTimestamp)
+	pws = appendPartsInTimeRange(pws, ddb.bigParts, minTimestamp, maxTimestamp)
 
 	for _, pw := range pws {
 		pw.incRef()
@@ -1699,6 +1757,42 @@ func (p *part) searchByTenantIDs(pso *partitionSearchOptions, qs *QueryStats, bh
 		}
 		ibhs = ibhs[n:]
 
+		// Search for consecutive ibhs for the same tenantID.
+		n = 0
+		for n < len(ibhs) && ibhs[n].streamID.tenantID.Equal(tenantID) {
+			n++
+		}
+
+		// The last ibh can contain blocks with other (bigger) tenantIDs, so skip processing it in the fast path below.
+		n--
+		if n > 0 {
+			// Fast path - all the logs in ibhs[0..n) have the same tenantID.
+			ibhsBlock := ibhs[:n]
+			ibhs = ibhs[n:]
+			for i := range ibhsBlock {
+				// Process them in reverse order, so blocks with biggest timestamps are processed first.
+				// These blocks are usually the most interesting for users.
+				ibh := &ibhsBlock[len(ibhsBlock)-1-i]
+				if cso.needScanByTime() {
+					ibh = &ibhsBlock[i]
+				}
+
+				if cso.canSkipIndexBlockHeader(ibh) {
+					continue
+				}
+
+				bhss.bhs = ibh.mustReadBlockHeaders(bhss.bhs[:0], p, qs)
+				bhs := bhss.bhs
+				for j := range bhs {
+					if !scheduleBlockSearch(&bhs[j]) {
+						return
+					}
+				}
+			}
+			continue
+		}
+
+		// Slow path - the ibhs[0] may contain multiple tenantIDs, so it must be processed with the code below.
 		ibh := &ibhs[0]
 		ibhs = ibhs[1:]
 		if cso.canSkipIndexBlockHeader(ibh) {
@@ -1706,8 +1800,8 @@ func (p *part) searchByTenantIDs(pso *partitionSearchOptions, qs *QueryStats, bh
 		}
 
 		bhss.bhs = ibh.mustReadBlockHeaders(bhss.bhs[:0], p, qs)
-
 		bhs := bhss.bhs
+
 		for len(bhs) > 0 {
 			// Search for blocks with the given tenantID.
 			n = sort.Search(len(bhs), func(i int) bool {
@@ -1750,6 +1844,11 @@ func (p *part) searchByStreamIDs(pso *partitionSearchOptions, qs *QueryStats, bh
 
 	// It is assumed that streamIDs are sorted.
 	streamIDs := pso.streamIDs
+
+	if len(streamIDs) == 0 {
+		// No streamIDs to search in this part.
+		return
+	}
 
 	bswb := getBlockSearchWorkBatch()
 	scheduleBlockSearch := func(bh *blockHeader) bool {
@@ -1802,6 +1901,42 @@ func (p *part) searchByStreamIDs(pso *partitionSearchOptions, qs *QueryStats, bh
 		}
 		ibhs = ibhs[n:]
 
+		// Search for consecutive ibhs for the same streamID.
+		n = 0
+		for n < len(ibhs) && ibhs[n].streamID.equal(streamID) {
+			n++
+		}
+
+		// The last ibh can contain blocks with other (bigger) streamIDs, so skip processing it in the fast path below.
+		n--
+		if n > 0 {
+			// Fast path - all the logs in ibhs[0..n) have the same streamID.
+			ibhsBlock := ibhs[:n]
+			ibhs = ibhs[n:]
+			for i := range ibhsBlock {
+				// Process them in reverse order, so blocks with biggest timestamps are processed first.
+				// These blocks are usually the most interesting for users.
+				ibh := &ibhsBlock[len(ibhsBlock)-1-i]
+				if cso.needScanByTime() {
+					ibh = &ibhsBlock[i]
+				}
+
+				if cso.canSkipIndexBlockHeader(ibh) {
+					continue
+				}
+
+				bhss.bhs = ibh.mustReadBlockHeaders(bhss.bhs[:0], p, qs)
+				bhs := bhss.bhs
+				for j := range bhs {
+					if !scheduleBlockSearch(&bhs[j]) {
+						return
+					}
+				}
+			}
+			continue
+		}
+
+		// Slow path - the ibhs[0] may contain multiple streamIDs, so it must be processed with the code below.
 		ibh := &ibhs[0]
 		ibhs = ibhs[1:]
 		if cso.canSkipIndexBlockHeader(ibh) {
@@ -1809,8 +1944,8 @@ func (p *part) searchByStreamIDs(pso *partitionSearchOptions, qs *QueryStats, bh
 		}
 
 		bhss.bhs = ibh.mustReadBlockHeaders(bhss.bhs[:0], p, qs)
-
 		bhs := bhss.bhs
+
 		for len(bhs) > 0 {
 			// Search for blocks with the given streamID.
 			n = sort.Search(len(bhs), func(i int) bool {
