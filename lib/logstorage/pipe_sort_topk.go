@@ -124,9 +124,21 @@ func (r *pipeTopkRow) init(byColumns []string, byColumnsIsTime []bool, timestamp
 }
 
 func (r *pipeTopkRow) clone() *pipeTopkRow {
+	// Preallocate memory for copied strings in order to reduce memory allocations.
+	n := 0
+	for _, v := range r.byColumns {
+		n += len(v)
+	}
+	for i := range r.otherColumns {
+		f := &r.otherColumns[i]
+		n += len(f.Name) + len(f.Value)
+	}
+	var a arena
+	a.preallocate(n)
+
 	byColumnsCopy := make([]string, len(r.byColumns))
 	for i := range byColumnsCopy {
-		byColumnsCopy[i] = strings.Clone(r.byColumns[i])
+		byColumnsCopy[i] = a.copyString(r.byColumns[i])
 	}
 
 	byColumnsIsTime := append([]bool{}, r.byColumnsIsTime...)
@@ -135,8 +147,8 @@ func (r *pipeTopkRow) clone() *pipeTopkRow {
 	for i := range otherColumnsCopy {
 		src := &r.otherColumns[i]
 		dst := &otherColumnsCopy[i]
-		dst.Name = strings.Clone(src.Name)
-		dst.Value = strings.Clone(src.Value)
+		dst.Name = a.copyString(src.Name)
+		dst.Value = a.copyString(src.Value)
 	}
 
 	return &pipeTopkRow{
