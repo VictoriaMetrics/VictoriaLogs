@@ -210,7 +210,7 @@ func (h *timeSortedNHeap) Pop() any {
 //
 // Partitions are searched one by one, so the partitions with worse rows can be skipped after the threshold moves.
 func searchPartitionsTimeSortedN(ptws []*partitionWrapper, sso *storageSearchOptions, qs *QueryStats, workCh chan<- *blockSearchWorkBatch, stopCh <-chan struct{}) []partitionSearchFinalizer {
-	t := sso.timeSortedNThreshold
+	t := sso.cso.timeSortedNThreshold
 	qsLocal := &QueryStats{}
 	psfs := make([]partitionSearchFinalizer, 0, len(ptws))
 	for i := range ptws {
@@ -239,7 +239,7 @@ func searchPartitionsTimeSortedN(ptws []*partitionWrapper, sso *storageSearchOpt
 
 // searchPartsTimeSortedN searches pws starting from the part with the best _time values.
 func searchPartsTimeSortedN(pws []*partWrapper, pso *partitionSearchOptions, qs *QueryStats, workCh chan<- *blockSearchWorkBatch, stopCh <-chan struct{}) {
-	t := pso.timeSortedNThreshold
+	t := pso.cso.timeSortedNThreshold
 	if t.isDesc {
 		sort.Slice(pws, func(i, j int) bool {
 			return pws[i].p.ph.MaxTimestamp > pws[j].p.ph.MaxTimestamp
@@ -271,7 +271,7 @@ func searchPartsTimeSortedN(pws []*partWrapper, pso *partitionSearchOptions, qs 
 // Blocks of every stream are ordered by time in the part. They are visited from the end if the biggest _time values are the best,
 // so the threshold can skip the worse blocks of every stream.
 func (p *part) searchTimeSortedN(pso *partitionSearchOptions, qs *QueryStats, bhss *blockHeaders, workCh chan<- *blockSearchWorkBatch, stopCh <-chan struct{}) {
-	t := pso.timeSortedNThreshold
+	t := pso.cso.timeSortedNThreshold
 
 	ibhs := p.indexBlockHeaders
 	for i := range ibhs {
@@ -284,7 +284,7 @@ func (p *part) searchTimeSortedN(pso *partitionSearchOptions, qs *QueryStats, bh
 			idx = len(ibhs) - 1 - i
 		}
 		ibh := &ibhs[idx]
-		if !pso.matchTimeRange(ibh.minTimestamp, ibh.maxTimestamp) || t.canSkipTimeRange(ibh.minTimestamp, ibh.maxTimestamp) {
+		if pso.cso.canSkipIndexBlockHeader(ibh) {
 			continue
 		}
 
@@ -304,8 +304,7 @@ func (p *part) searchTimeSortedN(pso *partitionSearchOptions, qs *QueryStats, bh
 			if t.isDesc {
 				bh = &bhs[len(bhs)-1-j]
 			}
-			th := &bh.timestampsHeader
-			if !pso.matchTimeRange(th.minTimestamp, th.maxTimestamp) || t.canSkipTimeRange(th.minTimestamp, th.maxTimestamp) {
+			if pso.cso.canSkipBlockHeader(bh) {
 				continue
 			}
 			if !pso.hasStreamIDsInRange(&bh.streamID, &bh.streamID) {

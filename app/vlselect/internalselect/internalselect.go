@@ -57,8 +57,8 @@ func RequestHandler(ctx context.Context, w http.ResponseWriter, r *http.Request,
 			if d >= logSlowQueryDuration {
 				remoteAddr := httpserver.GetQuotedRemoteAddr(r)
 				requestURI := httpserver.GetRequestURI(r)
-				logger.Warnf("slow query according to -search.logSlowQueryDuration=%s: remoteAddr=%s, executionDuration=%.3f seconds, waitDuration=%.3f seconds; requestURI: %q",
-					logSlowQueryDuration, remoteAddr, d.Seconds(), waitDuration.Seconds(), requestURI)
+				logger.Warnf("slow query according to -search.logSlowQueryDuration=%s: remoteAddr=%s, duration=%.3f seconds; requestURI: %q",
+					logSlowQueryDuration, remoteAddr, d.Seconds(), requestURI)
 				metrics.GetOrCreateCounter(`vl_slow_queries_total`).Inc()
 			}
 		}

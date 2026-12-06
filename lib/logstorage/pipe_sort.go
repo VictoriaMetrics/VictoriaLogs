@@ -846,6 +846,9 @@ func parsePipeSort(lex *lexer) (pipe, error) {
 			if len(ps.partitionByFields) > 0 && ps.limit <= 0 {
 				return nil, fmt.Errorf("missing 'limit' for 'partition by'")
 			}
+			if ps.offset > math.MaxUint64-ps.limit {
+				return nil, fmt.Errorf("offset (%d) + limit (%d) cannot exceed %d", ps.offset, ps.limit, uint64(math.MaxUint64))
+			}
 			return &ps, nil
 		}
 	}

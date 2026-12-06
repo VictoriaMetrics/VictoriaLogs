@@ -415,7 +415,7 @@ type queryOptions struct {
 	// allowPartialResponse allows returning partial responses in VictoriaLogs cluster setup when some of vlstorage nodes are temporarily unavailable.
 	allowPartialResponse *bool
 
-	// timeOffset is the number of nanoseconds to subtracts from all time filters in the query.
+	// timeOffset is the number of nanoseconds to subtract from all time filters in the query.
 	//
 	// The timeOffset is also added to the selected _time field values before being passed to query pipes.
 	timeOffset int64
