@@ -1344,10 +1344,7 @@ func updateFilterWithTimeOffset(f filter, timeOffset int64) filter {
 			return f, nil
 		}
 	}
-	f, err := copyFilter(f, visitFunc, copyFunc)
-	if err != nil {
-		logger.Panicf("BUG: unexpected error: %s", err)
-	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
 	return f
 }
 
@@ -1378,10 +1375,7 @@ func flattenFiltersAnd(f filter) filter {
 		}
 		return newFilterAnd(resultFilters), nil
 	}
-	f, err := copyFilter(f, visitFunc, copyFunc)
-	if err != nil {
-		logger.Panicf("BUG: unexpected error: %s", err)
-	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
 	return f
 }
 
@@ -1412,10 +1406,7 @@ func flattenFiltersOr(f filter) filter {
 		}
 		return newFilterOr(resultFilters), nil
 	}
-	f, err := copyFilter(f, visitFunc, copyFunc)
-	if err != nil {
-		logger.Panicf("BUG: unexpected error: %s", err)
-	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
 	return f
 }
 
@@ -1433,13 +1424,9 @@ func removeStarFilters(f filter) filter {
 		return ok && fp.prefix == ""
 	}
 	copyFunc := func(_ filter) (filter, error) {
-		fn := newFilterNoop()
-		return fn, nil
+		return newFilterNoop(), nil
 	}
-	f, err := copyFilter(f, visitFunc, copyFunc)
-	if err != nil {
-		logger.Panicf("BUG: unexpected error: %s", err)
-	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
 
 	// Replace filterOr with filterNoop if one of its sub-filters are filterNoop
 	visitFunc = func(f filter) bool {
@@ -1455,15 +1442,11 @@ func removeStarFilters(f filter) filter {
 		return false
 	}
 	copyFunc = func(_ filter) (filter, error) {
-		fn := newFilterNoop()
-		return fn, nil
+		return newFilterNoop(), nil
 	}
-	f, err = copyFilter(f, visitFunc, copyFunc)
-	if err != nil {
-		logger.Panicf("BUG: unexpected error: %s", err)
-	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
 
-	// Drop filterNoop inside filterAnd
+	// Remove filterNoop from filterAnd
 	visitFunc = func(f filter) bool {
 		fa, ok := f.(*filterAnd)
 		if !ok {
@@ -1492,10 +1475,7 @@ func removeStarFilters(f filter) filter {
 		}
 		return newFilterAnd(resultFilters), nil
 	}
-	f, err = copyFilter(f, visitFunc, copyFunc)
-	if err != nil {
-		logger.Panicf("BUG: unexpected error: %s", err)
-	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
 
 	return f
 }
