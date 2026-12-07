@@ -45,6 +45,7 @@ Integration and Data Collection:
 * [Easy Mode Monitoring and Logging with Shiftmon](https://www.wearedevelopers.com/en/videos/2114/easy-mode-monitoring-and-logging-with-shiftmon)
 * [VictoriaLogs in Production: 20x Compression and MCP](https://optymized.net/blog/victorialogs-production-logging-mcp-case-study)
 * [Central logs and a cheap event store with VictoriaLogs](https://piwowarpawel.com/articles/victorialogs-logs-and-events/)
+* [VictoriaLogs for my homelab](https://blog.javapapo.com/posts/2026/09/13/)
 
 Grafana and Visualization:
 
