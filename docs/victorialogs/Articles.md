@@ -44,6 +44,7 @@ Integration and Data Collection:
 * [Getting Nginx logs into Victoria-Logs](https://dan.langille.org/2026/06/17/getting-nginx-logs-into-victoria-logs/)
 * [Easy Mode Monitoring and Logging with Shiftmon](https://www.wearedevelopers.com/en/videos/2114/easy-mode-monitoring-and-logging-with-shiftmon)
 * [VictoriaLogs in Production: 20x Compression and MCP](https://optymized.net/blog/victorialogs-production-logging-mcp-case-study)
+* [Central logs and a cheap event store with VictoriaLogs](https://piwowarpawel.com/articles/victorialogs-logs-and-events/)
 
 Grafana and Visualization:
 
