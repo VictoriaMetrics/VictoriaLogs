@@ -3848,8 +3848,8 @@ var reservedKeywords = func() map[string]struct{} {
 		// functions
 		"contains_all",
 		"contains_any",
-		"json_array_contains_any",
 		"contains_common_case",
+		"json_array_contains_any",
 		"eq_field",
 		"equals_common_case",
 		"exact",
