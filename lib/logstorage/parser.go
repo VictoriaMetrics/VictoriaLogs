@@ -2172,12 +2172,16 @@ func parseFilterGeneric(lex *lexer, fieldName string) (filter, error) {
 		return parseFilterContainsAll(lex, fieldName)
 	case lex.isKeyword("contains_any"):
 		return parseFilterContainsAny(lex, fieldName)
+	case lex.isKeyword("contains_string"):
+		return parseFilterContainsString(lex, fieldName)
 	case lex.isKeyword("json_array_contains_any"):
 		return parseFilterJSONArrayContainsAny(lex, fieldName)
 	case lex.isKeyword("contains_common_case"):
 		return parseFilterContainsCommonCase(lex, fieldName)
 	case lex.isKeyword("eq_field"):
 		return parseFilterEqField(lex, fieldName)
+	case lex.isKeyword("eq_string"):
+		return parseFilterEqString(lex, fieldName)
 	case lex.isKeyword("equals_common_case"):
 		return parseFilterEqualsCommonCase(lex, fieldName)
 	case lex.isKeyword("exact"):
@@ -2594,6 +2598,32 @@ func parseInValues(lex *lexer, f filter, iv *inValues) (filter, error) {
 	iv.q = q
 	iv.qFieldName = qFieldName
 	return f, nil
+}
+
+func parseFilterEqString(lex *lexer, fieldName string) (filter, error) {
+	return parseFuncArgs(lex, fieldName, func(_ string, args []string) (filter, error) {
+		if len(args) < 2 {
+			return nil, fmt.Errorf("expected at least two args; got %d args", len(args))
+		}
+		if slices.Contains(args[1:], args[0]) {
+			return newFilterNoop(), nil
+		}
+		return newFilterNoMatch(), nil
+	})
+}
+
+func parseFilterContainsString(lex *lexer, fieldName string) (filter, error) {
+	return parseFuncArgs(lex, fieldName, func(_ string, args []string) (filter, error) {
+		if len(args) < 2 {
+			return nil, fmt.Errorf("expected at least two args; got %d args", len(args))
+		}
+		for _, substr := range args[1:] {
+			if strings.Contains(args[0], substr) {
+				return newFilterNoop(), nil
+			}
+		}
+		return newFilterNoMatch(), nil
+	})
 }
 
 func parseFilterSequence(lex *lexer, fieldName string) (filter, error) {
@@ -3926,8 +3956,10 @@ var reservedKeywords = func() map[string]struct{} {
 		"contains_all",
 		"contains_any",
 		"contains_common_case",
+		"contains_string",
 		"json_array_contains_any",
 		"eq_field",
+		"eq_string",
 		"equals_common_case",
 		"exact",
 		"i",

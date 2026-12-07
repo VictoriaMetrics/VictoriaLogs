@@ -350,6 +350,8 @@ The list of LogsQL filters:
 - [Length range filter](https://docs.victoriametrics.com/victorialogs/logsql/#length-range-filter) - matches logs with [field values](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model) of the given length range
 - [Value type filter](https://docs.victoriametrics.com/victorialogs/logsql/#value_type-filter) - matches logs with [fields](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model) stored under the given value type
 - [Fields' equality filter](https://docs.victoriametrics.com/victorialogs/logsql/#eq_field-filter) - matches logs, which contain identical values in the given [fields](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model)
+- [Constant string equality filter](https://docs.victoriametrics.com/victorialogs/logsql/#eq_string-filter) - matches all the logs if the provided constant string equals at least one string option, otherwise matches zero logs.
+- [Constant substring matching filter](https://docs.victoriametrics.com/victorialogs/logsql/#contains_string-filter) - matches all the logs if the provided constant string contains at least one string option, otherwise matches zero logs.
 - [`Less than` filter](https://docs.victoriametrics.com/victorialogs/logsql/#lt_field-filter) - matches logs where the given field value is smaller than the other field value
 - [`Less than or equal` filter](https://docs.victoriametrics.com/victorialogs/logsql/#le_field-filter) - matches logs where the given field value doesn't exceed the other field value
 - [Logical filter](https://docs.victoriametrics.com/victorialogs/logsql/#logical-filter) - allows combining other filters
@@ -997,6 +999,7 @@ If you want matching zero logs, then use `!*` filter without field name prefix.
 
 See also:
 
+- [`eq_string` filter](https://docs.victoriametrics.com/victorialogs/logsql/#eq_string-filter)
 - [No-op filter](https://docs.victoriametrics.com/victorialogs/logsql/#no-op-filter)
 - [Empty value filter](https://docs.victoriametrics.com/victorialogs/logsql/#empty-value-filter)
 - [Prefix filter](https://docs.victoriametrics.com/victorialogs/logsql/#prefix-filter)
@@ -1257,6 +1260,52 @@ See also:
 - [Searching over multiple fields](https://docs.victoriametrics.com/victorialogs/logsql/#searching-over-multiple-fields)
 - [case-insensitive filter](https://docs.victoriametrics.com/victorialogs/logsql/#case-insensitive-filter)
 - [`equals_common_case` filter](https://docs.victoriametrics.com/victorialogs/logsql/#equals_common_case-filter)
+
+### contains_string filter
+
+The `contains_string(s, opt1, ..., optN)` [filter](https://docs.victoriametrics.com/victorialogs/logsql/#filters)
+matches all the logs if a constant string `s` contains at least one of `opt1`, ..., `optN` constant substrings.
+For example, `contains_string("foo bar123", "x", "123")` matches all the logs because the `foo bar123` string contains the `123` substring.
+
+If `s` doesn't match any `opt*` values, then zero logs are matched. For example, `contains_string("foo baz", "x", "bar")` matches zero logs
+because `foo baz` doesn't contain `x` and `bar`.
+
+This filter is useful for optimizing queries in Grafana, which depend
+on some [`$variable`](https://grafana.com/docs/grafana-cloud/learn-and-build/visualizations/dashboards/variables/#templates).
+For example, the following query uses different filters depending on the `$app` variable:
+
+```logsql
+(
+    # find nginx logs with the given status_code
+    contains_string($app, "nginx") AND {app_id="123"} AND nginx.status_code:=500
+) or (
+    # find apache logs with the given status_code
+    contains_string($app, "apache") AND {app_id="456"} AND apache.status_code:=500
+) or (
+    # find other logs with the given status_code field.
+    !contains_string($app, "apache", "nginx") AND status_code:=500
+)
+```
+
+This query is automatically pruned to one of the options depending on the `$app` value.
+The pruned query is executed much faster than the query without `contains_string()` filters,
+since it doesn't need to apply filters from other `or` branches.
+For example, if `$app="the apache server"`, then the query is pruned to the following one:
+
+```logsql
+{app_id="123"} AND apache.status_code:=500
+```
+
+If `$app="the haproxy server"`, then the query is pruned to the following one:
+
+```logsql
+status_code:=500
+```
+
+See also:
+
+- [`eq_string` filter](https://docs.victoriametrics.com/victorialogs/logsql/#eq_string-filter)
+- [`contains_any` filter](https://docs.victoriametrics.com/victorialogs/logsql/#contains_any-filter)
 
 ### json_array_contains_any filter
 
@@ -1751,7 +1800,7 @@ See also:
 ### eq_field filter
 
 Sometimes it is needed to find logs, which contain identical values in the given [fields](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model).
-This can be done with `field1:eq_field(field2)` filter.
+This can be done with `field1:eq_field(field2)` [filter](https://docs.victoriametrics.com/victorialogs/logsql/#filters).
 
 For example, the following query matches logs with identical values at `user_id` and `customer_id` fields:
 
@@ -1768,10 +1817,56 @@ See also:
 - [`le_field` filter](https://docs.victoriametrics.com/victorialogs/logsql/#le_field-filter)
 - [`lt_field` filter](https://docs.victoriametrics.com/victorialogs/logsql/#lt_field-filter)
 
+### eq_string filter
+
+The `eq_string(s, opt1, ..., optN)` [filter](https://docs.victoriametrics.com/victorialogs/logsql/#filters)
+matches all the logs if a constant string `s` equals to at least one of `opt1`, ..., `optN` constant strings.
+For example, `eq_string("foo", "foo")` and `eq_string("foo", "a", "foo", "bar")` matches all the logs.
+
+If `s` doesn't match any `opt*` values, then zero logs are matched. For example, `eq_string("foo", "bar")`
+and `eq_string("foo", "a", "b", "c")` matches zero logs.
+
+This filter is useful for optimizing queries in Grafana, which depend
+on some [`$variable`](https://grafana.com/docs/grafana-cloud/learn-and-build/visualizations/dashboards/variables/#templates).
+For example, the following query uses different filters depending on the `$app` variable:
+
+```logsql
+(
+    # find nginx logs with the given status_code
+    eq_string($app, "nginx") AND {app_id="123"} AND nginx.status_code:=500
+) or (
+    # find apache logs with the given status_code
+    eq_string($app, "apache") AND {app_id="456"} AND apache.status_code:=500
+) or (
+    # find other logs with the given status_code field.
+    !eq_string($app, "apache", "nginx") AND status_code:=500
+)
+```
+
+This query is automatically pruned to one of the options depending on the `$app` value.
+The pruned query is executed much faster than the query without `eq_string()` filters,
+since it doesn't need to apply filters from other `or` branches.
+For example, if `$app="apache"`, then the query is pruned to the following one:
+
+```logsql
+{app_id="123"} AND apache.status_code:=500
+```
+
+If `$app="haproxy"`, then the query is pruned to the following one:
+
+```logsql
+status_code:=500
+```
+
+See also:
+
+- [`contains_string` filter](https://docs.victoriametrics.com/victorialogs/logsql/#contains_string-filter)
+- [`eq_field` filter](https://docs.victoriametrics.com/victorialogs/logsql/#eq_field-filter)
+
 ### le_field filter
 
 Sometimes it is needed to find logs where one [field](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model) value doesn't exceed the other field value.
-This can be done with `field1:le_field(field2)` filter.
+This can be done with `field1:le_field(field2)` [filter](https://docs.victoriametrics.com/victorialogs/logsql/#filters).
 
 For example, the following query matches logs where `duration` [field](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model) doesn't exceed the `max_duration` field:
 
@@ -1790,7 +1885,7 @@ See also:
 ### lt_field filter
 
 Sometimes it is needed to find logs where one [field](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model) value is smaller than the other field value.
-This can be done with `field1:lt_field(field2)` filter.
+This can be done with `field1:lt_field(field2)` [filter](https://docs.victoriametrics.com/victorialogs/logsql/#filters).
 
 For example, the following query matches logs where `duration` [field](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model) is smaller than the `max_duration` field:
 

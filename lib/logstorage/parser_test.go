@@ -570,6 +570,42 @@ func TestParseQuery_OptimizeOffsetLimitPipes(t *testing.T) {
 	f(`* | offset 3 | limit 10 | offset 5 | limit 30 | limit 0`, `* | limit 0`)
 }
 
+func TestParseQuery_EqStringFilter(t *testing.T) {
+	f := func(s, resultExpected string) {
+		t.Helper()
+
+		q, err := ParseQuery(s)
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		result := q.String()
+		if result != resultExpected {
+			t.Fatalf("unexpected result; got\n%s\nwant\n%s", result, resultExpected)
+		}
+	}
+
+	f(`{app=x} ((eq_string("a","a","b") level:=error) or (eq_string("a","b") Level:=error))`, `{app="x"} level:=error`)
+	f(`{app=x} ((eq_string("b","a","d") level:=error) or (eq_string("b","x","b","c") Level:=error))`, `{app="x"} Level:=error`)
+}
+
+func TestParseQuery_ContainsStringFilter(t *testing.T) {
+	f := func(s, resultExpected string) {
+		t.Helper()
+
+		q, err := ParseQuery(s)
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		result := q.String()
+		if result != resultExpected {
+			t.Fatalf("unexpected result; got\n%s\nwant\n%s", result, resultExpected)
+		}
+	}
+
+	f(`{app=x} ((contains_string("x a b","a","b") level:=error) or (contains_string("x a b","c") Level:=error))`, `{app="x"} level:=error`)
+	f(`{app=x} ((contains_string("xbc","a","d") level:=error) or (contains_string("fdb","x","b","c") Level:=error))`, `{app="x"} Level:=error`)
+}
+
 func TestParseQuery_OptimizeStarFilters(t *testing.T) {
 	f := func(s, resultExpected string) {
 		t.Helper()
@@ -1861,9 +1897,15 @@ func TestParseQuery_Success(t *testing.T) {
 	f(`''`, `""`)
 
 	// reserved functions
+	f("contains_string", `"contains_string"`)
+	f("contains_string:a", `"contains_string":a`)
+	f("a:contains_string", `a:"contains_string"`)
 	f("eq_field", `"eq_field"`)
 	f("eq_field:a", `"eq_field":a`)
 	f("a:eq_field", `a:"eq_field"`)
+	f("eq_string", `"eq_string"`)
+	f("eq_string:a", `"eq_string":a`)
+	f("a:eq_string", `a:"eq_string"`)
 	f("le_field", `"le_field"`)
 	f("le_field:a", `"le_field":a`)
 	f("a:le_field", `a:"le_field"`)
@@ -1965,6 +2007,26 @@ func TestParseQuery_Success(t *testing.T) {
 	f(`a:-eq_field(b)`, `!a:eq_field(b)`)
 	f(`*:eq_field(foo)`, `"*":eq_field(foo)`)
 	f(`a*:eq_field(foo)`, `"a*":eq_field(foo)`)
+
+	// eq_string filter
+	f("eq_string(foo,bar)", "!*")
+	f("eq_string(foo,bar,foo)", "*")
+	f("-eq_string(a, b)", `*`)
+	f("-eq_string(a, a)", `!*`)
+	f(`a:eq_string('b', x, "c")`, "!*")
+	f(`a:eq_string('b',a, "b", c)`, "*")
+	f(`*:eq_string(foo, bar)`, `!*`)
+	f(`*:eq_string(foo, foo)`, `*`)
+
+	// contains_string filter
+	f("contains_string(foo,bar)", "!*")
+	f("contains_string(foo,bar,'o')", "*")
+	f("-contains_string(a, b)", `*`)
+	f("-contains_string(xab, a)", `!*`)
+	f(`a:contains_string('b', x, "c")`, "!*")
+	f(`a:contains_string('xb',a, "b", c)`, "*")
+	f(`*:contains_string(foo, bar)`, `!*`)
+	f(`*:contains_string(foo, fo)`, `*`)
 
 	// le_field filter
 	f("le_field(foo)", "le_field(foo)")
@@ -3049,6 +3111,24 @@ func TestParseQuery_Failure(t *testing.T) {
 	f(`eq_field(foo,`)
 	f(`eq_field(*)`)
 	f(`eq_field(foo*)`)
+
+	// invalid eq_string
+	f(`eq_string(`)
+	f(`eq_string(foo)`)
+	f(`eq_string(*,x)`)
+	f(`eq_string(a*,x)`)
+	f(`eq_string(x,*)`)
+	f(`eq_string(x,a*)`)
+	f(`eq_string(foo*)`)
+
+	// invalid contains_string
+	f(`contains_string(`)
+	f(`contains_string(foo)`)
+	f(`contains_string(*,x)`)
+	f(`contains_string(a*,x)`)
+	f(`contains_string(x,*)`)
+	f(`contains_string(x,a*)`)
+	f(`contains_string(foo*)`)
 
 	// invalid le_field
 	f(`le_field(`)
@@ -5126,6 +5206,18 @@ func TestFilterMatchRow(t *testing.T) {
 	f(`a:eq_field(b)`, `foo=bar a=x`, false)
 	f(`a:eq_field(b)`, `foo=bar b=x a=x`, true)
 	f(`a:eq_field(b)`, `foo=bar b=x a=y`, false)
+
+	// eq_string filter
+	f(`a:eq_string("foo","bar")`, `x=y a=b`, false)
+	f(`a:eq_string("foo","bar",baz)`, `x=y a=b`, false)
+	f(`a:eq_string("foo","foo")`, `x=y a=b`, true)
+	f(`a:eq_string("foo",bar,"foo",baz)`, `x=y a=b`, true)
+
+	// contains_string filter
+	f(`a:contains_string("foo","bar")`, `x=y a=b`, false)
+	f(`a:contains_string("foo","bar",baz)`, `x=y a=b`, false)
+	f(`a:contains_string("foo","oo")`, `x=y a=b`, true)
+	f(`a:contains_string("foo",bar,"o",baz)`, `x=y a=b`, true)
 
 	// equals_common_case filter
 	f(`a:equals_common_case(Error)`, `q=w`, false)
