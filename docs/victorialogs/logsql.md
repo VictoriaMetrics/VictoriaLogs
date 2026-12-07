@@ -991,6 +991,10 @@ This can be performed with `log_field:*` syntax. For example, the following quer
 host.hostname:*
 ```
 
+If you want matching all the logs, then use `*` filter without field name prefix.
+
+If you want matching zero logs, then use `!*` filter without field name prefix.
+
 See also:
 
 - [No-op filter](https://docs.victoriametrics.com/victorialogs/logsql/#no-op-filter)

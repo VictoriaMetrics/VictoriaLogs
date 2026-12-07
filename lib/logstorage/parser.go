@@ -1477,6 +1477,83 @@ func removeStarFilters(f filter) filter {
 	}
 	f = mustCopyFilter(f, visitFunc, copyFunc)
 
+	// Replace -filterNoop with filterNoMatch
+	visitFunc = func(f filter) bool {
+		fn, ok := f.(*filterNot)
+		if !ok {
+			return false
+		}
+		_, ok = fn.f.(*filterNoop)
+		return ok
+	}
+	copyFunc = func(_ filter) (filter, error) {
+		return newFilterNoMatch(), nil
+	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
+
+	// Replace -filterNoMatch with filterNoop
+	visitFunc = func(f filter) bool {
+		fn, ok := f.(*filterNot)
+		if !ok {
+			return false
+		}
+		_, ok = fn.f.(*filterNoMatch)
+		return ok
+	}
+	copyFunc = func(f filter) (filter, error) {
+		return newFilterNoop(), nil
+	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
+
+	// Replace filterAnd with filterNoMatch if it contains filterNoMatch
+	visitFunc = func(f filter) bool {
+		fa, ok := f.(*filterAnd)
+		if !ok {
+			return false
+		}
+		for _, f := range fa.filters {
+			if _, ok := f.(*filterNoMatch); ok {
+				return true
+			}
+		}
+		return false
+	}
+	copyFunc = func(_ filter) (filter, error) {
+		return newFilterNoMatch(), nil
+	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
+
+	// Remove filterNoMatch from filterOr
+	visitFunc = func(f filter) bool {
+		fo, ok := f.(*filterOr)
+		if !ok {
+			return false
+		}
+		for _, f := range fo.filters {
+			if _, ok := f.(*filterNoMatch); ok {
+				return true
+			}
+		}
+		return false
+	}
+	copyFunc = func(f filter) (filter, error) {
+		fo := f.(*filterOr)
+		var resultFilters []filter
+		for _, f := range fo.filters {
+			if _, ok := f.(*filterNoMatch); !ok {
+				resultFilters = append(resultFilters, f)
+			}
+		}
+		if len(resultFilters) == 0 {
+			return newFilterNoMatch(), nil
+		}
+		if len(resultFilters) == 1 {
+			return resultFilters[0], nil
+		}
+		return newFilterOr(resultFilters), nil
+	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
+
 	return f
 }
 

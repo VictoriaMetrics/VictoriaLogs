@@ -584,11 +584,71 @@ func TestParseQuery_OptimizeStarFilters(t *testing.T) {
 		}
 	}
 
+	// single star remains as is
 	f(`*`, `*`)
+
+	// multiple AND stars are converted into a single star
+	f(`* *`, `*`)
+
+	// multiple OR stars are converted into a single star
+	f(`* OR *`, `*`)
+
+	// stars are removed from AND filters
 	f(`foo * bar`, `foo bar`)
-	f(`foo or * or bar`, `*`)
+	f(`* foo * bar AND *`, `foo bar`)
+
+	// all the OR filters are replaced with a star if they contain star
+	f(`foo or *`, `*`)
+	f(`* or foo`, `*`)
+	f(`foo or * or bar *`, `*`)
+
+	// mix of AND and OR filters with stars
 	f(`foo and (bar or *)`, `foo`)
+	f(`foo and (bar or *) and *`, `foo`)
 	f(`foo or (* or (baz and (x and *))) x`, `foo or x`)
+
+	// !*
+	f(`-*`, `!*`)
+	f(`!*`, `!*`)
+
+	// in(*)
+	f(`in(*)`, `*`)
+	f(`-in(*)`, `!*`)
+
+	// contains_any(*)
+	f(`contains_any(*)`, `*`)
+	f(`!contains_any(*)`, `!*`)
+
+	// contains_all(*)
+	f(`contains_all(*)`, `*`)
+	f(`!contains_all(*)`, `!*`)
+
+	// mix of * and !*
+	f(`* AND -*`, `!*`)
+	f(`!* AND *`, `!*`)
+	f(`-* AND foo AND *`, `!*`)
+
+	// mis of * OR !*
+	f(`-* OR *`, `*`)
+	f(`* OR -*`, `*`)
+	f(`* OR foo OR -*`, `*`)
+
+	// multiple !* are converted into a single star
+	f(`-* !*`, `!*`)
+
+	// !* are removed from OR filters
+	f(`foo OR -* OR bar`, `foo or bar`)
+	f(`-* OR foo OR !* OR bar OR -*`, `foo or bar`)
+
+	// all the AND filters are replaced with !* if they contain it
+	f(`foo AND !*`, `!*`)
+	f(`-* AND foo`, `!*`)
+	f(`foo AND -* AND bar AND !*`, `!*`)
+
+	// mix of AND and OR filters with !*
+	f(`foo and (bar or -*)`, `foo bar`)
+	f(`foo and (bar or !*) and -*`, `!*`)
+	f(`foo or (!* or (baz and (x and -*)))`, `foo`)
 }
 
 func TestParseQuery_OptimizeStreamFilters(t *testing.T) {
@@ -1478,12 +1538,21 @@ func TestParseFilterPrefix(t *testing.T) {
 			if prefixExpected != "" {
 				t.Fatalf("expecting non-empty prefix %q", prefixExpected)
 			}
+		case *filterNoMatch:
+			if fieldNameExpected != "" {
+				t.Fatalf("expecting non-empty fieldName %q", fieldNameExpected)
+			}
+			if prefixExpected != "" {
+				t.Fatalf("expecting non-empty prefix %q", prefixExpected)
+			}
 		default:
-			t.Fatalf("unexpected filter type; got %T; want *filterPrefix or *filterNoop; filter: %s", q.f, q.f)
+			t.Fatalf("unexpected filter type; got %T; want *filterPrefix, *filterNoop or *filterNoMatch; filter: %s", q.f, q.f)
 		}
 	}
 
 	f(`*`, ``, ``)
+	f(`-*`, ``, ``)
+	f(`!*`, ``, ``)
 	f(`f:*`, `f`, ``)
 	f(`""*`, ``, ``)
 	f(`foo*`, `_msg`, `foo`)
