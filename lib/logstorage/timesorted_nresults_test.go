@@ -274,6 +274,8 @@ func TestStorageRunQuery_TimeSortedN(t *testing.T) {
 	f("* | unpack_words from id as words | sort by (_time) limit 10", false)
 	f("* | unroll by (app) | sort by (_time desc) limit 10", true)
 	f(`* | split "-" from id as parts | sort by (_time) limit 10`, false)
+	// The empty x field makes drop_empty_fields rebuild every block.
+	f("* | format '<missing>' as x | drop_empty_fields | sort by (_time desc) limit 10", true)
 
 	// pipes after the sort pipe
 	f("* | sort by (_time desc) limit 10 | fields _time, id", true)
