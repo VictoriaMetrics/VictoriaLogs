@@ -267,6 +267,16 @@ func TestStorageRunQuery_TimeSortedN(t *testing.T) {
 	f("* | filter level:error | fields _time, id, app | sort by (_time desc) limit 10", true)
 	f("* | format '<app>' as x | sort by (_time) limit 10", false)
 
+	// pipes in front of the sort pipe, which convert _time to a string column
+	f("* | unpack_json | sort by (_time desc) limit 10", true)
+	f("* | unpack_logfmt | sort by (_time) limit 10", false)
+	f("* | unpack_syslog | sort by (_time desc) limit 10", true)
+	f("* | unpack_words from id as words | sort by (_time) limit 10", false)
+	f("* | unroll by (app) | sort by (_time desc) limit 10", true)
+	f(`* | split "-" from id as parts | sort by (_time) limit 10`, false)
+	// The empty x field makes drop_empty_fields rebuild every block.
+	f("* | format '<missing>' as x | drop_empty_fields | sort by (_time desc) limit 10", true)
+
 	// pipes after the sort pipe
 	f("* | sort by (_time desc) limit 10 | fields _time, id", true)
 	f("* | sort by (_time desc) limit 10 rank as position | filter position:<5", true)
