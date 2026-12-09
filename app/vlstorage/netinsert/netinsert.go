@@ -242,6 +242,17 @@ func (sn *storageNode) mustSendInsertRequest(pendingData *bytesutil.ByteBuffer) 
 		logger.Warnf("%s; re-routing the data block to the remaining nodes", err)
 	}
 	for !sn.s.sendInsertRequestToAnyNode(pendingData) {
+		if snWait := sn.s.getRandomEnabledNode(); snWait != nil {
+			// All the enabled nodes are busy. Wait for a free slot at one of them, since Go gives
+			// a freed slot to a waiting sender before newly flushed data blocks, which don't wait.
+			if snWait.sendInsertRequestWithWait(pendingData, time.Second) == nil {
+				return
+			}
+			if sn.s.sendCtx.Err() == nil {
+				continue
+			}
+		}
+
 		logger.Errorf("cannot send pending data to storage nodes, since all of them are unavailable or overloaded; re-trying to send the data in a second")
 
 		t := timerpool.Get(time.Second)
@@ -256,7 +267,17 @@ func (sn *storageNode) mustSendInsertRequest(pendingData *bytesutil.ByteBuffer) 
 	}
 }
 
+// sendInsertRequest sends pendingData to sn.
+//
+// It returns errConcurrencyLimitReached if sn has no free slot for the request.
 func (sn *storageNode) sendInsertRequest(pendingData *bytesutil.ByteBuffer) error {
+	return sn.sendInsertRequestWithWait(pendingData, 0)
+}
+
+// sendInsertRequestWithWait sends pendingData to sn.
+//
+// If sn has no free slot for the request, it waits for a free slot for up to maxWait.
+func (sn *storageNode) sendInsertRequestWithWait(pendingData *bytesutil.ByteBuffer, maxWait time.Duration) error {
 	dataLen := pendingData.Len()
 	if dataLen == 0 {
 		// Nothing to send.
@@ -268,9 +289,7 @@ func (sn *storageNode) sendInsertRequest(pendingData *bytesutil.ByteBuffer) erro
 		return errTemporarilyDisabled
 	}
 
-	select {
-	case sn.concurrencyCh <- struct{}{}:
-	default:
+	if !sn.acquireSlot(maxWait) {
 		sn.concurrencyLimitReached.Inc()
 		return errConcurrencyLimitReached
 	}
@@ -294,6 +313,29 @@ func (sn *storageNode) sendInsertRequest(pendingData *bytesutil.ByteBuffer) erro
 	}
 
 	return nil
+}
+
+// acquireSlot takes a slot in sn.concurrencyCh. It waits for a free slot for up to maxWait.
+func (sn *storageNode) acquireSlot(maxWait time.Duration) bool {
+	select {
+	case sn.concurrencyCh <- struct{}{}:
+		return true
+	default:
+		if maxWait <= 0 {
+			return false
+		}
+	}
+
+	t := timerpool.Get(maxWait)
+	defer timerpool.Put(t)
+	select {
+	case sn.concurrencyCh <- struct{}{}:
+		return true
+	case <-t.C:
+		return false
+	case <-sn.s.sendCtx.Done():
+		return false
+	}
 }
 
 func (sn *storageNode) doRequest(path string, body io.Reader) error {
@@ -454,6 +496,21 @@ func (s *Storage) sendInsertRequestToAnyNode(pendingData *bytesutil.ByteBuffer) 
 		}
 	}
 	return false
+}
+
+// getRandomEnabledNode returns a random storage node, which isn't temporarily disabled.
+//
+// It returns nil if all the storage nodes are disabled.
+func (s *Storage) getRandomEnabledNode() *storageNode {
+	currentTime := fasttime.UnixTimestamp()
+	startIdx := int(fastrand.Uint32n(uint32(len(s.sns))))
+	for i := range s.sns {
+		sn := s.sns[(startIdx+i)%len(s.sns)]
+		if sn.disabledUntil.Load() <= currentTime {
+			return sn
+		}
+	}
+	return nil
 }
 
 var errTemporarilyDisabled = fmt.Errorf("writing to the node is temporarily disabled")
