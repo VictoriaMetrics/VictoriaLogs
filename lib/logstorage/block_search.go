@@ -220,6 +220,9 @@ func (bs *blockSearch) search(qs *QueryStats, bsw *blockSearchWork, bm *bitmap) 
 	bm.init(int(bsw.bh.rowsCount))
 	bm.setBits()
 	bs.bsw.pso.filter.applyToBlockSearch(bs, bm)
+	if bm.bitsLen != int(bsw.bh.rowsCount) {
+		logger.Panicf("BUG: filter [%s] changed the bitmap length from %d to %d", bs.bsw.pso.filter, bsw.bh.rowsCount, bm.bitsLen)
+	}
 
 	if bm.isZero() {
 		// The filter doesn't match any logs in the current block.

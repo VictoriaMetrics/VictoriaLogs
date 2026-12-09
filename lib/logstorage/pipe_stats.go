@@ -911,10 +911,7 @@ func (shard *pipeStatsProcessorShard) applyPerFunctionFilters(br *blockResult) {
 		}
 
 		bm := &shard.bms[i]
-		bm.init(br.rowsLen)
-		bm.setBits()
-
-		iff.f.applyToBlockResult(br, bm)
+		applyFilterToBlockResult(iff.f, br, bm)
 	}
 }
 
