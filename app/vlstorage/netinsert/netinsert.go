@@ -242,16 +242,33 @@ func (sn *storageNode) mustSendInsertRequest(pendingData *bytesutil.ByteBuffer) 
 		logger.Warnf("%s; re-routing the data block to the remaining nodes", err)
 	}
 	for !sn.s.sendInsertRequestToAnyNode(pendingData) {
-		logger.Errorf("cannot send pending data to storage nodes, since all of them are unavailable or overloaded; re-trying to send the data in a second")
+		// Wait for a free slot at a random enabled node. Go gives the freed slot to the blocked send
+		// before newly flushed data blocks, which only try to take a slot without waiting.
+		// If all the nodes are disabled, slotCh stays nil and the send below never proceeds.
+		var slotCh chan struct{}
+		snWait := sn.s.getRandomEnabledNode()
+		if snWait != nil {
+			slotCh = snWait.concurrencyCh
+		}
 
 		t := timerpool.Get(time.Second)
 		select {
+		case slotCh <- struct{}{}:
+			timerpool.Put(t)
+			err := snWait.sendInsertRequestWithSlot(pendingData)
+			if err == nil {
+				return
+			}
+			if !errors.Is(err, errTemporarilyDisabled) {
+				logger.Warnf("cannot send pending data to the storage node %q: %s; trying to send it to another storage node", snWait.addr, err)
+			}
+		case <-t.C:
+			timerpool.Put(t)
+			logger.Errorf("cannot send pending data to storage nodes during the last second, since all of them are unavailable or overloaded; re-trying to send the data")
 		case <-sn.s.sendCtx.Done():
 			timerpool.Put(t)
 			logger.Errorf("dropping %d bytes of data, since all storage nodes are unavailable or overloaded", pendingData.Len())
 			return
-		case <-t.C:
-			timerpool.Put(t)
 		}
 	}
 }
@@ -274,9 +291,22 @@ func (sn *storageNode) sendInsertRequest(pendingData *bytesutil.ByteBuffer) erro
 		sn.concurrencyLimitReached.Inc()
 		return errConcurrencyLimitReached
 	}
+	return sn.sendInsertRequestWithSlot(pendingData)
+}
+
+// sendInsertRequestWithSlot sends pendingData to sn.
+//
+// The caller must hold a slot in sn.concurrencyCh. The slot is released before returning.
+func (sn *storageNode) sendInsertRequestWithSlot(pendingData *bytesutil.ByteBuffer) error {
 	defer func() {
 		<-sn.concurrencyCh
 	}()
+
+	if sn.disabledUntil.Load() > fasttime.UnixTimestamp() {
+		// sn could be disabled while the caller was waiting for the slot.
+		sn.sendErrors.Inc()
+		return errTemporarilyDisabled
+	}
 
 	var body io.Reader
 	if !sn.s.disableCompression {
@@ -454,6 +484,21 @@ func (s *Storage) sendInsertRequestToAnyNode(pendingData *bytesutil.ByteBuffer) 
 		}
 	}
 	return false
+}
+
+// getRandomEnabledNode returns a random storage node, which isn't temporarily disabled.
+//
+// It returns nil if all the storage nodes are disabled.
+func (s *Storage) getRandomEnabledNode() *storageNode {
+	currentTime := fasttime.UnixTimestamp()
+	startIdx := int(fastrand.Uint32n(uint32(len(s.sns))))
+	for i := range s.sns {
+		sn := s.sns[(startIdx+i)%len(s.sns)]
+		if sn.disabledUntil.Load() <= currentTime {
+			return sn
+		}
+	}
+	return nil
 }
 
 var errTemporarilyDisabled = fmt.Errorf("writing to the node is temporarily disabled")
