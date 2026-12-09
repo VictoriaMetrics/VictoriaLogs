@@ -84,7 +84,7 @@ func (pdp *pipeDropEmptyFieldsProcessor) writeBlock(workerID uint, br *blockResu
 	shard.columnValues = slicesutil.SetLength(shard.columnValues, len(cs))
 	columnValues := shard.columnValues
 	for i, c := range cs {
-		if c.isTime {
+		if c.isTime && c.name == "_time" {
 			// _time values are never empty. Keep them as timestamps, so _time stays a time column.
 			timeIdx = i
 			columnValues[i] = nil

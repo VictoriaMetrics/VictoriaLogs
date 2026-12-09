@@ -260,7 +260,7 @@ func (wctx *pipeUnpackWriteContext) init(workerID uint, ppNext pipeProcessor, ke
 	wctx.csSrc = brSrc.getColumns()
 
 	for i, c := range wctx.csSrc {
-		if c.isTime {
+		if c.isTime && c.name == "_time" {
 			wctx.timeIdx = i
 			break
 		}
