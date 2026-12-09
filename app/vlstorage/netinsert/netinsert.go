@@ -122,7 +122,7 @@ func newStorageNode(s *Storage, addr string, ac *promauth.Config, isTLS bool, co
 
 		pendingData: &bytesutil.ByteBuffer{},
 
-		concurrencyCh: make(chan struct{}, concurrency),
+		concurrencyCh:           make(chan struct{}, concurrency),
 		concurrencyLimitReached: metrics.GetOrCreateCounter(fmt.Sprintf(`vl_insert_remote_concurrency_limit_reached_total{addr=%q}`, addr)),
 	}
 
