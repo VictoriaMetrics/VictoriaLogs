@@ -1,6 +1,6 @@
 module github.com/VictoriaMetrics/VictoriaLogs
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/VictoriaMetrics/VictoriaMetrics v1.157.1-0.20261202172409-c75a237ad22c

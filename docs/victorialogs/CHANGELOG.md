@@ -23,6 +23,8 @@ according to the following docs:
 
 ## tip
 
+* SECURITY: upgrade Go builder from Go1.27.4 to Go1.27.5. See the list of issues addressed in [Go1.27.5](https://github.com/golang/go/issues?q=milestone%3AGo1.27.5%20label%3ACherryPickApproved).
+
 * FEATURE: [querying](https://docs.victoriametrics.com/victorialogs/querying/): use the same slow query log format as VictoriaMetrics. The `executionDuration` field in the slow query log is renamed to `duration`, and the `waitDuration` field is removed. See [VictoriaMetrics#11814](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/11814#issuecomment-7349372840).
 * FEATURE: [querying](https://docs.victoriametrics.com/victorialogs/querying/): speed up searching for rare values, such as `trace_id:deadbeef`, on hosts with many CPU cores. For example, a host with 192 CPU cores serves 3-5x more such concurrent queries per second. See [VictoriaMetrics#12079](https://github.com/VictoriaMetrics/VictoriaMetrics/pull/12079).
 * FEATURE: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): add [`eq_string`](https://docs.victoriametrics.com/victorialogs/logsql/#eq_string-filter) and [`contains_string`](https://docs.victoriametrics.com/victorialogs/logsql/#contains_string-filter) filters. These filters are useful for optimizing queries with multiple filtering options which depend on [variables in Grafana](https://grafana.com/docs/grafana-cloud/learn-and-build/visualizations/dashboards/variables/). See the docs for these filters for examples and details.
