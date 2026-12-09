@@ -210,6 +210,12 @@ type pipeUnpackWriteContext struct {
 	brSrc *blockResult
 	csSrc []*blockResultColumn
 
+	// timeIdx is the index of the _time column in csSrc, or -1 if csSrc has no _time column.
+	timeIdx int
+
+	// timestamps contains _time values for the rows in the current block.
+	timestamps []int64
+
 	rcs []resultColumn
 	br  blockResult
 
@@ -228,6 +234,9 @@ func (wctx *pipeUnpackWriteContext) reset() {
 
 	wctx.brSrc = nil
 	wctx.csSrc = nil
+
+	wctx.timeIdx = -1
+	wctx.timestamps = wctx.timestamps[:0]
 
 	rcs := wctx.rcs
 	for i := range rcs {
@@ -249,6 +258,13 @@ func (wctx *pipeUnpackWriteContext) init(workerID uint, ppNext pipeProcessor, ke
 
 	wctx.brSrc = brSrc
 	wctx.csSrc = brSrc.getColumns()
+
+	for i, c := range wctx.csSrc {
+		if c.isTime {
+			wctx.timeIdx = i
+			break
+		}
+	}
 }
 
 func (wctx *pipeUnpackWriteContext) writeRow(rowIdx int, extraFields []Field) {
@@ -280,6 +296,11 @@ func (wctx *pipeUnpackWriteContext) writeRow(rowIdx int, extraFields []Field) {
 
 	brSrc := wctx.brSrc
 	for i, c := range csSrc {
+		if i == wctx.timeIdx {
+			// Copy _time as a timestamp, so it stays a time column in the output block.
+			wctx.timestamps = append(wctx.timestamps, brSrc.getTimestamps()[rowIdx])
+			continue
+		}
 		v := c.getValueAtRow(brSrc, rowIdx)
 		rcs[i].addValue(v)
 		wctx.valuesLen += len(v)
@@ -313,8 +334,9 @@ func (wctx *pipeUnpackWriteContext) flush() {
 
 	// Flush rcs to ppNext
 	br := &wctx.br
-	br.setResultColumns(rcs, wctx.rowsCount)
+	br.setResultColumnsWithTimestamps(rcs, wctx.rowsCount, wctx.timeIdx, wctx.timestamps)
 	wctx.rowsCount = 0
+	wctx.timestamps = wctx.timestamps[:0]
 	wctx.ppNext.writeBlock(wctx.workerID, br)
 	br.reset()
 	for i := range rcs {
