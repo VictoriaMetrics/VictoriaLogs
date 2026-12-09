@@ -128,7 +128,9 @@ Default `_time` fields (first match wins): `time`, `timestamp`, `ts`.
 Override with `-kubernetesCollector.timeField=field1,field2`.
 
 If none of the `_time` fields are present, `vlagent` uses the timestamp written by the container runtime.
-This is usually accurate to within a millisecond.
+This is usually accurate to within a millisecond. If several log lines from the same container have identical
+timestamps, `vlagent` adds one nanosecond to the timestamp of every next line, so the lines keep their original
+order when sorted by `_time`.
 
 `vlagent` also adds the `output_stream` field to every collected log entry.
 It contains the name of the stream the container wrote the log line to: `stdout` or `stderr`.
@@ -545,6 +547,8 @@ Default `_time` fields (first match wins): `time`, `timestamp`, `ts`.
 Override with `-fileCollector.timeField=field1,field2`.
 
 If none of the `_time` fields are found, `vlagent` uses the time the log line was read from disk.
+If several log lines from the same file have identical timestamps, `vlagent` adds one nanosecond
+to the timestamp of every next line, so the lines keep their original order when sorted by `_time`.
 
 ### Collecting nginx logs
 
