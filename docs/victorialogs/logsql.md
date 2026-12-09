@@ -30,6 +30,8 @@ LogsQL provides the following features:
 
 ## LogsQL tutorial
 
+{{< youtube hjWztoLObeE >}}
+
 If you aren't familiar with VictoriaLogs, then start with [key concepts docs](https://docs.victoriametrics.com/victorialogs/keyconcepts/).
 
 Then follow these docs:
