@@ -17,6 +17,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/httpserver"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/httputil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/promauth"
 	"github.com/VictoriaMetrics/metrics"
 
@@ -26,6 +27,20 @@ import (
 )
 
 var (
+	offloadDestination = flag.String("offload.destination", "", "Object storage path for offloaded partitions, e.g. s3://bucket/path/ . See also -offload.period")
+	offloadCachePath   = flag.String("offload.cache.path", "", "Local cache path for reading offloaded data. Default is <-storageDataPath>/cache/objectstorage")
+	offloadCacheSize   = flagutil.NewBytes("offload.cache.size", 0, "The maximum disk space usage at -offload.cache.path before older cache entries are automatically dropped")
+
+	s3Endpoint              = flag.String("offload.s3.endpoint", "", "Custom endpoint for S3-compatible storages such as MinIO, RustFS or Ceph. AWS S3 is used if not set")
+	s3TLSCAFile             = flag.String("offload.s3.tlsCAFile", "", "Optional path to TLS CA file for verifying -offload.s3.endpoint certificate. By default, system CA is used")
+	s3TLSInsecureSkipVerify = flag.Bool("offload.s3.tlsInsecureSkipVerify", false, "Whether to skip TLS certificate verification when connecting to -offload.s3.endpoint")
+	s3AccessKeyFile         = flag.String("offload.s3.accessKeyFile", "", "Optional path to file with S3 access key. If not set, credentials are obtained "+
+		"from AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, AWS_SHARED_CREDENTIALS_FILE, AWS_CONFIG_FILE, AWS_PROFILE env vars or instance roles. See also -offload.s3.secretKeyFile")
+	s3SecretKeyFile  = flag.String("offload.s3.secretKeyFile", "", "Optional path to file with S3 secret key. See also -offload.s3.accessKeyFile")
+	s3ForcePathStyle = flag.Bool("offload.s3.forcePathStyle", true, "Prefixing endpoint with bucket name when set false, true by default")
+	offloadPeriod    = flagutil.NewRetentionDuration("offload.period", "0", "Partitions with all the logs older than now-offload.period are moved to -offload.destination. "+
+		"Logs older than now-offload.period are rejected during data ingestion. The minimum supported value is 1d (one day). "+
+		"Offloading is disabled if set to 0; see https://docs.victoriametrics.com/victorialogs/#object-storage")
 	retentionPeriod = flagutil.NewRetentionDuration("retentionPeriod", "7d", "Log entries with timestamps older than now-retentionPeriod are automatically deleted; "+
 		"log entries with timestamps outside the retention are also rejected during data ingestion; the minimum supported retention is 1d (one day); "+
 		"see https://docs.victoriametrics.com/victorialogs/#retention ; see also -retention.maxDiskSpaceUsageBytes and -retention.maxDiskUsagePercent")
@@ -125,6 +140,21 @@ func initLocalStorage() {
 	if retentionPeriod.Duration() < 24*time.Hour {
 		logger.Fatalf("-retentionPeriod cannot be smaller than a day; got %s", retentionPeriod)
 	}
+	if d := offloadPeriod.Duration(); d > 0 {
+		if *offloadDestination == "" {
+			logger.Fatalf("-offload.period=%s requires -offload.destination to be set", offloadPeriod)
+		}
+		if d >= retentionPeriod.Duration() {
+			logger.Fatalf("-offload.period=%s must be smaller than -retentionPeriod=%s, since partitions are deleted before being offloaded",
+				offloadPeriod, retentionPeriod)
+		}
+		if d < 24*time.Hour {
+			logger.Fatalf("-offload.period cannot be smaller than a day; got %s", offloadPeriod)
+		}
+	}
+	if *offloadDestination != "" && (maxDiskSpaceUsageBytes.N > 0 || *maxDiskUsagePercent > 0) {
+		logger.Fatalf("-retention.maxDiskSpaceUsageBytes and -retention.maxDiskUsagePercent are not compatible with -offload.destination")
+	}
 	// Validate mutually exclusive retention flags and their values
 	if maxDiskSpaceUsageBytes.N > 0 && *maxDiskUsagePercent > 0 {
 		logger.Fatalf("-retention.maxDiskSpaceUsageBytes and -retention.maxDiskUsagePercent cannot be set simultaneously")
@@ -133,6 +163,22 @@ func initLocalStorage() {
 		logger.Fatalf("-retention.maxDiskUsagePercent must be between 1 and 100; got %d", *maxDiskUsagePercent)
 	}
 	cfg := &logstorage.StorageConfig{
+		ObjectStorage: objectstorage.Options{
+			Destination: *offloadDestination,
+			Cache: objectstorage.CacheOptions{
+				MaxDiskSpaceUsageBytes: offloadCacheSize.N,
+				Path:                   *offloadCachePath,
+			},
+			S3: objectstorage.S3Options{
+				Endpoint:              *s3Endpoint,
+				ForcePathStyle:        *s3ForcePathStyle,
+				AccessKeyFile:         *s3AccessKeyFile,
+				SecretKeyFile:         *s3SecretKeyFile,
+				TLSCAFile:             *s3TLSCAFile,
+				TLSInsecureSkipVerify: *s3TLSInsecureSkipVerify,
+			},
+		},
+		Offload:                offloadPeriod.Duration(),
 		Retention:              retentionPeriod.Duration(),
 		DefaultParallelReaders: *defaultParallelReaders,
 		MaxDiskSpaceUsageBytes: maxDiskSpaceUsageBytes.N,
@@ -336,6 +382,11 @@ func processForceMerge(w http.ResponseWriter, r *http.Request) bool {
 
 	// Run force merge in background
 	partitionPrefix := r.FormValue("partition_prefix")
+	readOnlyPartitions := localStorage.GetReadOnlyPartitions(partitionPrefix)
+	if len(readOnlyPartitions) > 0 {
+		httpserver.Errorf(w, r, "force merge for partition_prefix=%q was rejected due to found read-only partitions: [%s]", partitionPrefix, strings.Join(readOnlyPartitions, ","))
+		return true
+	}
 	go func() {
 		activeForceMerges.Inc()
 		defer activeForceMerges.Dec()
@@ -416,6 +467,12 @@ func processPartitionSnapshotCreate(w http.ResponseWriter, r *http.Request) bool
 	if partitionPrefix == "" {
 		// Fall back to the deprecated argument.
 		partitionPrefix = r.FormValue("name")
+	}
+
+	readOnlyPartitions := localStorage.GetReadOnlyPartitions(partitionPrefix)
+	if len(readOnlyPartitions) > 0 {
+		httpserver.Errorf(w, r, "snapshot creation for partition_prefix=%q was rejected due to found read-only partitions: [%s]", partitionPrefix, strings.Join(readOnlyPartitions, ","))
+		return true
 	}
 
 	snapshotPaths := localStorage.PartitionSnapshotMustCreate(partitionPrefix)

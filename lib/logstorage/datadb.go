@@ -14,6 +14,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/atomicutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/cgroup"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs/fsutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/memory"
 	"github.com/VictoriaMetrics/metrics"
@@ -215,6 +216,68 @@ func mustOpenDatadb(pt *partition, path string, flushInterval time.Duration) *da
 
 	ddb.startBackgroundWorkers()
 
+	return ddb
+}
+
+// mustOpenRemoteDatadb opens a read-only datadb at the given remote path.
+func mustOpenRemoteDatadb(pt *partition, path string) *datadb {
+	objFS := pt.s.objFS
+	allDataFiles, err := objFS.ListFilesRecursive(path)
+	if err != nil {
+		logger.Panicf("FATAL: failed to list data files at %q: %s", objFS.GetPath(path), err)
+	}
+
+	partsFile := filepath.Join(path, partsFilename)
+	if _, ok := allDataFiles[partsFilename]; !ok {
+		logger.Panicf("FATAL: cannot find data file %q", objFS.GetPath(partsFile))
+	}
+
+	data, err := objFS.ReadFile(partsFile)
+	if err != nil {
+		logger.Panicf("FATAL: cannot read data parts file %q: %s", objFS.GetPath(partsFile), err)
+	}
+	var partNames []string
+	if err := json.Unmarshal(data, &partNames); err != nil {
+		logger.Panicf("FATAL: cannot parse %q: %s", objFS.GetPath(partsFile), err)
+	}
+
+	if missing := getMissingRemoteParts(allDataFiles, partNames); len(missing) > 0 {
+		logger.Panicf("FATAL: parts %q are listed in %q, but are missing in object storage; ensure the object storage contents isn't corrupted; "+
+			"remove the missing parts from %q in order to restore access to the remaining data",
+			missing, objFS.GetPath(partsFile), objFS.GetPath(partsFile))
+	}
+
+	// Open parts in parallel in order to reduce the time needed for reading their metadata from object storage.
+	pws := make([]*partWrapper, len(partNames))
+	var wg sync.WaitGroup
+	concurrencyCh := fsutil.GetConcurrencyCh()
+	for i, partName := range partNames {
+		concurrencyCh <- struct{}{}
+		wg.Go(func() {
+			p := mustOpenRemotePart(pt, allDataFiles, path, partName)
+			pws[i] = newPartWrapper(p, nil, time.Time{})
+			<-concurrencyCh
+		})
+	}
+	wg.Wait()
+
+	var smallParts []*partWrapper
+	var bigParts []*partWrapper
+	for _, pw := range pws {
+		if pw.p.ph.CompressedSizeBytes > getMaxInmemoryPartSize() {
+			bigParts = append(bigParts, pw)
+		} else {
+			smallParts = append(smallParts, pw)
+		}
+	}
+
+	ddb := &datadb{
+		pt:         pt,
+		path:       path,
+		smallParts: smallParts,
+		bigParts:   bigParts,
+		stopCh:     make(chan struct{}),
+	}
 	return ddb
 }
 
@@ -1229,20 +1292,51 @@ func needStop(stopCh <-chan struct{}) bool {
 	}
 }
 
+// stopBackgroundWorkers signals background workers to stop.
+//
+// It holds ddb.partsLock in order to prevent from calling ddb.wg.Add() after ddb.stopCh is closed and ddb.wg.Wait() is called.
+func (ddb *datadb) stopBackgroundWorkers() {
+	ddb.partsLock.Lock()
+	select {
+	case <-ddb.stopCh:
+	default:
+		close(ddb.stopCh)
+	}
+	ddb.partsLock.Unlock()
+}
+
+// drainBackgroundWorkers stops background workers and waits for them to finish.
+func (ddb *datadb) drainBackgroundWorkers() {
+	ddb.stopBackgroundWorkers()
+	ddb.wg.Wait()
+}
+
+// getPartPathsForOffload returns paths to all the file parts of ddb.
+//
+// ddb background workers must be stopped before calling this function, so the returned parts remain unchanged.
+func (ddb *datadb) getPartPathsForOffload() []string {
+	ddb.partsLock.Lock()
+	defer ddb.partsLock.Unlock()
+
+	if len(ddb.inmemoryParts) > 0 {
+		logger.Panicf("BUG: in-memory parts must be flushed before offload; got %d parts", len(ddb.inmemoryParts))
+	}
+
+	paths := make([]string, 0, len(ddb.smallParts)+len(ddb.bigParts))
+	for _, pws := range [][]*partWrapper{ddb.smallParts, ddb.bigParts} {
+		for _, pw := range pws {
+			paths = append(paths, pw.p.path)
+		}
+	}
+	return paths
+}
+
 // mustCloseDatadb can be called only when nobody accesses ddb.
 func mustCloseDatadb(ddb *datadb) {
 	// Flush ddb.rb for the last time
 	ddb.rb.flush()
 
-	// Notify background workers to stop.
-	// Make it under ddb.partsLock in order to prevent from calling ddb.wg.Add()
-	// after ddb.stopCh is closed and ddb.wg.Wait() is called.
-	ddb.partsLock.Lock()
-	close(ddb.stopCh)
-	ddb.partsLock.Unlock()
-
-	// Wait for background workers to stop.
-	ddb.wg.Wait()
+	ddb.drainBackgroundWorkers()
 
 	// flush in-memory data to disk
 	ddb.mustFlushInmemoryPartsToFiles(true)
@@ -1540,4 +1634,15 @@ func appendAllPartsForMergeLocked(dst, src []*partWrapper) []*partWrapper {
 		}
 	}
 	return dst
+}
+
+// getMissingRemoteParts returns names of partNames without metadata.json in files, which contains files at the datadb path in object storage.
+func getMissingRemoteParts(files map[string]uint64, partNames []string) []string {
+	var missing []string
+	for _, partName := range partNames {
+		if _, ok := files[partName+"/"+metadataFilename]; !ok {
+			missing = append(missing, partName)
+		}
+	}
+	return missing
 }

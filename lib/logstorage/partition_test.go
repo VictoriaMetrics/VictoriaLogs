@@ -46,7 +46,7 @@ func TestPartitionLifecycle(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 			mustClosePartition(pt)
 		}
-		mustDeletePartition(path)
+		mustDeletePartition(path, nil)
 	}
 	closeTestStorage(s)
 }
@@ -136,6 +136,8 @@ func TestPartitionMustAddRowsSerial(t *testing.T) {
 	}
 
 	mustClosePartition(pt)
+	mustDeletePartition(path, nil)
+
 	closeTestStorage(s)
 }
 
@@ -179,6 +181,8 @@ func TestPartitionMustAddRowsConcurrent(t *testing.T) {
 	}
 
 	mustClosePartition(pt)
+	mustDeletePartition(path, nil)
+
 	closeTestStorage(s)
 }
 

@@ -1,6 +1,7 @@
 package logstorage
 
 import (
+	"bytes"
 	"fmt"
 	"path/filepath"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/filestream"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
 )
 
 type part struct {
@@ -98,6 +100,99 @@ func mustOpenInmemoryPart(pt *partition, mp *inmemoryPart) *part {
 			bloom:  &mp.fieldBloomValues.bloom,
 			values: &mp.fieldBloomValues.values,
 		},
+	}
+
+	return &p
+}
+
+func mustOpenRemotePart(pt *partition, allPartFiles map[string]uint64, path, name string) *part {
+	objFS := pt.s.objFS
+	var p part
+	p.pt = pt
+	p.path = filepath.Join(path, name)
+
+	metadataOpenPath := filepath.Join(path, name, metadataFilename)
+	metadataLookupPath := filepath.Join(name, metadataFilename)
+	if _, ok := allPartFiles[metadataLookupPath]; !ok {
+		logger.Panicf("FATAL: cannot locate part header file %q", objFS.GetPath(metadataOpenPath))
+	}
+
+	mustGetOpenPath := func(p string) string {
+		lookupPath := filepath.Join(name, p)
+		openPath := filepath.Join(path, name, p)
+		if _, ok := allPartFiles[lookupPath]; !ok {
+			logger.Panicf("FATAL: cannot locate part file %s", objFS.GetPath(openPath))
+		}
+		return openPath
+	}
+	getReader := func(p string) *objectstorage.ReaderAt {
+		return objectstorage.NewReaderAt(objFS, mustGetOpenPath(p))
+	}
+	getSmallFileReader := func(p string) filestream.ReadCloser {
+		openPath := mustGetOpenPath(p)
+		data, err := objFS.ReadFile(openPath)
+		if err != nil {
+			logger.Panicf("FATAL: cannot read file %q: %s", objFS.GetPath(openPath), err)
+		}
+		return &bytesReadCloser{
+			Reader: bytes.NewReader(data),
+			path:   objFS.GetPath(openPath),
+		}
+	}
+
+	metadata, err := objFS.ReadFile(metadataOpenPath)
+	if err != nil {
+		logger.Panicf("FATAL: cannot get header file %q: %s", objFS.GetPath(metadataOpenPath), err)
+	}
+	p.ph.mustUnmarshalMetadata(metadata, objFS.GetPath(metadataOpenPath))
+
+	// Read columnNames
+	if p.ph.FormatVersion >= 1 {
+		columnNamesReader := getSmallFileReader(columnNamesFilename)
+		p.columnNames, p.columnNameIDs = mustReadColumnNames(columnNamesReader)
+		columnNamesReader.MustClose()
+	}
+	if p.ph.FormatVersion >= 3 {
+		columnIdxsReader := getSmallFileReader(columnIdxsFilename)
+		p.columnIdxs = mustReadColumnIdxs(columnIdxsReader, p.columnNames, p.ph.BloomValuesShardsCount)
+		columnIdxsReader.MustClose()
+	}
+
+	// Read metaindex
+	metaindexReader := getSmallFileReader(metaindexFilename)
+	var mrs readerWithStats
+	mrs.init(metaindexReader)
+	p.indexBlockHeaders = mustReadIndexBlockHeaders(p.indexBlockHeaders[:0], &mrs)
+	mrs.MustClose()
+
+	// Open data files
+	p.indexFile = getReader(indexFilename)
+	if p.ph.FormatVersion >= 1 {
+		p.columnsHeaderIndexFile = getReader(columnsHeaderIndexFilename)
+	}
+	p.columnsHeaderFile = getReader(columnsHeaderFilename)
+	p.timestampsFile = getReader(timestampsFilename)
+
+	// Open files with bloom filters and column values
+	p.messageBloomValues.bloom = getReader(messageBloomFilename)
+
+	p.messageBloomValues.values = getReader(messageValuesFilename)
+
+	if p.ph.FormatVersion < 1 {
+		p.oldBloomValues.bloom = getReader(oldBloomFilename)
+
+		p.oldBloomValues.values = getReader(oldValuesFilename)
+	} else {
+		p.bloomValuesShards = make([]bloomValuesReaderAt, p.ph.BloomValuesShardsCount)
+		for i := range p.bloomValuesShards {
+			shard := &p.bloomValuesShards[i]
+
+			bloomPath := getBloomFilePath("", uint64(i))
+			shard.bloom = getReader(bloomPath)
+
+			valuesPath := getValuesFilePath("", uint64(i))
+			shard.values = getReader(valuesPath)
+		}
 	}
 
 	return &p
@@ -241,3 +336,14 @@ func mustOpenReaderAt(path string) *fs.ReaderAt {
 	r.SetUseLocalStats()
 	return r
 }
+
+type bytesReadCloser struct {
+	*bytes.Reader
+	path string
+}
+
+func (r *bytesReadCloser) Path() string {
+	return r.path
+}
+
+func (r *bytesReadCloser) MustClose() {}
