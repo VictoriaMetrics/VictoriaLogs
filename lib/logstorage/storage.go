@@ -193,6 +193,9 @@ type Storage struct {
 	// partitionsLock protects partitions, ptwHot, deletedPartitions.
 	partitionsLock sync.Mutex
 
+	// partitionAttachLock prevents from opening the same partition by concurrent PartitionAttach() calls.
+	partitionAttachLock sync.Mutex
+
 	// stopCh is closed when the Storage must be stopped.
 	stopCh chan struct{}
 
@@ -233,6 +236,36 @@ func (s *Storage) PartitionAttach(name string) error {
 		return err
 	}
 
+	s.partitionAttachLock.Lock()
+	defer s.partitionAttachLock.Unlock()
+
+	if err := s.canAttachPartition(name, day); err != nil {
+		return err
+	}
+
+	partitionsPath := filepath.Join(s.path, partitionsDirname)
+	partitionPath := filepath.Join(partitionsPath, name)
+	if !fs.IsPathExist(partitionPath) {
+		return fmt.Errorf("cannot attach the partition %q, because there is no the corresponding directory %q", name, partitionPath)
+	}
+
+	// Open the partition without holding partitionsLock, since this may take seconds for big partitions.
+	pt := mustOpenPartition(s, partitionPath)
+	ptw := newPartitionWrapper(pt, day)
+
+	s.partitionsLock.Lock()
+	defer s.partitionsLock.Unlock()
+
+	s.partitions = append(s.partitions, ptw)
+	sortPartitions(s.partitions)
+	s.partitionCacheGeneration.Add(1)
+
+	logger.Infof("successfully attached partition %q from %q", name, partitionPath)
+
+	return nil
+}
+
+func (s *Storage) canAttachPartition(name string, day int64) error {
 	s.partitionsLock.Lock()
 	defer s.partitionsLock.Unlock()
 
@@ -246,23 +279,6 @@ func (s *Storage) PartitionAttach(name string) error {
 			return fmt.Errorf("cannot attach the partition %q, because it is already attached", name)
 		}
 	}
-
-	// Open the partition and add it to the s.partitions.
-	partitionsPath := filepath.Join(s.path, partitionsDirname)
-	partitionPath := filepath.Join(partitionsPath, name)
-	if !fs.IsPathExist(partitionPath) {
-		return fmt.Errorf("cannot attach the partition %q, because there is no the corresponding directory %q", name, partitionPath)
-	}
-
-	pt := mustOpenPartition(s, partitionPath)
-	ptw := newPartitionWrapper(pt, day)
-
-	s.partitions = append(s.partitions, ptw)
-	sortPartitions(s.partitions)
-	s.partitionCacheGeneration.Add(1)
-
-	logger.Infof("successfully attached partition %q from %q", name, partitionPath)
-
 	return nil
 }
 
