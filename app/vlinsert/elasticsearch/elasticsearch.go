@@ -11,6 +11,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bufferedwriter"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/httpserver"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/protoparser/protoparserutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/timeutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/writeconcurrencylimiter"
@@ -135,6 +136,7 @@ func RequestHandler(path string, w http.ResponseWriter, r *http.Request) bool {
 
 var (
 	bulkRequestsTotal   = metrics.NewCounter(`vl_http_requests_total{path="/insert/elasticsearch/_bulk"}`)
+	bulkErrorsTotal     = metrics.NewCounter(`vl_http_errors_total{path="/insert/elasticsearch/_bulk"}`)
 	bulkRequestDuration = metrics.NewSummary(`vl_http_request_duration_seconds{path="/insert/elasticsearch/_bulk"}`)
 )
 
@@ -159,6 +161,12 @@ func readBulkRequest(streamName string, r io.Reader, encoding string, timeFields
 	n := 0
 	for {
 		hasMoreLines, err := readBulkLine(lr, timeFields, msgFields, preserveKeys, lmp)
+		if err != nil && hasMoreLines {
+			// Skip the invalid log entry and continue with the next one, like Elasticsearch does.
+			logger.Warnf("%s: skipping log message #%d in /_bulk request: %s", streamName, n, err)
+			bulkErrorsTotal.Inc()
+			err = nil
+		}
 		if err != nil || !hasMoreLines {
 			return n, err
 		}
@@ -205,12 +213,12 @@ func readBulkLine(lr *insertutil.LineReader, timeFields, msgFields, preserveKeys
 		if len(lineTail) > tailBytes {
 			lineTail = lineTail[len(lineTail)-tailBytes:]
 		}
-		return false, fmt.Errorf("cannot parse json-encoded log entry: %w; last %d bytes: %q", err, len(lineTail), lineTail)
+		return true, fmt.Errorf("cannot parse json-encoded log entry: %w; last %d bytes: %q", err, len(lineTail), lineTail)
 	}
 
 	ts, err := extractTimestampFromFields(timeFields, p.Fields)
 	if err != nil {
-		return false, fmt.Errorf("cannot parse timestamp: %w", err)
+		return true, fmt.Errorf("cannot parse timestamp: %w", err)
 	}
 	if ts == 0 {
 		ts = time.Now().UnixNano()

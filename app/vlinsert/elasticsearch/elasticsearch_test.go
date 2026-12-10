@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/golang/snappy"
@@ -33,8 +34,57 @@ func TestReadBulkRequest_Failure(t *testing.T) {
 	f(`{"create":{}}`)
 	f(`{"creat":{}}
 {}`)
+}
+
+func TestReadBulkRequest_SkipLines(t *testing.T) {
+	f := func(data string, rowsExpected int, timestampsExpected []int64, resultExpected string) {
+		t.Helper()
+
+		tlp := &insertutil.TestLogMessageProcessor{}
+		r := bytes.NewBufferString(data)
+		rows, err := readBulkRequest("test", r, "", []string{"_time"}, []string{"_msg"}, nil, tlp)
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		if rows != rowsExpected {
+			t.Fatalf("unexpected rows read; got %d; want %d", rows, rowsExpected)
+		}
+		if err := tlp.Verify(timestampsExpected, resultExpected); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	timestampsExpected := []int64{1686026891735000000, 1686026892735000000}
+	resultExpected := `{"_msg":"foo"}
+{"_msg":"bar"}`
+
+	// Verify invalid json
 	f(`{"create":{}}
-foobar`)
+{"_msg":"foo","_time":"2023-06-06T04:48:11.735Z"}
+{"create":{}}
+foobar
+{"create":{}}
+{"_msg":"bar","_time":"2023-06-06T04:48:12.735Z"}
+`, 3, timestampsExpected, resultExpected)
+
+	// Verify invalid timestamp
+	f(`{"create":{}}
+{"_msg":"foo","_time":"2023-06-06T04:48:11.735Z"}
+{"create":{}}
+{"_msg":"baz","_time":"abc"}
+{"create":{}}
+{"_msg":"bar","_time":"2023-06-06T04:48:12.735Z"}
+`, 3, timestampsExpected, resultExpected)
+
+	// Verify too long line
+	longMsg := strings.Repeat("x", insertutil.MaxLineSizeBytes.IntN())
+	f(`{"create":{}}
+{"_msg":"foo","_time":"2023-06-06T04:48:11.735Z"}
+{"create":{}}
+{"_msg":"`+longMsg+`"}
+{"create":{}}
+{"_msg":"bar","_time":"2023-06-06T04:48:12.735Z"}
+`, 3, timestampsExpected, resultExpected)
 }
 
 func TestReadBulkRequest_Success(t *testing.T) {
