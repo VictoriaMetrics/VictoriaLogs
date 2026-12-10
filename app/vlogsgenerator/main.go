@@ -74,7 +74,7 @@ func main() {
 		}
 		qs, err := url.ParseQuery(urlParsed.RawQuery)
 		if err != nil {
-			logger.Fatalf("cannot parse query string in -addr=%q: %w", *addr, err)
+			logger.Fatalf("cannot parse query string in -addr=%q: %s", *addr, err)
 		}
 		qs.Set("_stream_fields", "host,worker_id")
 		urlParsed.RawQuery = qs.Encode()
@@ -297,7 +297,7 @@ var dictValues = []string{
 func newTimeFlag(name, defaultValue, description string) *timeFlag {
 	var tf timeFlag
 	if err := tf.Set(defaultValue); err != nil {
-		logger.Panicf("invalid defaultValue=%q for flag %q: %w", defaultValue, name, err)
+		logger.Panicf("invalid defaultValue=%q for flag %q: %s", defaultValue, name, err)
 	}
 	flag.Var(&tf, name, description)
 	return &tf
