@@ -537,7 +537,7 @@ func (*Storage) CanWriteData() error {
 		return &httpserver.ErrorWithStatusCode{
 			Err: fmt.Errorf("cannot add rows into storage in read-only mode; the storage can be in read-only mode "+
 				"because of lack of free disk space at -storageDataPath=%s", *storageDataPath),
-			StatusCode: http.StatusTooManyRequests,
+			StatusCode: http.StatusServiceUnavailable,
 		}
 	}
 	return nil
