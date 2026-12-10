@@ -378,6 +378,16 @@ These metrics follow the Prometheus exposition format and can be used for monito
 
 **Description:** Filesystem metadata for the storage path. The value is always 1. This metric helps identify filesystem-specific issues during troubleshooting.
 
+### vm_mmapped_files
+**Type:** Gauge
+
+**Description:** The number of files currently memory-mapped by VictoriaLogs. When it gets close to `vm_max_map_count`, VictoriaLogs may stop with the `cannot mmap` error, since other memory mappings of the process count towards the same limit.
+
+### vm_max_map_count
+**Type:** Gauge
+
+**Description:** The per-process limit on memory-mapped areas (`/proc/sys/vm/max_map_count`). Only exposed on Linux. Compare it with `vm_mmapped_files` in order to detect when the limit is about to be reached.
+
 ### vl_free_disk_space_bytes
 **Type:** Gauge
 
