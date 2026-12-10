@@ -60,13 +60,17 @@ func (ph *partHeader) String() string {
 }
 
 func (ph *partHeader) mustReadMetadata(partPath string) {
-	ph.reset()
-
 	metadataPath := filepath.Join(partPath, metadataFilename)
 	metadata, err := os.ReadFile(metadataPath)
 	if err != nil {
 		logger.Panicf("FATAL: cannot read %q: %s", metadataPath, err)
 	}
+	ph.mustUnmarshalMetadata(metadata, metadataPath)
+}
+
+func (ph *partHeader) mustUnmarshalMetadata(metadata []byte, metadataPath string) {
+	ph.reset()
+
 	if err := json.Unmarshal(metadata, ph); err != nil {
 		logger.Panicf("FATAL: cannot parse %q: %s", metadataPath, err)
 	}
