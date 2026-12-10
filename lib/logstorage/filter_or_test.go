@@ -55,6 +55,9 @@ func TestFilterOr(t *testing.T) {
 	// both empty results
 	f(`foo:x23 OR foo:xabc`, nil)
 
+	// common tokens are missing in the block
+	f(`foo:"foobar qwe" OR foo:"abc qwe"`, nil)
+
 	// non-existing column (last)
 	f(`foo:23 OR bar:xabc*`, []int{9})
 
