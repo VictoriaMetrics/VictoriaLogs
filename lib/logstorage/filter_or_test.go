@@ -55,6 +55,9 @@ func TestFilterOr(t *testing.T) {
 	// both empty results
 	f(`foo:x23 OR foo:xabc`, nil)
 
+	// common tokens are missing in the block
+	f(`foo:"foobar qwe" OR foo:"abc qwe"`, nil)
+
 	// non-existing column (last)
 	f(`foo:23 OR bar:xabc*`, []int{9})
 
@@ -68,8 +71,12 @@ func TestFilterOr(t *testing.T) {
 	f(`(foo:23 AND bar:abc) OR (foo:foo AND bar:*)`, nil)
 
 	// negative filter
-	f(`foo:baz or !foo:~foo`, []int{2, 3, 5, 7, 8, 9})
-	f(`foo:baz or foo:!~foo`, []int{2, 3, 5, 7, 8, 9})
+	f(`foo:baz OR !foo:~foo`, []int{2, 3, 5, 7, 8, 9})
+	f(`foo:baz OR foo:!~foo`, []int{2, 3, 5, 7, 8, 9})
+
+	// intersection with star filter
+	f(`* OR foo:abc*`, []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9})
+	f(`-* OR foo:abc*`, []int{2, 6})
 }
 
 func TestGetCommonTokensForOrFilters(t *testing.T) {
@@ -82,9 +89,14 @@ func TestGetCommonTokensForOrFilters(t *testing.T) {
 		}
 
 		if _, ok := q.f.(*filterNoop); ok {
-			// The query is noop, so there are no common tokens
 			if len(tokensExpected) > 0 {
-				t.Fatalf("got no tokens, expecting tokens %v", tokensExpected)
+				t.Fatalf("expecting non-empty tokens %v; got filterNoop", tokensExpected)
+			}
+			return
+		}
+		if _, ok := q.f.(*filterNoMatch); ok {
+			if len(tokensExpected) > 0 {
+				t.Fatalf("expecting non-empty tokens %v; got filterNoMatch", tokensExpected)
 			}
 			return
 		}
@@ -117,6 +129,11 @@ func TestGetCommonTokensForOrFilters(t *testing.T) {
 	f(`foo or *`, nil)
 	f(`* or *`, nil)
 	f(`"" or * or foo`, nil)
+
+	// OR filters with !* are ignored
+	f(`-*`, nil)
+	f(`!* or *`, nil)
+	f(`foo or bar or !*`, nil)
 
 	// empty filter suppresses all the common tokens.
 	f(`"" or foo or "foo bar"`, nil)

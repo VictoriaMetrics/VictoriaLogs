@@ -5,6 +5,7 @@ import (
 	"embed"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -31,11 +32,11 @@ var (
 		"limit is reached; see also -search.maxQueryDuration")
 	maxQueryDuration = flag.Duration("search.maxQueryDuration", time.Second*30, "The maximum duration for query execution. It can be overridden to a smaller value on a per-query basis via 'timeout' query arg")
 
-	disableSelect         = flag.Bool("select.disable", false, "Whether to disable both /select/* and /internal/select/* HTTP endpoints. Useful for dedicated vlinsert nodes. See also -internalselect.disable. See https://docs.victoriametrics.com/victorialogs/cluster/#security")
-	disableInternalSelect = flag.Bool("internalselect.disable", false, "Whether to disable /internal/select/* HTTP endpoints. See also -select.disable. See https://docs.victoriametrics.com/victorialogs/cluster/#security")
+	disableSelect         = flag.Bool("select.disable", false, "Whether to disable both /select/* and /internal/rpc/select/* HTTP endpoints. Useful for dedicated vlinsert nodes. See also -internalselect.disable. See https://docs.victoriametrics.com/victorialogs/cluster/#security")
+	disableInternalSelect = flag.Bool("internalselect.disable", false, "Whether to disable /internal/rpc/select/* HTTP endpoints. See also -select.disable. See https://docs.victoriametrics.com/victorialogs/cluster/#security")
 
 	enableDelete         = flag.Bool("delete.enable", false, "Whether to enable /delete/* HTTP endpoints; see https://docs.victoriametrics.com/victorialogs/#how-to-delete-logs")
-	enableInternalDelete = flag.Bool("internaldelete.enable", false, "Whether to enable /internal/delete/* HTTP endpoints, which are used by vlselect for deleting logs "+
+	enableInternalDelete = flag.Bool("internaldelete.enable", false, "Whether to enable /internal/rpc/delete/* HTTP endpoints, which are used by vlselect for deleting logs "+
 		"via delete API at vlstorage nodes; see https://docs.victoriametrics.com/victorialogs/#how-to-delete-logs")
 	deleteAuthKey = flagutil.NewPassword("deleteAuthKey", "authKey, which must be passed in query string to /delete/* . It overrides -httpAuth.* . "+
 		"See https://docs.victoriametrics.com/victorialogs/#how-to-delete-logs")
@@ -72,10 +73,17 @@ func Init() {
 	vmalertproxy.Init(*vmalertProxyURL)
 
 	internalselect.Init(*logSlowQueryDuration)
+
+	queryMemoryMetrics = metrics.NewSet()
+	queryMemoryMetrics.RegisterMetricsWriter(writeQueryMemoryMetrics)
+	metrics.RegisterSet(queryMemoryMetrics)
 }
 
 // Stop stops vlselect
 func Stop() {
+	metrics.UnregisterSet(queryMemoryMetrics, true)
+	queryMemoryMetrics = nil
+
 	internalselect.Stop()
 
 	concurrencyLimitCh = nil
@@ -94,6 +102,17 @@ var (
 		return float64(len(concurrencyLimitCh))
 	})
 )
+
+var queryMemoryMetrics *metrics.Set
+
+func writeQueryMemoryMetrics(w io.Writer) {
+	var s logstorage.QueryMemoryStats
+	logstorage.UpdateQueryMemoryStats(&s)
+
+	metrics.WriteGaugeUint64(w, `vl_query_memory_limit_bytes`, s.MaxSize)
+	metrics.WriteGaugeUint64(w, `vl_query_memory_usage_bytes`, s.Usage)
+	metrics.WriteCounterUint64(w, `vl_query_memory_limit_reached_total`, s.LimitReached)
+}
 
 //go:embed vmui
 var vmuiFiles embed.FS
@@ -134,9 +153,16 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 		return selectHandler(w, r, path)
 	}
 
-	if strings.HasPrefix(path, "/internal/delete/") {
+	// The internal RPC endpoints are served at /internal/rpc/* paths.
+	// Accept requests to the deprecated /internal/select/* and /internal/delete/* paths,
+	// since cluster components still send requests to them.
+	if strings.HasPrefix(path, "/internal/select/") || strings.HasPrefix(path, "/internal/delete/") {
+		path = "/internal/rpc/" + strings.TrimPrefix(path, "/internal/")
+	}
+
+	if strings.HasPrefix(path, "/internal/rpc/delete/") {
 		if !*enableInternalDelete {
-			httpserver.Errorf(w, r, "requests to /internal/delete/* are disabled; pass -internaldelete.enable command-line flag for enabling them; "+
+			httpserver.Errorf(w, r, "requests to /internal/rpc/delete/* are disabled; pass -internaldelete.enable command-line flag for enabling them; "+
 				"see https://docs.victoriametrics.com/victorialogs/#how-to-delete-logs")
 			return true
 		}
@@ -144,13 +170,13 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 
-	if strings.HasPrefix(path, "/internal/select/") {
+	if strings.HasPrefix(path, "/internal/rpc/select/") {
 		if *disableInternalSelect {
-			httpserver.Errorf(w, r, "requests to /internal/select/* are disabled with -internalselect.disable command-line flag")
+			httpserver.Errorf(w, r, "requests to /internal/rpc/select/* are disabled with -internalselect.disable command-line flag")
 			return true
 		}
 		if *disableSelect {
-			httpserver.Errorf(w, r, "requests to /internal/select/* are disabled with -select.disable command-line flag")
+			httpserver.Errorf(w, r, "requests to /internal/rpc/select/* are disabled with -select.disable command-line flag")
 			return true
 		}
 		internalselect.RequestHandler(r.Context(), w, r, path)
@@ -241,21 +267,21 @@ func selectHandler(w http.ResponseWriter, r *http.Request, path string) bool {
 	}
 	defer decRequestConcurrency()
 
-	waitDuration := time.Since(startTime)
+	executionStartTime := time.Now()
 
 	ok := processSelectRequest(ctxWithTimeout, w, r, path)
 	if !ok {
 		return false
 	}
 
-	// Log slow queries
+	// Log slow queries without counting the time spent in the queue.
 	if *logSlowQueryDuration > 0 {
-		d := time.Since(startTime)
+		d := time.Since(executionStartTime)
 		if d >= *logSlowQueryDuration {
 			remoteAddr := httpserver.GetQuotedRemoteAddr(r)
 			requestURI := httpserver.GetRequestURI(r)
-			logger.Warnf("slow query according to -search.logSlowQueryDuration=%s: remoteAddr=%s, totalDuration=%.3f seconds, waitDuration=%.3f seconds; requestURI: %q",
-				*logSlowQueryDuration, remoteAddr, d.Seconds(), waitDuration.Seconds(), requestURI)
+			logger.Warnf("slow query according to -search.logSlowQueryDuration=%s: remoteAddr=%s, duration=%.3f seconds; requestURI: %q",
+				*logSlowQueryDuration, remoteAddr, d.Seconds(), requestURI)
 			slowQueries.Inc()
 		}
 	}
@@ -274,6 +300,7 @@ func logRequestErrorIfNeeded(ctx context.Context, w http.ResponseWriter, r *http
 	case context.DeadlineExceeded:
 		err = &httpserver.ErrorWithStatusCode{
 			Err: fmt.Errorf("the request couldn't be executed in %.3f seconds; possible solutions: "+
+				"to optimize the query according to https://docs.victoriametrics.com/victorialogs/logsql/#performance-tips; "+
 				"to increase -search.maxQueryDuration=%s; to pass bigger value to 'timeout' query arg", time.Since(startTime).Seconds(), maxQueryDuration),
 			StatusCode: http.StatusServiceUnavailable,
 		}

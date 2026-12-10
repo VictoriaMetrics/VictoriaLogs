@@ -46,6 +46,8 @@ func TestParsePipeStatsFailure(t *testing.T) {
 	f(`stats count() as *`)
 	f(`stats count() as x*`)
 
+	f(`stats count() by (x)`)
+
 	f(`stats count(*) switch(`)
 
 	// double result name
@@ -114,6 +116,22 @@ func TestPipeStats(t *testing.T) {
 		{
 			{"rows", "3"},
 			{"rows2", "2"},
+		},
+	})
+
+	// negated eq_string() filter, which never matches
+	f(`stats count() if (not eq_string("foo", "bar")) rows, count() if (eq_string("foo", "bar")) rows2`, [][]Field{
+		{
+			{"_msg", `abc`},
+			{"a", `2`},
+		},
+		{
+			{"a", `1`},
+		},
+	}, [][]Field{
+		{
+			{"rows", "2"},
+			{"rows2", "0"},
 		},
 	})
 

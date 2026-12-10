@@ -17,7 +17,6 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/cgroup"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/encoding"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
-	"github.com/VictoriaMetrics/VictoriaMetrics/lib/memory"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/slicesutil"
 
 	"github.com/VictoriaMetrics/VictoriaLogs/lib/prefixfilter"
@@ -97,7 +96,56 @@ func newQueryContext(ctx context.Context, qs *QueryStats, tenantIDs []TenantID, 
 	}
 }
 
-// storageSearchOptions contain options used for search in the Storage.
+// commonSearchOptions contains common options used for search.
+type commonSearchOptions struct {
+	// minTimestamp is the minimum timestamp for the search
+	minTimestamp int64
+
+	// maxTimestamp is the maximum timestamp for the search
+	maxTimestamp int64
+
+	// fieldsFilter is the filter of fields to return in the result
+	fieldsFilter *prefixfilter.Filter
+
+	// hiddenFieldsFilter is the filter of fields, which must be hidden during query
+	hiddenFieldsFilter *prefixfilter.Filter
+
+	// timeOffset is the offset in nanoseconds, which must be added to the selected _time values before these values are passed to query pipes.
+	timeOffset int64
+
+	// timeSortedNThreshold is an optional threshold for skipping blocks, which cannot contain rows returned by the query.
+	timeSortedNThreshold *timeSortedNThreshold
+}
+
+func (cso *commonSearchOptions) needScanByTime() bool {
+	return cso.timeSortedNThreshold != nil && !cso.timeSortedNThreshold.isDesc
+}
+
+func (cso *commonSearchOptions) canSkipPartitionWrapper(ptw *partitionWrapper) bool {
+	minTimestamp := ptw.day * nsecsPerDay
+	maxTimestamp := minTimestamp + nsecsPerDay - 1
+	return !cso.matchTimeRange(minTimestamp, maxTimestamp)
+}
+
+func (cso *commonSearchOptions) canSkipIndexBlockHeader(ibh *indexBlockHeader) bool {
+	return !cso.matchTimeRange(ibh.minTimestamp, ibh.maxTimestamp)
+}
+
+func (cso *commonSearchOptions) canSkipBlockHeader(bh *blockHeader) bool {
+	th := &bh.timestampsHeader
+	return !cso.matchTimeRange(th.minTimestamp, th.maxTimestamp)
+}
+
+func (cso *commonSearchOptions) matchTimeRange(minTimestamp, maxTimestamp int64) bool {
+	minTimestampNeeded, maxTimestampNeeded := cso.getTimeRange()
+	return minTimestamp <= maxTimestampNeeded && maxTimestamp >= minTimestampNeeded
+}
+
+func (cso *commonSearchOptions) getTimeRange() (int64, int64) {
+	return cso.timeSortedNThreshold.getAdjustedTimeRange(cso.minTimestamp, cso.maxTimestamp, cso.timeOffset)
+}
+
+// storageSearchOptions contains options used for search in the Storage.
 //
 // This struct must be created via Storage.getSearchOptions() call.
 type storageSearchOptions struct {
@@ -108,12 +156,6 @@ type storageSearchOptions struct {
 	// If it is empty, then the search is performed by tenantIDs
 	streamIDs []streamID
 
-	// minTimestamp is the minimum timestamp for the search
-	minTimestamp int64
-
-	// maxTimestamp is the maximum timestamp for the search
-	maxTimestamp int64
-
 	// streamFilter is an optional stream filter to use for the search before applying the filter
 	streamFilter *StreamFilter
 
@@ -122,15 +164,8 @@ type storageSearchOptions struct {
 	// The streamFilter must be applied before applying the filter
 	filter filter
 
-	// fieldsFilter is the filter of fields to return in the result
-	fieldsFilter *prefixfilter.Filter
-
-	// hiddenFieldsFilter is the filter of fields, which must be hidden during query
-	hiddenFieldsFilter *prefixfilter.Filter
-
-	// timeOffset is the offset in nanoseconds, which must be subtracted from the selected _time values
-	// before these values are passed to query pipes.
-	timeOffset int64
+	// cso contains common search options.
+	cso *commonSearchOptions
 }
 
 // partitionSearchOptions is search options for the partition.
@@ -145,20 +180,11 @@ type partitionSearchOptions struct {
 	// If it is empty, then the search is performed by tenantIDs
 	streamIDs []streamID
 
-	// minTimestamp is the minimum timestamp for the search
-	minTimestamp int64
-
-	// maxTimestamp is the maximum timestamp for the search
-	maxTimestamp int64
-
 	// filter is the filter to use for the search
 	filter filter
 
-	// fieldsFilter is the filter of fields to return in the result
-	fieldsFilter *prefixfilter.Filter
-
-	// hiddenFieldsFilter is the filter of fields, which must be hidden during query
-	hiddenFieldsFilter *prefixfilter.Filter
+	// cso contains common search options.
+	cso *commonSearchOptions
 }
 
 func (pso *partitionSearchOptions) matchStreamID(sid *streamID) bool {
@@ -166,10 +192,6 @@ func (pso *partitionSearchOptions) matchStreamID(sid *streamID) bool {
 		return slices.Contains(pso.tenantIDs, sid.tenantID)
 	}
 	return slices.Contains(pso.streamIDs, *sid)
-}
-
-func (pso *partitionSearchOptions) matchTimeRange(minTimestamp, maxTimestamp int64) bool {
-	return minTimestamp <= pso.maxTimestamp && maxTimestamp >= pso.minTimestamp
 }
 
 // WriteDataBlockFunc must process the db.
@@ -217,13 +239,21 @@ func (s *Storage) RunQuery(qctx *QueryContext, writeBlock WriteDataBlockFunc) er
 type runQueryFunc func(qctx *QueryContext, writeBlock writeBlockResultFunc) error
 
 func (s *Storage) runQuery(qctx *QueryContext, writeBlock writeBlockResultFunc) error {
-	qNew, err := initSubqueries(qctx, s.runQuery, false)
+	var mem queryMemoryReservation
+	defer mem.release()
+
+	qNew, err := initSubqueries(qctx, s.runQuery, false, &mem)
 	if err != nil {
 		return err
 	}
 	q := qNew
 
 	sso := s.getSearchOptions(qctx.TenantIDs, q, qctx.HiddenFieldsFilters)
+
+	// If the query contains a `sort by (_time) limit N` pipe (or `first` / `last`),
+	// the pipe shares a threshold with the search, so the search can skip blocks outside the threshold.
+	pipes, tsnt := initTimeSortedNThreshold(q.pipes)
+	sso.cso.timeSortedNThreshold = tsnt
 
 	search := func(stopCh <-chan struct{}, writeBlockToPipes writeBlockResultFunc) error {
 		workersCount := q.GetParallelReaders(s.defaultParallelReaders)
@@ -232,7 +262,7 @@ func (s *Storage) runQuery(qctx *QueryContext, writeBlock writeBlockResultFunc) 
 	}
 
 	concurrency := q.GetConcurrency()
-	return runPipes(qctx, q.pipes, search, writeBlock, concurrency)
+	return runPipes(qctx, pipes, search, writeBlock, concurrency)
 }
 
 func (s *Storage) getSearchOptions(tenantIDs []TenantID, q *Query, hiddenFieldsFilters []string) *storageSearchOptions {
@@ -257,16 +287,19 @@ func (s *Storage) getSearchOptions(tenantIDs []TenantID, q *Query, hiddenFieldsF
 		hiddenFieldsFilter = &hff
 	}
 
-	return &storageSearchOptions{
-		tenantIDs:          tenantIDs,
-		streamIDs:          streamIDs,
+	cso := &commonSearchOptions{
 		minTimestamp:       minTimestamp,
 		maxTimestamp:       maxTimestamp,
-		streamFilter:       sf,
-		filter:             f,
 		fieldsFilter:       fieldsFilter,
 		hiddenFieldsFilter: hiddenFieldsFilter,
-		timeOffset:         -q.opts.timeOffset,
+		timeOffset:         q.opts.timeOffset,
+	}
+	return &storageSearchOptions{
+		tenantIDs:    tenantIDs,
+		streamIDs:    streamIDs,
+		streamFilter: sf,
+		filter:       f,
+		cso:          cso,
 	}
 }
 
@@ -364,10 +397,12 @@ func (s *Storage) GetFieldNames(qctx *QueryContext, filter string) ([]ValueWithH
 	return s.runValuesWithHitsQuery(qctxNew)
 }
 
-func getRows(qctx *QueryContext, runQuery runQueryFunc) ([][]Field, error) {
-	maxStateSize := int64(float64(memory.Allowed()) * 0.2)
-	var stateSizeBudget atomic.Int64
-	stateSizeBudget.Add(maxStateSize)
+// getRows reserves the memory for the returned rows via mem,
+// so mem must be released only after the rows are no longer used.
+func getRows(qctx *QueryContext, runQuery runQueryFunc, mem *queryMemoryReservation) ([][]Field, error) {
+	ctx, cancel := context.WithCancel(qctx.Context)
+	defer cancel()
+	qctx = qctx.WithContext(ctx)
 
 	type rowsShard struct {
 		rows            [][]Field
@@ -381,16 +416,6 @@ func getRows(qctx *QueryContext, runQuery runQueryFunc) ([][]Field, error) {
 		}
 
 		shard := shards.Get(workerID)
-		if shard.stateSizeBudget <= 0 {
-			// steal some budget for the state size from the global budget.
-			remaining := stateSizeBudget.Add(-stateSizeBudgetChunk)
-			if remaining < 0 {
-				// The state size is too big. Stop processing data in order to avoid OOM crash.
-				return
-			}
-			shard.stateSizeBudget += stateSizeBudgetChunk
-		}
-
 		cs := br.getColumns()
 		columnNames := make([]string, len(cs))
 		for i := range cs {
@@ -421,14 +446,21 @@ func getRows(qctx *QueryContext, runQuery runQueryFunc) ([][]Field, error) {
 			shard.rows = append(shard.rows, fields)
 			shard.stateSizeBudget -= int(unsafe.Sizeof(fields))
 		}
+
+		if !mem.refill(&shard.stateSizeBudget) {
+			// Stop the subquery, since it fails anyway.
+			cancel()
+		}
 	}
 
-	if err := runQuery(qctx, writeBlockResult); err != nil {
+	err := runQuery(qctx, writeBlockResult)
+
+	// Check mem.failed first, since the canceled query may return an error.
+	if mem.failed.Load() {
+		return nil, fmt.Errorf("cannot load rows for [%s]: %w", qctx.Query, queryMemoryLimitError())
+	}
+	if err != nil {
 		return nil, err
-	}
-
-	if stateSizeBudget.Load() < 0 {
-		return nil, fmt.Errorf("cannot load rows for [%s] because they occupy more than %dMB of memory", qctx.Query, maxStateSize/(1<<20))
 	}
 
 	var rows [][]Field
@@ -786,7 +818,9 @@ func (s *Storage) runValuesWithHitsQuery(qctx *QueryContext) ([]ValueWithHits, e
 	return results, nil
 }
 
-func initSubqueries(qctx *QueryContext, runQuery runQueryFunc, eagerExecute bool) (*Query, error) {
+// initSubqueries reserves the memory for the rows of join and union subqueries via mem,
+// so mem must be released only after the returned query is no longer used.
+func initSubqueries(qctx *QueryContext, runQuery runQueryFunc, eagerExecute bool, mem *queryMemoryReservation) (*Query, error) {
 	getFieldValues := func(q *Query, fieldName string) ([]string, error) {
 		qctxLocal := qctx.WithQuery(q)
 		return getFieldValuesGeneric(qctxLocal, runQuery, fieldName)
@@ -798,7 +832,7 @@ func initSubqueries(qctx *QueryContext, runQuery runQueryFunc, eagerExecute bool
 
 	getJoinRows := func(q *Query) ([][]Field, error) {
 		qctxLocal := qctx.WithQuery(q)
-		return getRows(qctxLocal, runQuery)
+		return getRows(qctxLocal, runQuery, mem)
 	}
 	qNew, err = initJoinMaps(qNew, getJoinRows)
 	if err != nil {
@@ -809,7 +843,7 @@ func initSubqueries(qctx *QueryContext, runQuery runQueryFunc, eagerExecute bool
 		qctxLocal := qctx.WithContextAndQuery(ctx, q)
 		return runQuery(qctxLocal, writeBlock)
 	}
-	qNew, err = initUnionQueries(qctx, qNew, runUnionQuery, eagerExecute)
+	qNew, err = initUnionQueries(qctx, qNew, runUnionQuery, eagerExecute, mem)
 	if err != nil {
 		return nil, fmt.Errorf("cannot initialize 'union' subqueries: %w", err)
 	}
@@ -892,7 +926,7 @@ type inValuesCache struct {
 
 type runUnionQueryFunc func(ctx context.Context, q *Query, writeBlock writeBlockResultFunc) error
 
-func initUnionQueries(qctx *QueryContext, q *Query, runUnionQuery runUnionQueryFunc, eagerExecute bool) (*Query, error) {
+func initUnionQueries(qctx *QueryContext, q *Query, runUnionQuery runUnionQueryFunc, eagerExecute bool, mem *queryMemoryReservation) (*Query, error) {
 	if !hasUnionPipes(q.pipes) {
 		return q, nil
 	}
@@ -901,7 +935,7 @@ func initUnionQueries(qctx *QueryContext, q *Query, runUnionQuery runUnionQueryF
 	for i, p := range q.pipes {
 		if pu, ok := p.(*pipeUnion); ok {
 			var err error
-			p, err = pu.initUnionQuery(qctx, runUnionQuery, eagerExecute)
+			p, err = pu.initUnionQuery(qctx, runUnionQuery, eagerExecute, mem)
 			if err != nil {
 				return nil, err
 			}
@@ -1298,6 +1332,8 @@ func (db *DataBlock) mustInitFromBlockResult(br *blockResult) {
 //
 // It uses workersCount parallel workers for the search and calls writeBlock for each matching block.
 func (s *Storage) searchParallel(workersCount int, sso *storageSearchOptions, qs *QueryStats, stopCh <-chan struct{}, writeBlock writeBlockResultFunc) {
+	cso := sso.cso
+
 	// spin up workers
 	var wg sync.WaitGroup
 	workCh := make(chan *blockSearchWorkBatch, workersCount)
@@ -1317,13 +1353,16 @@ func (s *Storage) searchParallel(workersCount int, sso *storageSearchOptions, qs
 						continue
 					}
 
+					if cso.canSkipBlockHeader(&bsw.bh) {
+						bsw.reset()
+						continue
+					}
+
 					rowsProcessed := bsw.bh.rowsCount
 
 					bs.search(qsLocal, bsw, bm)
 					if bs.br.rowsLen > 0 {
-						if sso.timeOffset != 0 {
-							bs.subTimeOffsetToTimestamps(sso.timeOffset)
-						}
+						bs.addTimeOffset(cso.timeOffset)
 						writeBlock(uint(workerID), &bs.br)
 					}
 					bsw.reset()
@@ -1343,22 +1382,43 @@ func (s *Storage) searchParallel(workersCount int, sso *storageSearchOptions, qs
 	}
 
 	// Select partitions according to the selected time range
-	ptws, ptwsDecRef := s.getPartitionsForTimeRange(sso.minTimestamp, sso.maxTimestamp)
+	ptws, ptwsDecRef := s.getPartitionsForTimeRange(cso.minTimestamp, cso.maxTimestamp)
 	defer ptwsDecRef()
 
 	// Schedule concurrent search across matching partitions.
-	psfs := make([]partitionSearchFinalizer, len(ptws))
+	psfs := make([]partitionSearchFinalizer, 0, len(ptws))
+	var psfsLock sync.Mutex
+
 	var wgSearchers sync.WaitGroup
-	for idx, ptw := range ptws {
-		partitionSearchConcurrencyLimitCh <- struct{}{}
+	var idxGlobal atomic.Int64
+
+	for range workersCount {
 		wgSearchers.Go(func() {
-			qsLocal := &QueryStats{}
+			for {
+				idx := idxGlobal.Add(1) - 1
+				if idx >= int64(len(ptws)) {
+					return
+				}
 
-			psfs[idx] = ptw.pt.search(sso, qsLocal, workCh, stopCh)
+				// Start from the partitions with recently ingested logs, since they are the most interesting for users.
+				ptw := ptws[int64(len(ptws))-1-idx]
+				if cso.needScanByTime() {
+					ptw = ptws[idx]
+				}
 
-			qs.UpdateAtomic(qsLocal)
+				if cso.canSkipPartitionWrapper(ptw) {
+					continue
+				}
 
-			<-partitionSearchConcurrencyLimitCh
+				qsLocal := &QueryStats{}
+
+				psf := ptw.pt.search(sso, qsLocal, workCh, stopCh)
+				psfsLock.Lock()
+				psfs = append(psfs, psf)
+				psfsLock.Unlock()
+
+				qs.UpdateAtomic(qsLocal)
+			}
 		})
 	}
 	wgSearchers.Wait()
@@ -1410,11 +1470,6 @@ func (s *Storage) getPartitionsForTimeRange(minTimestamp, maxTimestamp int64) (p
 	return ptws, ptwsDecRef
 }
 
-// partitionSearchConcurrencyLimitCh limits the number of concurrent searches in partition.
-//
-// This is needed for limiting memory usage under high load.
-var partitionSearchConcurrencyLimitCh = make(chan struct{}, cgroup.AvailableCPUs())
-
 type partitionSearchFinalizer func()
 
 func (pt *partition) search(sso *storageSearchOptions, qs *QueryStats, workCh chan<- *blockSearchWorkBatch, stopCh <-chan struct{}) partitionSearchFinalizer {
@@ -1447,13 +1502,10 @@ func (pt *partition) getSearchOptions(sso *storageSearchOptions) *partitionSearc
 		f = initStreamFilters(sso.tenantIDs, pt.idb, f)
 	}
 	return &partitionSearchOptions{
-		tenantIDs:          tenantIDs,
-		streamIDs:          streamIDs,
-		minTimestamp:       sso.minTimestamp,
-		maxTimestamp:       sso.maxTimestamp,
-		filter:             f,
-		fieldsFilter:       sso.fieldsFilter,
-		hiddenFieldsFilter: sso.hiddenFieldsFilter,
+		tenantIDs: tenantIDs,
+		streamIDs: streamIDs,
+		filter:    f,
+		cso:       sso.cso,
 	}
 }
 
@@ -1515,10 +1567,26 @@ func initStreamFilters(tenantIDs []TenantID, idb *indexdb, f filter) filter {
 }
 
 func (ddb *datadb) search(pso *partitionSearchOptions, qs *QueryStats, workCh chan<- *blockSearchWorkBatch, stopCh <-chan struct{}) partitionSearchFinalizer {
-	// Select parts with data for the given time range
-	pws, pwsDecRef := ddb.getPartsForTimeRange(pso.minTimestamp, pso.maxTimestamp)
+	// Adjust the time range to search in order to skip parts outside the threshold.
+	// The threshold can be changed by workers processing pipes in parallel, so it must be updated with every call of this function.
+	minTimestamp, maxTimestamp := pso.cso.getTimeRange()
 
-	// Apply search to matching parts
+	// Select parts with data for the given time range.
+	pws, pwsDecRef := ddb.getPartsForTimeRange(minTimestamp, maxTimestamp)
+
+	if pso.cso.needScanByTime() {
+		// Sort parts in the order of minimum timestamps seen, so older logs are processed first.
+		sort.Slice(pws, func(i, j int) bool {
+			return pws[i].p.ph.MinTimestamp < pws[j].p.ph.MinTimestamp
+		})
+	} else {
+		// Sort parts in the order of their sizes, so recently ingested logs are processed first.
+		sort.Slice(pws, func(i, j int) bool {
+			return pws[i].p.ph.UncompressedSizeBytes < pws[j].p.ph.UncompressedSizeBytes
+		})
+	}
+
+	// Apply search to matching parts.
 	for _, pw := range pws {
 		pw.p.search(pso, qs, workCh, stopCh)
 	}
@@ -1531,9 +1599,9 @@ func (ddb *datadb) search(pso *partitionSearchOptions, qs *QueryStats, workCh ch
 // The caller must call pwsDecRef on the returned parts when they are no longer needed.
 func (ddb *datadb) getPartsForTimeRange(minTimestamp, maxTimestamp int64) (pws []*partWrapper, pwsDecRef func()) {
 	ddb.partsLock.Lock()
-	pws = appendPartsInTimeRange(nil, ddb.bigParts, minTimestamp, maxTimestamp)
+	pws = appendPartsInTimeRange(nil, ddb.inmemoryParts, minTimestamp, maxTimestamp)
 	pws = appendPartsInTimeRange(pws, ddb.smallParts, minTimestamp, maxTimestamp)
-	pws = appendPartsInTimeRange(pws, ddb.inmemoryParts, minTimestamp, maxTimestamp)
+	pws = appendPartsInTimeRange(pws, ddb.bigParts, minTimestamp, maxTimestamp)
 
 	for _, pw := range pws {
 		pw.incRef()
@@ -1634,11 +1702,16 @@ func (bhss *blockHeaders) reset() {
 }
 
 func (p *part) searchByTenantIDs(pso *partitionSearchOptions, qs *QueryStats, bhss *blockHeaders, workCh chan<- *blockSearchWorkBatch, stopCh <-chan struct{}) {
-	// it is assumed that tenantIDs are sorted
+	cso := pso.cso
+
+	// It is assumed that tenantIDs are sorted.
 	tenantIDs := pso.tenantIDs
 
 	bswb := getBlockSearchWorkBatch()
 	scheduleBlockSearch := func(bh *blockHeader) bool {
+		if cso.canSkipBlockHeader(bh) {
+			return true
+		}
 		if bswb.appendBlockSearchWork(p, pso, bh) {
 			return true
 		}
@@ -1651,14 +1724,14 @@ func (p *part) searchByTenantIDs(pso *partitionSearchOptions, qs *QueryStats, bh
 		}
 	}
 
-	// it is assumed that ibhs are sorted
+	// It is assumed that ibhs are sorted by (tenantID, streamID, timestamp).
 	ibhs := p.indexBlockHeaders
 	for len(ibhs) > 0 && len(tenantIDs) > 0 {
 		if needStop(stopCh) {
 			return
 		}
 
-		// locate tenantID equal or bigger than the tenantID in ibhs[0]
+		// Locate tenantID equal or bigger than the tenantID in ibhs[0].
 		tenantID := &tenantIDs[0]
 		if tenantID.less(&ibhs[0].streamID.tenantID) {
 			tenantID = &ibhs[0].streamID.tenantID
@@ -1673,48 +1746,79 @@ func (p *part) searchByTenantIDs(pso *partitionSearchOptions, qs *QueryStats, bh
 			tenantIDs = tenantIDs[n:]
 		}
 
-		// locate indexBlockHeader with equal or bigger tenantID than the given tenantID
+		// Locate indexBlockHeader with equal or bigger tenantID than the given tenantID.
 		n := 0
 		if ibhs[0].streamID.tenantID.less(tenantID) {
 			n = sort.Search(len(ibhs), func(i int) bool {
 				return !ibhs[i].streamID.tenantID.less(tenantID)
 			})
-			// The end of ibhs[n-1] may contain blocks for the given tenantID, so move it backwards
+			// The end of ibhs[n-1] may contain blocks for the given tenantID, so move it backwards.
 			n--
 		}
-		ibh := &ibhs[n]
-		ibhs = ibhs[n+1:]
+		ibhs = ibhs[n:]
 
-		if pso.minTimestamp > ibh.maxTimestamp || pso.maxTimestamp < ibh.minTimestamp {
-			// Skip the ibh, since it doesn't contain entries on the requested time range
+		// Search for consecutive ibhs for the same tenantID.
+		n = 0
+		for n < len(ibhs) && ibhs[n].streamID.tenantID.Equal(tenantID) {
+			n++
+		}
+
+		// The last ibh can contain blocks with other (bigger) tenantIDs, so skip processing it in the fast path below.
+		n--
+		if n > 0 {
+			// Fast path - all the logs in ibhs[0..n) have the same tenantID.
+			ibhsBlock := ibhs[:n]
+			ibhs = ibhs[n:]
+			for i := range ibhsBlock {
+				// Process them in reverse order, so blocks with biggest timestamps are processed first.
+				// These blocks are usually the most interesting for users.
+				ibh := &ibhsBlock[len(ibhsBlock)-1-i]
+				if cso.needScanByTime() {
+					ibh = &ibhsBlock[i]
+				}
+
+				if cso.canSkipIndexBlockHeader(ibh) {
+					continue
+				}
+
+				bhss.bhs = ibh.mustReadBlockHeaders(bhss.bhs[:0], p, qs)
+				bhs := bhss.bhs
+				for j := range bhs {
+					if !scheduleBlockSearch(&bhs[j]) {
+						return
+					}
+				}
+			}
+			continue
+		}
+
+		// Slow path - the ibhs[0] may contain multiple tenantIDs, so it must be processed with the code below.
+		ibh := &ibhs[0]
+		ibhs = ibhs[1:]
+		if cso.canSkipIndexBlockHeader(ibh) {
 			continue
 		}
 
 		bhss.bhs = ibh.mustReadBlockHeaders(bhss.bhs[:0], p, qs)
-
 		bhs := bhss.bhs
+
 		for len(bhs) > 0 {
-			// search for blocks with the given tenantID
+			// Search for blocks with the given tenantID.
 			n = sort.Search(len(bhs), func(i int) bool {
 				return !bhs[i].streamID.tenantID.less(tenantID)
 			})
 			bhs = bhs[n:]
 			for len(bhs) > 0 && bhs[0].streamID.tenantID.Equal(tenantID) {
-				bh := &bhs[0]
-				bhs = bhs[1:]
-				th := &bh.timestampsHeader
-				if pso.minTimestamp > th.maxTimestamp || pso.maxTimestamp < th.minTimestamp {
-					continue
-				}
-				if !scheduleBlockSearch(bh) {
+				if !scheduleBlockSearch(&bhs[0]) {
 					return
 				}
+				bhs = bhs[1:]
 			}
 			if len(bhs) == 0 {
 				break
 			}
 
-			// search for the next tenantID, which can potentially match tenantID from bhs[0]
+			// Search for the next tenantID, which can potentially match tenantID from bhs[0].
 			tenantID = &bhs[0].streamID.tenantID
 			n = sort.Search(len(tenantIDs), func(i int) bool {
 				return !tenantIDs[i].less(tenantID)
@@ -1728,7 +1832,7 @@ func (p *part) searchByTenantIDs(pso *partitionSearchOptions, qs *QueryStats, bh
 		}
 	}
 
-	// Flush the remaining work
+	// Flush the remaining work.
 	select {
 	case <-stopCh:
 	case workCh <- bswb:
@@ -1736,11 +1840,21 @@ func (p *part) searchByTenantIDs(pso *partitionSearchOptions, qs *QueryStats, bh
 }
 
 func (p *part) searchByStreamIDs(pso *partitionSearchOptions, qs *QueryStats, bhss *blockHeaders, workCh chan<- *blockSearchWorkBatch, stopCh <-chan struct{}) {
-	// it is assumed that streamIDs are sorted
+	cso := pso.cso
+
+	// It is assumed that streamIDs are sorted.
 	streamIDs := pso.streamIDs
+
+	if len(streamIDs) == 0 {
+		// No streamIDs to search in this part.
+		return
+	}
 
 	bswb := getBlockSearchWorkBatch()
 	scheduleBlockSearch := func(bh *blockHeader) bool {
+		if cso.canSkipBlockHeader(bh) {
+			return true
+		}
 		if bswb.appendBlockSearchWork(p, pso, bh) {
 			return true
 		}
@@ -1753,7 +1867,7 @@ func (p *part) searchByStreamIDs(pso *partitionSearchOptions, qs *QueryStats, bh
 		}
 	}
 
-	// it is assumed that ibhs are sorted
+	// It is assumed that ibhs are sorted by (streamID, minTimestamp).
 	ibhs := p.indexBlockHeaders
 
 	for len(ibhs) > 0 && len(streamIDs) > 0 {
@@ -1761,7 +1875,7 @@ func (p *part) searchByStreamIDs(pso *partitionSearchOptions, qs *QueryStats, bh
 			return
 		}
 
-		// locate streamID equal or bigger than the streamID in ibhs[0]
+		// Locate streamID equal or bigger than the streamID in ibhs[0].
 		streamID := &streamIDs[0]
 		if streamID.less(&ibhs[0].streamID) {
 			streamID = &ibhs[0].streamID
@@ -1776,7 +1890,7 @@ func (p *part) searchByStreamIDs(pso *partitionSearchOptions, qs *QueryStats, bh
 			streamIDs = streamIDs[n:]
 		}
 
-		// locate indexBlockHeader with equal or bigger streamID than the given streamID
+		// Locate indexBlockHeader with equal or bigger streamID than the given streamID.
 		n := 0
 		if ibhs[0].streamID.less(streamID) {
 			n = sort.Search(len(ibhs), func(i int) bool {
@@ -1785,39 +1899,70 @@ func (p *part) searchByStreamIDs(pso *partitionSearchOptions, qs *QueryStats, bh
 			// The end of ibhs[n-1] may contain blocks for the given streamID, so move it backwards.
 			n--
 		}
-		ibh := &ibhs[n]
-		ibhs = ibhs[n+1:]
+		ibhs = ibhs[n:]
 
-		if pso.minTimestamp > ibh.maxTimestamp || pso.maxTimestamp < ibh.minTimestamp {
-			// Skip the ibh, since it doesn't contain entries on the requested time range
+		// Search for consecutive ibhs for the same streamID.
+		n = 0
+		for n < len(ibhs) && ibhs[n].streamID.equal(streamID) {
+			n++
+		}
+
+		// The last ibh can contain blocks with other (bigger) streamIDs, so skip processing it in the fast path below.
+		n--
+		if n > 0 {
+			// Fast path - all the logs in ibhs[0..n) have the same streamID.
+			ibhsBlock := ibhs[:n]
+			ibhs = ibhs[n:]
+			for i := range ibhsBlock {
+				// Process them in reverse order, so blocks with biggest timestamps are processed first.
+				// These blocks are usually the most interesting for users.
+				ibh := &ibhsBlock[len(ibhsBlock)-1-i]
+				if cso.needScanByTime() {
+					ibh = &ibhsBlock[i]
+				}
+
+				if cso.canSkipIndexBlockHeader(ibh) {
+					continue
+				}
+
+				bhss.bhs = ibh.mustReadBlockHeaders(bhss.bhs[:0], p, qs)
+				bhs := bhss.bhs
+				for j := range bhs {
+					if !scheduleBlockSearch(&bhs[j]) {
+						return
+					}
+				}
+			}
+			continue
+		}
+
+		// Slow path - the ibhs[0] may contain multiple streamIDs, so it must be processed with the code below.
+		ibh := &ibhs[0]
+		ibhs = ibhs[1:]
+		if cso.canSkipIndexBlockHeader(ibh) {
 			continue
 		}
 
 		bhss.bhs = ibh.mustReadBlockHeaders(bhss.bhs[:0], p, qs)
-
 		bhs := bhss.bhs
+
 		for len(bhs) > 0 {
-			// search for blocks with the given streamID
+			// Search for blocks with the given streamID.
 			n = sort.Search(len(bhs), func(i int) bool {
 				return !bhs[i].streamID.less(streamID)
 			})
 			bhs = bhs[n:]
 			for len(bhs) > 0 && bhs[0].streamID.equal(streamID) {
-				bh := &bhs[0]
-				bhs = bhs[1:]
-				th := &bh.timestampsHeader
-				if pso.minTimestamp > th.maxTimestamp || pso.maxTimestamp < th.minTimestamp {
-					continue
-				}
-				if !scheduleBlockSearch(bh) {
+				if !scheduleBlockSearch(&bhs[0]) {
 					return
 				}
+				bhs = bhs[1:]
 			}
 			if len(bhs) == 0 {
 				break
 			}
 
-			// search for the next streamID, which can potentially match streamID from bhs[0]
+			// Search for the next streamID, which can potentially match streamID from bhs[0].
 			streamID = &bhs[0].streamID
 			n = sort.Search(len(streamIDs), func(i int) bool {
 				return !streamIDs[i].less(streamID)
@@ -1831,7 +1976,7 @@ func (p *part) searchByStreamIDs(pso *partitionSearchOptions, qs *QueryStats, bh
 		}
 	}
 
-	// Flush the remaining work
+	// Flush the remaining work.
 	select {
 	case <-stopCh:
 	case workCh <- bswb:

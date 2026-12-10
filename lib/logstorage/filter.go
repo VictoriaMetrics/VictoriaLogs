@@ -1,6 +1,8 @@
 package logstorage
 
 import (
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
+
 	"github.com/VictoriaMetrics/VictoriaLogs/lib/prefixfilter"
 )
 
@@ -71,6 +73,14 @@ func visitFiltersRecursive(filters []filter, visitFunc func(f filter) bool) bool
 	return false
 }
 
+func mustCopyFilter(f filter, visitFunc func(f filter) bool, copyFunc func(f filter) (filter, error)) filter {
+	fNew, err := copyFilter(f, visitFunc, copyFunc)
+	if err != nil {
+		logger.Panicf("BUG: unexpected error when copying filter: %s", err)
+	}
+	return fNew
+}
+
 // copyFilter recursively copies f filters with the help of copyFunc if visitFunc returns true for them.
 //
 // It doesn't copy other filters by returning them as is.
@@ -131,4 +141,14 @@ func copyFilters(filters []filter, visitFunc func(f filter) bool, copyFunc func(
 		filtersNew[i] = fNew
 	}
 	return filtersNew, nil
+}
+
+// applyFilterToBlockResult sets bm to the rows in br, which match f.
+func applyFilterToBlockResult(f filter, br *blockResult, bm *bitmap) {
+	bm.init(br.rowsLen)
+	bm.setBits()
+	f.applyToBlockResult(br, bm)
+	if bm.bitsLen != br.rowsLen {
+		logger.Panicf("BUG: filter [%s] changed the bitmap length from %d to %d", f, br.rowsLen, bm.bitsLen)
+	}
 }

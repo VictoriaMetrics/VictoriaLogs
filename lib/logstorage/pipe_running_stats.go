@@ -5,14 +5,12 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"unsafe"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/atomicutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/encoding"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
-	"github.com/VictoriaMetrics/VictoriaMetrics/lib/memory"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/slicesutil"
 
 	"github.com/VictoriaMetrics/VictoriaLogs/lib/prefixfilter"
@@ -131,18 +129,12 @@ func (ps *pipeRunningStats) visitSubqueries(visitFunc func(q *Query)) {
 }
 
 func (ps *pipeRunningStats) newPipeProcessor(_ int, stopCh <-chan struct{}, cancel func(), ppNext pipeProcessor) pipeProcessor {
-	maxStateSize := int64(float64(memory.Allowed()) * 0.4)
-
 	psp := &pipeRunningStatsProcessor{
 		ps:     ps,
 		stopCh: stopCh,
 		cancel: cancel,
 		ppNext: ppNext,
-
-		maxStateSize: maxStateSize,
 	}
-
-	psp.stateSizeBudget.Store(maxStateSize)
 
 	return psp
 }
@@ -155,8 +147,7 @@ type pipeRunningStatsProcessor struct {
 
 	shards atomicutil.Slice[pipeRunningStatsProcessorShard]
 
-	maxStateSize    int64
-	stateSizeBudget atomic.Int64
+	mem queryMemoryReservation
 }
 
 type pipeRunningStatsProcessorShard struct {
@@ -202,26 +193,20 @@ func (psp *pipeRunningStatsProcessor) writeBlock(workerID uint, br *blockResult)
 
 	shard := psp.shards.Get(workerID)
 
-	for shard.stateSizeBudget < 0 {
-		// steal some budget for the state size from the global budget.
-		remaining := psp.stateSizeBudget.Add(-stateSizeBudgetChunk)
-		if remaining < 0 {
-			// The state size is too big. Stop processing data in order to avoid OOM crash.
-			if remaining+stateSizeBudgetChunk >= 0 {
-				// Notify worker goroutines to stop calling writeBlock() in order to save CPU time.
-				psp.cancel()
-			}
-			return
-		}
-		shard.stateSizeBudget += stateSizeBudgetChunk
-	}
-
 	shard.writeBlock(br)
+
+	if !psp.mem.refill(&shard.stateSizeBudget) {
+		// Stop processing new blocks, so the state doesn't grow further.
+		// flush() will return the query memory limit error.
+		psp.cancel()
+	}
 }
 
 func (psp *pipeRunningStatsProcessor) flush() error {
-	if n := psp.stateSizeBudget.Load(); n <= 0 {
-		return fmt.Errorf("cannot calculate [%s], since it requires more than %dMB of memory", psp.ps.String(), psp.maxStateSize/(1<<20))
+	defer psp.mem.release()
+
+	if psp.mem.failed.Load() {
+		return fmt.Errorf("cannot calculate [%s]: %w", psp.ps.String(), queryMemoryLimitError())
 	}
 
 	getKeyForRow := func(row []Field) string {
@@ -440,6 +425,9 @@ func parsePipeRunningStatsExt(lex *lexer, pipeName string) (pipe, error) {
 			return &ps, nil
 		}
 		if !lex.isKeyword(",") {
+			if lex.isKeyword("by") || lex.isPrevRawToken([]string{"by"}) {
+				return nil, fmt.Errorf("'by (...)' must be put in front of %s functions", pipeName)
+			}
 			return nil, fmt.Errorf("unexpected token %q after [%s]; want ',', '|' or ')'", lex.token, sf)
 		}
 		lex.nextToken()

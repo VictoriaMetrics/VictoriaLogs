@@ -289,7 +289,7 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 		return processLogNewStreams(w, r)
 	case "/internal/force_merge":
 		return processForceMerge(w, r)
-	case "/internal/force_flush":
+	case "/internal/force_flush", "/internal/rpc/force_flush":
 		return processForceFlush(w, r)
 	case "/internal/partition/attach":
 		return processPartitionAttach(w, r)
@@ -410,6 +410,7 @@ func processPartitionSnapshotCreate(w http.ResponseWriter, r *http.Request) bool
 		// There are no partitions in non-local storage
 		return false
 	}
+	partitionSnapshotCreateRequests.Inc()
 
 	partitionPrefix := r.FormValue("partition_prefix")
 	if partitionPrefix == "" {
@@ -461,14 +462,17 @@ func processPartitionSnapshotDelete(w http.ResponseWriter, r *http.Request) bool
 		// There are no partitions in non-local storage
 		return false
 	}
+	partitionSnapshotDeleteRequests.Inc()
 
 	snapshotPath := r.FormValue("path")
 	if snapshotPath == "" {
+		partitionSnapshotDeleteErrors.Inc()
 		httpserver.Errorf(w, r, "missing `path` query arg")
 		return true
 	}
 
 	if err := localStorage.PartitionSnapshotDelete(snapshotPath); err != nil {
+		partitionSnapshotDeleteErrors.Inc()
 		httpserver.Errorf(w, r, "%s", err)
 		return true
 	}
@@ -555,17 +559,6 @@ func (*Storage) MustAddRows(lr *logstorage.LogRows) {
 // RunQuery runs the given qctx and calls writeBlock for the returned data blocks
 func RunQuery(qctx *logstorage.QueryContext, writeBlock logstorage.WriteDataBlockFunc) error {
 	if localStorage != nil {
-		// Optimize the query, which returns N rows with the biggest or the smallest timestamps,
-		// only at the leaf vlstorage nodes. There is no need in optimizing the query
-		// at vlselect because the optimization usually leads in 20-30 sequentially run
-		// queries - this is slow because of network latencies between vlselect and vlstorage.
-		// See https://github.com/VictoriaMetrics/VictoriaLogs/issues/1602
-		qOpt, offset, limit, isDesc := qctx.Query.GetTimeSortedNResultsQuery()
-		if qOpt != nil {
-			qctxOpt := qctx.WithQuery(qOpt)
-			return runOptimizedTimeSortedNResultsQuery(localStorage, qctxOpt, offset, limit, isDesc, writeBlock)
-		}
-
 		return localStorage.RunQuery(qctx, writeBlock)
 	}
 
@@ -730,6 +723,7 @@ func writeStorageMetrics(w io.Writer, strg *logstorage.Storage) {
 	metrics.WriteGaugeUint64(w, `vl_pending_rows{type="indexdb"}`, ss.IndexdbPendingItems)
 
 	metrics.WriteGaugeUint64(w, `vl_partitions`, ss.PartitionsCount)
+	metrics.WriteGaugeUint64(w, `vl_snapshots`, ss.SnapshotsCount)
 	metrics.WriteCounterUint64(w, `vl_streams_created_total`, ss.StreamsCreatedTotal)
 
 	metrics.WriteGaugeUint64(w, `vl_indexdb_rows`, ss.IndexdbItemsCount)
@@ -759,3 +753,10 @@ func writeStorageMetrics(w io.Writer, strg *logstorage.Storage) {
 }
 
 var activeForceMerges = metrics.NewCounter("vl_active_force_merges")
+
+var (
+	partitionSnapshotCreateRequests = metrics.NewCounter(`vl_http_requests_total{path="/internal/partition/snapshot/create"}`)
+
+	partitionSnapshotDeleteRequests = metrics.NewCounter(`vl_http_requests_total{path="/internal/partition/snapshot/delete"}`)
+	partitionSnapshotDeleteErrors   = metrics.NewCounter(`vl_http_errors_total{path="/internal/partition/snapshot/delete"}`)
+)

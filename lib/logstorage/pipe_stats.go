@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"unsafe"
 
 	"github.com/cespare/xxhash/v2"
@@ -13,7 +12,6 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/encoding"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
-	"github.com/VictoriaMetrics/VictoriaMetrics/lib/memory"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/slicesutil"
 
 	"github.com/VictoriaMetrics/VictoriaLogs/lib/prefixfilter"
@@ -425,26 +423,18 @@ func (ps *pipeStats) initRateFuncsFromTimeBucket() bool {
 	return false
 }
 
-const stateSizeBudgetChunk = 1 << 20
-
 func (ps *pipeStats) newPipeProcessor(concurrency int, stopCh <-chan struct{}, cancel func(), ppNext pipeProcessor) pipeProcessor {
-	maxStateSize := int64(float64(memory.Allowed()) * 0.4)
-
 	psp := &pipeStatsProcessor{
 		ps:          ps,
 		concurrency: concurrency,
 		stopCh:      stopCh,
 		cancel:      cancel,
 		ppNext:      ppNext,
-
-		maxStateSize: maxStateSize,
 	}
 	psp.shards.Init = func(shard *pipeStatsProcessorShard) {
 		shard.psp = psp
 		shard.init()
 	}
-
-	psp.stateSizeBudget.Store(maxStateSize)
 
 	return psp
 }
@@ -458,8 +448,7 @@ type pipeStatsProcessor struct {
 
 	shards atomicutil.Slice[pipeStatsProcessorShard]
 
-	maxStateSize    int64
-	stateSizeBudget atomic.Int64
+	mem queryMemoryReservation
 
 	errLock sync.Mutex
 	err     error
@@ -922,10 +911,7 @@ func (shard *pipeStatsProcessorShard) applyPerFunctionFilters(br *blockResult) {
 		}
 
 		bm := &shard.bms[i]
-		bm.init(br.rowsLen)
-		bm.setBits()
-
-		iff.f.applyToBlockResult(br, bm)
+		applyFilterToBlockResult(iff.f, br, bm)
 	}
 }
 
@@ -1103,34 +1089,28 @@ func (psp *pipeStatsProcessor) writeBlock(workerID uint, br *blockResult) {
 
 	shard := psp.shards.Get(workerID)
 
-	for shard.stateSizeBudget < 0 {
-		// steal some budget for the state size from the global budget.
-		remaining := psp.stateSizeBudget.Add(-stateSizeBudgetChunk)
-		if remaining < 0 {
-			// The state size is too big. Stop processing data in order to avoid OOM crash.
-			if remaining+stateSizeBudgetChunk >= 0 {
-				// Notify worker goroutines to stop calling writeBlock() in order to save CPU time.
-				psp.cancel()
-			}
-			return
-		}
-		shard.stateSizeBudget += stateSizeBudgetChunk
-	}
-
 	if psp.ps.mode.needImportState() {
 		shard.writeBlockLocal(br)
 	} else {
 		shard.writeBlockDefault(br)
 	}
+
+	if !psp.mem.refill(&shard.stateSizeBudget) {
+		// Stop processing new blocks, so the state doesn't grow further.
+		// flush() will return the query memory limit error.
+		psp.cancel()
+	}
 }
 
 func (psp *pipeStatsProcessor) flush() error {
+	defer psp.mem.release()
+
 	if psp.err != nil {
 		return psp.err
 	}
 
-	if n := psp.stateSizeBudget.Load(); n <= 0 {
-		return fmt.Errorf("cannot calculate [%s], since it requires more than %dMB of memory", psp.ps.String(), psp.maxStateSize/(1<<20))
+	if psp.mem.failed.Load() {
+		return fmt.Errorf("cannot calculate [%s]: %w", psp.ps.String(), queryMemoryLimitError())
 	}
 
 	// Merge states across shards in parallel
@@ -1403,6 +1383,9 @@ func parsePipeStatsExt(lex *lexer, needStatsKeyword bool) (pipe, error) {
 			break
 		}
 		if !lex.isKeyword(",") {
+			if lex.isKeyword("by") || lex.isPrevRawToken([]string{"by"}) {
+				return nil, fmt.Errorf("'by (...)' must be put in front of stats functions")
+			}
 			return nil, fmt.Errorf("unexpected token %q after [%s]; want ',', '|', ';' or ')'", lex.token, e)
 		}
 		lex.nextToken()
