@@ -1,4 +1,4 @@
-import { FC, Fragment, useCallback, useEffect, useMemo, useState } from "preact/compat";
+import { FC, useCallback, useEffect, useMemo, useState } from "preact/compat";
 import { LogsFieldValues } from "../../../api/types";
 import { formatNumber, formatNumberShort } from "../../../utils/number";
 import { ArrowDownIcon, SearchIcon } from "../../Main/Icons";
@@ -81,30 +81,14 @@ const FilterSidebarField: FC<Props> = ({
   const isLimitExceeded = streamValues.length > SIDEBAR_ITEMS_LIMIT;
   const showInputSearch = isServerSearch || allValues.length > SIDEBAR_SEARCH_THRESHOLD.value || search.length > 0;
 
-  const selectedFilters = useMemo(() => {
-    const filtered = filtersByName.filter(filter => filter.value !== "");
-    return new Set(filtered.map(filter => filter.value));
-  }, [filtersByName]);
-
   const values = useMemo(() => {
-    if (isLimitExceeded) {
-      return search.trim()
-        ? []
-        : sortSidebarItems(
-          allValues.filter(v => selectedFilters.has(v.value)),
-          sort,
-          selectedFilters,
-        );
-    }
+    const targetValues = isServerSearch && search.trim() ? streamValues : allValues;
+    const sortedValues = sortSidebarItems(targetValues, sort);
+    return isServerSearch ? sortedValues : filterSidebarItemsBySearch(sortedValues, search);
+  }, [allValues, search, isServerSearch, streamValues, sort]);
 
-    return isServerSearch
-      ? sortSidebarItems(streamValues, sort, selectedFilters)
-      : filterSidebarItemsBySearch(sortSidebarItems(allValues, sort, selectedFilters), search);
-  }, [allValues, search, isServerSearch, streamValues, selectedFilters, sort, isLimitExceeded]);
-
-  const firstAvailableIndex = values.findIndex(v => !selectedFilters.has(v.value));
-  const selectedCount = firstAvailableIndex === -1 ? values.length : firstAvailableIndex;
-  const availableCount = values.length - selectedCount;
+  const visibleValues = values.slice(0, SIDEBAR_ITEMS_LIMIT);
+  const isValuesTruncated = visibleValues.length < values.length;
 
   const hasFilter = !!filtersByName.length;
   const hitsShort = formatNumberShort(field.hits);
@@ -300,34 +284,25 @@ const FilterSidebarField: FC<Props> = ({
             </div>
           )}
 
+          <FilterSidebarAlert
+            isVisible={isReady && isValuesTruncated}
+            variant="warning"
+            title={`Showing the first ${formatNumber(SIDEBAR_ITEMS_LIMIT)} of ${values.length} values`}
+            message="Search to narrow the results."
+          />
+
           <div className="vm-filter-sidebar-field-values">
-            {values.map((fieldValue, index) => (
-              <Fragment key={fieldValue.value}>
-                {index === 0 && selectedCount > 0 && (
-                  <p className="vm-filter-sidebar-list__title">Selected ({selectedCount})</p>
-                )}
-
-                {index === firstAvailableIndex && (
-                  <p className="vm-filter-sidebar-list__title">Available ({availableCount})</p>
-                )}
-
-                <FilterSidebarValue
-                  fieldName={field.value}
-                  field={fieldValue}
-                  extraFilters={filtersByName}
-                  onAddFilter={handleSelectValue}
-                  onRemoveByValue={onRemoveByValue}
-                />
-              </Fragment>
+            {visibleValues.map((fieldValue) => (
+              <FilterSidebarValue
+                key={fieldValue.value}
+                fieldName={field.value}
+                field={fieldValue}
+                extraFilters={filtersByName}
+                onAddFilter={handleSelectValue}
+                onRemoveByValue={onRemoveByValue}
+              />
             ))}
           </div>
-
-          <FilterSidebarAlert
-            isVisible={isReady && isLimitExceeded}
-            variant="warning"
-            title={`More than ${formatNumber(SIDEBAR_ITEMS_LIMIT)} field values found`}
-            message="Start typing to narrow the search."
-          />
         </>
       )}
     </div>

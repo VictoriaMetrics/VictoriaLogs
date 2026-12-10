@@ -75,6 +75,13 @@ func TestFilterAnd(t *testing.T) {
 	// negative filters
 	f(`foo:foo* AND !foo:~bar`, []int{0})
 	f(`foo:foo* AND foo:!~bar`, []int{0})
+
+	// intersection with star filter
+	f(`* AND foo:abc*`, []int{2, 6})
+	f(`-* AND foo:abc*`, nil)
+
+	// negation of AND with `!*` filter
+	f(`-(foo:abc* AND !*)`, []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9})
 }
 
 func TestGetCommonTokensForAndFilters(t *testing.T) {
@@ -86,8 +93,14 @@ func TestGetCommonTokensForAndFilters(t *testing.T) {
 			t.Fatalf("unexpected error in ParseQuery: %s", err)
 		}
 		if _, ok := q.f.(*filterNoop); ok {
-			if len(tokensExpected) != 0 {
-				t.Fatalf("expecting non-empty tokens %v", tokensExpected)
+			if len(tokensExpected) > 0 {
+				t.Fatalf("expecting non-empty tokens %v; got filterNoop", tokensExpected)
+			}
+			return
+		}
+		if _, ok := q.f.(*filterNoMatch); ok {
+			if len(tokensExpected) > 0 {
+				t.Fatalf("expecting non-empty tokens %v; got filterNoMatch", tokensExpected)
 			}
 			return
 		}
@@ -141,8 +154,15 @@ func TestGetCommonTokensForAndFilters(t *testing.T) {
 			tokens: []string{"foo", "bar"},
 		},
 	})
+
+	// * matches all the tokens
 	f(`*`, nil)
 	f(`* *`, nil)
+
+	// !* doesn't match any tokens
+	f(`-*`, nil)
+	f(`!* *`, nil)
+	f(`foo AND bar !*`, nil)
 
 	// empty filter must be skipped
 	f(`foo "" bar`, []fieldTokens{

@@ -1,9 +1,9 @@
 module github.com/VictoriaMetrics/VictoriaLogs
 
-go 1.27.4
+go 1.27.5
 
 require (
-	github.com/VictoriaMetrics/VictoriaMetrics v1.157.1-0.20261202172409-c75a237ad22c
+	github.com/VictoriaMetrics/VictoriaMetrics v1.158.1-0.20261209115705-6ab91d8f86f9
 	github.com/VictoriaMetrics/easyproto v1.2.0
 	github.com/VictoriaMetrics/metrics v1.45.0
 	github.com/bmatcuk/doublestar/v4 v4.10.4

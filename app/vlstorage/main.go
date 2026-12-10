@@ -559,17 +559,6 @@ func (*Storage) MustAddRows(lr *logstorage.LogRows) {
 // RunQuery runs the given qctx and calls writeBlock for the returned data blocks
 func RunQuery(qctx *logstorage.QueryContext, writeBlock logstorage.WriteDataBlockFunc) error {
 	if localStorage != nil {
-		// Optimize the query, which returns N rows with the biggest or the smallest timestamps,
-		// only at the leaf vlstorage nodes. There is no need in optimizing the query
-		// at vlselect because the optimization usually leads in 20-30 sequentially run
-		// queries - this is slow because of network latencies between vlselect and vlstorage.
-		// See https://github.com/VictoriaMetrics/VictoriaLogs/issues/1602
-		qOpt, offset, limit, isDesc := qctx.Query.GetTimeSortedNResultsQuery()
-		if qOpt != nil {
-			qctxOpt := qctx.WithQuery(qOpt)
-			return runOptimizedTimeSortedNResultsQuery(localStorage, qctxOpt, offset, limit, isDesc, writeBlock)
-		}
-
 		return localStorage.RunQuery(qctx, writeBlock)
 	}
 

@@ -911,10 +911,7 @@ func (shard *pipeStatsProcessorShard) applyPerFunctionFilters(br *blockResult) {
 		}
 
 		bm := &shard.bms[i]
-		bm.init(br.rowsLen)
-		bm.setBits()
-
-		iff.f.applyToBlockResult(br, bm)
+		applyFilterToBlockResult(iff.f, br, bm)
 	}
 }
 
@@ -1386,6 +1383,9 @@ func parsePipeStatsExt(lex *lexer, needStatsKeyword bool) (pipe, error) {
 			break
 		}
 		if !lex.isKeyword(",") {
+			if lex.isKeyword("by") || lex.isPrevRawToken([]string{"by"}) {
+				return nil, fmt.Errorf("'by (...)' must be put in front of stats functions")
+			}
 			return nil, fmt.Errorf("unexpected token %q after [%s]; want ',', '|', ';' or ')'", lex.token, e)
 		}
 		lex.nextToken()

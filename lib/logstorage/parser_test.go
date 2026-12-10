@@ -570,6 +570,42 @@ func TestParseQuery_OptimizeOffsetLimitPipes(t *testing.T) {
 	f(`* | offset 3 | limit 10 | offset 5 | limit 30 | limit 0`, `* | limit 0`)
 }
 
+func TestParseQuery_EqStringFilter(t *testing.T) {
+	f := func(s, resultExpected string) {
+		t.Helper()
+
+		q, err := ParseQuery(s)
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		result := q.String()
+		if result != resultExpected {
+			t.Fatalf("unexpected result; got\n%s\nwant\n%s", result, resultExpected)
+		}
+	}
+
+	f(`{app=x} ((eq_string("a","a","b") level:=error) or (eq_string("a","b") Level:=error))`, `{app="x"} level:=error`)
+	f(`{app=x} ((eq_string("b","a","d") level:=error) or (eq_string("b","x","b","c") Level:=error))`, `{app="x"} Level:=error`)
+}
+
+func TestParseQuery_ContainsStringFilter(t *testing.T) {
+	f := func(s, resultExpected string) {
+		t.Helper()
+
+		q, err := ParseQuery(s)
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		result := q.String()
+		if result != resultExpected {
+			t.Fatalf("unexpected result; got\n%s\nwant\n%s", result, resultExpected)
+		}
+	}
+
+	f(`{app=x} ((contains_string("x a b","a","b") level:=error) or (contains_string("x a b","c") Level:=error))`, `{app="x"} level:=error`)
+	f(`{app=x} ((contains_string("xbc","a","d") level:=error) or (contains_string("fdb","x","b","c") Level:=error))`, `{app="x"} Level:=error`)
+}
+
 func TestParseQuery_OptimizeStarFilters(t *testing.T) {
 	f := func(s, resultExpected string) {
 		t.Helper()
@@ -584,11 +620,71 @@ func TestParseQuery_OptimizeStarFilters(t *testing.T) {
 		}
 	}
 
+	// single star remains as is
 	f(`*`, `*`)
+
+	// multiple AND stars are converted into a single star
+	f(`* *`, `*`)
+
+	// multiple OR stars are converted into a single star
+	f(`* OR *`, `*`)
+
+	// stars are removed from AND filters
 	f(`foo * bar`, `foo bar`)
-	f(`foo or * or bar`, `*`)
+	f(`* foo * bar AND *`, `foo bar`)
+
+	// all the OR filters are replaced with a star if they contain star
+	f(`foo or *`, `*`)
+	f(`* or foo`, `*`)
+	f(`foo or * or bar *`, `*`)
+
+	// mix of AND and OR filters with stars
 	f(`foo and (bar or *)`, `foo`)
+	f(`foo and (bar or *) and *`, `foo`)
 	f(`foo or (* or (baz and (x and *))) x`, `foo or x`)
+
+	// !*
+	f(`-*`, `!*`)
+	f(`!*`, `!*`)
+
+	// in(*)
+	f(`in(*)`, `*`)
+	f(`-in(*)`, `!*`)
+
+	// contains_any(*)
+	f(`contains_any(*)`, `*`)
+	f(`!contains_any(*)`, `!*`)
+
+	// contains_all(*)
+	f(`contains_all(*)`, `*`)
+	f(`!contains_all(*)`, `!*`)
+
+	// mix of * and !*
+	f(`* AND -*`, `!*`)
+	f(`!* AND *`, `!*`)
+	f(`-* AND foo AND *`, `!*`)
+
+	// mis of * OR !*
+	f(`-* OR *`, `*`)
+	f(`* OR -*`, `*`)
+	f(`* OR foo OR -*`, `*`)
+
+	// multiple !* are converted into a single star
+	f(`-* !*`, `!*`)
+
+	// !* are removed from OR filters
+	f(`foo OR -* OR bar`, `foo or bar`)
+	f(`-* OR foo OR !* OR bar OR -*`, `foo or bar`)
+
+	// all the AND filters are replaced with !* if they contain it
+	f(`foo AND !*`, `!*`)
+	f(`-* AND foo`, `!*`)
+	f(`foo AND -* AND bar AND !*`, `!*`)
+
+	// mix of AND and OR filters with !*
+	f(`foo and (bar or -*)`, `foo bar`)
+	f(`foo and (bar or !*) and -*`, `!*`)
+	f(`foo or (!* or (baz and (x and -*)))`, `foo`)
 }
 
 func TestParseQuery_OptimizeStreamFilters(t *testing.T) {
@@ -1478,12 +1574,21 @@ func TestParseFilterPrefix(t *testing.T) {
 			if prefixExpected != "" {
 				t.Fatalf("expecting non-empty prefix %q", prefixExpected)
 			}
+		case *filterNoMatch:
+			if fieldNameExpected != "" {
+				t.Fatalf("expecting non-empty fieldName %q", fieldNameExpected)
+			}
+			if prefixExpected != "" {
+				t.Fatalf("expecting non-empty prefix %q", prefixExpected)
+			}
 		default:
-			t.Fatalf("unexpected filter type; got %T; want *filterPrefix or *filterNoop; filter: %s", q.f, q.f)
+			t.Fatalf("unexpected filter type; got %T; want *filterPrefix, *filterNoop or *filterNoMatch; filter: %s", q.f, q.f)
 		}
 	}
 
 	f(`*`, ``, ``)
+	f(`-*`, ``, ``)
+	f(`!*`, ``, ``)
 	f(`f:*`, `f`, ``)
 	f(`""*`, ``, ``)
 	f(`foo*`, `_msg`, `foo`)
@@ -1792,9 +1897,15 @@ func TestParseQuery_Success(t *testing.T) {
 	f(`''`, `""`)
 
 	// reserved functions
+	f("contains_string", `"contains_string"`)
+	f("contains_string:a", `"contains_string":a`)
+	f("a:contains_string", `a:"contains_string"`)
 	f("eq_field", `"eq_field"`)
 	f("eq_field:a", `"eq_field":a`)
 	f("a:eq_field", `a:"eq_field"`)
+	f("eq_string", `"eq_string"`)
+	f("eq_string:a", `"eq_string":a`)
+	f("a:eq_string", `a:"eq_string"`)
 	f("le_field", `"le_field"`)
 	f("le_field:a", `"le_field":a`)
 	f("a:le_field", `a:"le_field"`)
@@ -1896,6 +2007,26 @@ func TestParseQuery_Success(t *testing.T) {
 	f(`a:-eq_field(b)`, `!a:eq_field(b)`)
 	f(`*:eq_field(foo)`, `"*":eq_field(foo)`)
 	f(`a*:eq_field(foo)`, `"a*":eq_field(foo)`)
+
+	// eq_string filter
+	f("eq_string(foo,bar)", "!*")
+	f("eq_string(foo,bar,foo)", "*")
+	f("-eq_string(a, b)", `*`)
+	f("-eq_string(a, a)", `!*`)
+	f(`a:eq_string('b', x, "c")`, "!*")
+	f(`a:eq_string('b',a, "b", c)`, "*")
+	f(`*:eq_string(foo, bar)`, `!*`)
+	f(`*:eq_string(foo, foo)`, `*`)
+
+	// contains_string filter
+	f("contains_string(foo,bar)", "!*")
+	f("contains_string(foo,bar,'o')", "*")
+	f("-contains_string(a, b)", `*`)
+	f("-contains_string(xab, a)", `!*`)
+	f(`a:contains_string('b', x, "c")`, "!*")
+	f(`a:contains_string('xb',a, "b", c)`, "*")
+	f(`*:contains_string(foo, bar)`, `!*`)
+	f(`*:contains_string(foo, fo)`, `*`)
 
 	// le_field filter
 	f("le_field(foo)", "le_field(foo)")
@@ -2981,6 +3112,24 @@ func TestParseQuery_Failure(t *testing.T) {
 	f(`eq_field(*)`)
 	f(`eq_field(foo*)`)
 
+	// invalid eq_string
+	f(`eq_string(`)
+	f(`eq_string(foo)`)
+	f(`eq_string(*,x)`)
+	f(`eq_string(a*,x)`)
+	f(`eq_string(x,*)`)
+	f(`eq_string(x,a*)`)
+	f(`eq_string(foo*)`)
+
+	// invalid contains_string
+	f(`contains_string(`)
+	f(`contains_string(foo)`)
+	f(`contains_string(*,x)`)
+	f(`contains_string(a*,x)`)
+	f(`contains_string(x,*)`)
+	f(`contains_string(x,a*)`)
+	f(`contains_string(foo*)`)
+
 	// invalid le_field
 	f(`le_field(`)
 	f(`le_field(foo bar)`)
@@ -4027,123 +4176,6 @@ func TestQueryGetFilterTimeRange(t *testing.T) {
 	f("_time:2024-05-31Z _time:day_range[08:00, 16:00]", 1717113600000000000, 1717199999999999999)
 }
 
-func TestQueryGetTimeSortedNResultsQuery_Success(t *testing.T) {
-	f := func(qStr, qOptExpected string, offsetExpected, limitExpected uint64, isDescExpected bool) {
-		t.Helper()
-
-		q, err := ParseQuery(qStr)
-		if err != nil {
-			t.Fatalf("cannot parse [%s]: %s", qStr, err)
-		}
-		qOpt, offset, limit, isDesc := q.GetTimeSortedNResultsQuery()
-		if qOpt == nil {
-			t.Fatalf("unexpected nil qOpt")
-		}
-		qOptStr := qOpt.String()
-		if qOptStr != qOptExpected {
-			t.Fatalf("unexpected qOptStr; got %q; want %q", qOptStr, qOptExpected)
-		}
-		if offset != offsetExpected {
-			t.Fatalf("unexpected offset; got %d; want %d", offset, offsetExpected)
-		}
-		if limit != limitExpected {
-			t.Fatalf("unexpected limit; got %d; want %d", limit, limitExpected)
-		}
-		if isDesc != isDescExpected {
-			t.Fatalf("unexpected isDesc; got %v; want %v", isDesc, isDescExpected)
-		}
-	}
-
-	f("* | sort (_time) desc limit 10", "*", 0, 10, true)
-	f("* | sort (_time) desc offset 5 limit 10", "*", 5, 10, true)
-	f("* | sort (_time) desc limit 5 offset 10", "*", 10, 5, true)
-	f("* | sort by (_time desc) limit 20", "*", 0, 20, true)
-	f("_time:5m error | format 'x' as y | sort by (_time desc) | limit 30", "_time:5m error | format x as y", 0, 30, true)
-	f("* | fields _time, x | sort (_time desc) limit 5", "* | fields _time, x", 0, 5, true)
-	f("* | delete x, y* | sort (_time desc) limit 5", "* | delete x, y*", 0, 5, true)
-
-	// fields pipe after the sort pipe
-	f("* | sort (_time desc) limit 5 | fields _time, x", "* | fields _time, x", 0, 5, true)
-
-	// delete pipe after the sort pipe
-	f("* | sort (_time desc) limit 5 | delete x, y*", "* | delete x, y*", 0, 5, true)
-
-	// multiple keep and rm pipes
-	f("* | sort (_time desc) limit 5 | keep _time, x | delete x", "* | fields _time, x | delete x", 0, 5, true)
-
-	// first pipe
-	f(`* | first 10 (_time desc)`, `*`, 0, 10, true)
-
-	// last pipe
-	f(`* | last 10 (_time)`, `*`, 0, 10, true)
-
-	// test asc direction
-	f("* | sort (_time) limit 10", "*", 0, 10, false)
-	f("* | sort (_time) asc limit 10", "*", 0, 10, false)
-	f("* | sort (_time desc) desc limit 10", "*", 0, 10, false)
-	f(`* | first 10 (_time)`, `*`, 0, 10, false)
-	f(`* | last 10 (_time desc)`, `*`, 0, 10, false)
-}
-
-func TestQueryGetTimeSortedNResultsQuery_Failure(t *testing.T) {
-	f := func(qStr string) {
-		t.Helper()
-
-		q, err := ParseQuery(qStr)
-		if err != nil {
-			t.Fatalf("cannot parse [%s]: %s", qStr, err)
-		}
-		qOpt, offset, limit, _ := q.GetTimeSortedNResultsQuery()
-		if qOpt != nil {
-			t.Fatalf("unexpected non-nil qOpt: [%s]", qOpt)
-		}
-		if offset != 0 {
-			t.Fatalf("unexpected offset; got %d; want 0", offset)
-		}
-		if limit != 0 {
-			t.Fatalf("unexpected limit; got %d; want 0", limit)
-		}
-	}
-
-	// No 'sort' pipe at the end
-	f("*")
-	f("foo")
-	f("foo | count()")
-	f("* | sort by (_time desc) | count()")
-
-	// sort by non-_time field
-	f("foo | sort by (x desc)")
-
-	// sort by multiple fields
-	f("* | sort (_time desc, x)")
-
-	// missing limit
-	f("* | sort (_time desc)")
-
-	// unexpected rank
-	f("* | sort (_time desc) limit 5 rank foo")
-
-	// unexpected partition
-	f("* | sort (_time desc) limit 5 partition by (x)")
-
-	// preceding pipes cannot be used for returning N results sorted by _time
-	f("* | stats by (_time:hour) count() y | sort (_time desc) limit 5")
-
-	// missing _time field before the sort pipe
-	f("* | rm _time | sort (_time desc) limit 5")
-	f("* | keep x, y | sort (_time desc) limit 5")
-
-	// missing _time field after the sort pipe
-	f("* | sort (_time desc) limit 5 | keep x")
-	f("* | sort (_time desc) limit 5 | rm _time, x")
-
-	// first with sort by foo additionally to _time
-	f("* | first 10 (_time desc, foo)")
-
-	// last with sort by foo additionally to _time
-	f("* | last 10 (_time, foo)")
-}
-
 func TestQueryCanReturnTimeSortedNResults(t *testing.T) {
 	f := func(qStr string, resultExpected bool) {
 		t.Helper()
@@ -4225,7 +4257,7 @@ func TestQueryCanReturnTimeSortedNResults(t *testing.T) {
 	f("* | split ' '", true)
 	f("* | stats count()", false)
 	f("* | stream_context before 10 after 20", false)
-	f("* | time_add 1h", true)
+	f("* | time_add 1h", false)
 	f("* | top 5 by (x)", false)
 	f("* | total_stats count()", false)
 	f("* | union (x)", false)
@@ -4428,7 +4460,6 @@ func TestQueryGetStatsLabelsAddGroupingByTime_Success(t *testing.T) {
 	f("* | replace ('foo', 'bar') | count() x", nsecsPerDay, 0, []string{"_time"}, `* | replace (foo, bar) | stats by (_time:86400000000000) count(*) as x`)
 	f("* | replace_regexp ('foo', 'bar') | count() x", nsecsPerDay, 0, []string{"_time"}, `* | replace_regexp (foo, bar) | stats by (_time:86400000000000) count(*) as x`)
 	f("* | split 'foo' | count() x", nsecsPerDay, 0, []string{"_time"}, `* | split foo | stats by (_time:86400000000000) count(*) as x`)
-	f("* | time_add 1h | count() x", nsecsPerDay, 0, []string{"_time"}, `* | time_add 1h | stats by (_time:86400000000000) count(*) as x`)
 	f("* | unpack_json x | count() x", nsecsPerDay, 0, []string{"_time"}, `* | unpack_json from x | stats by (_time:86400000000000) count(*) as x`)
 	f("* | unpack_logfmt x | count() x", nsecsPerDay, 0, []string{"_time"}, `* | unpack_logfmt from x | stats by (_time:86400000000000) count(*) as x`)
 	f("* | unpack_syslog x | count() x", nsecsPerDay, 0, []string{"_time"}, `* | unpack_syslog from x | stats by (_time:86400000000000) count(*) as x`)
@@ -4521,6 +4552,7 @@ func TestQueryGetStatsLabelsAddGroupingByTime_Failure(t *testing.T) {
 	f("* | sample 10 | count()")
 	f("* | sort by (x) | count()")
 	f("* | stream_context before 10 after 20 | count()")
+	f("* | time_add 1h | count()")
 	f("* | top 5 by (x) | count()")
 	f("* | union (x) | count()")
 	f("* | uniq (x) | count()")
@@ -5174,6 +5206,18 @@ func TestFilterMatchRow(t *testing.T) {
 	f(`a:eq_field(b)`, `foo=bar a=x`, false)
 	f(`a:eq_field(b)`, `foo=bar b=x a=x`, true)
 	f(`a:eq_field(b)`, `foo=bar b=x a=y`, false)
+
+	// eq_string filter
+	f(`a:eq_string("foo","bar")`, `x=y a=b`, false)
+	f(`a:eq_string("foo","bar",baz)`, `x=y a=b`, false)
+	f(`a:eq_string("foo","foo")`, `x=y a=b`, true)
+	f(`a:eq_string("foo",bar,"foo",baz)`, `x=y a=b`, true)
+
+	// contains_string filter
+	f(`a:contains_string("foo","bar")`, `x=y a=b`, false)
+	f(`a:contains_string("foo","bar",baz)`, `x=y a=b`, false)
+	f(`a:contains_string("foo","oo")`, `x=y a=b`, true)
+	f(`a:contains_string("foo",bar,"o",baz)`, `x=y a=b`, true)
 
 	// equals_common_case filter
 	f(`a:equals_common_case(Error)`, `q=w`, false)
