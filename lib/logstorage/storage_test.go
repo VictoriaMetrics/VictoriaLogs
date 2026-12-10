@@ -395,6 +395,54 @@ func TestStorageProcessDeleteTask(t *testing.T) {
 	s.MustClose()
 }
 
+func TestStorageProcessDeleteTaskKeepsLogsAfterTaskStart(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+
+	cfg := &StorageConfig{
+		Retention: 30 * 24 * time.Hour,
+	}
+	s := MustOpenStorage(t.TempDir(), cfg)
+
+	tenantIDs := []TenantID{
+		{
+			AccountID: 123,
+			ProjectID: 456,
+		},
+	}
+
+	taskStartTime := time.Now().UnixNano() - int64(time.Hour)
+
+	// Store a log just before the task start time and a log just after it.
+	lr := GetLogRows([]string{"host"}, nil, nil, nil, "")
+	lr.MustAdd(tenantIDs[0], taskStartTime-int64(time.Second), []Field{{Name: "host", Value: "host-1"}, {Name: "row_id", Value: "before"}}, -1)
+	lr.MustAdd(tenantIDs[0], taskStartTime+int64(time.Second), []Field{{Name: "host", Value: "host-1"}, {Name: "row_id", Value: "after"}}, -1)
+	s.MustAddRows(lr)
+	PutLogRows(lr)
+	s.DebugFlush()
+
+	now := time.Now().UnixNano()
+	check := func(qStr string, resultsExpected []string) {
+		t.Helper()
+		checkQueryResults(t, s, now, tenantIDs, qStr, nil, resultsExpected)
+	}
+
+	check(`host:=host-1 | stats count(*) as rows`, []string{`{"rows":"2"}`})
+
+	dt := newDeleteTask("task_id_after_start", taskStartTime, tenantIDs, `host:=host-1`)
+	for !s.processDeleteTask(ctx, dt) {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// The delete task must delete only the logs up to its start time.
+	// Logs with later timestamps must be kept.
+	check(`row_id:=before | stats count(*) as rows`, []string{`{"rows":"0"}`})
+	check(`row_id:=after | stats count(*) as rows`, []string{`{"rows":"1"}`})
+
+	s.MustClose()
+}
+
 func TestStorageProcessDeleteTaskRelativeTimeUsesTaskStartTime(t *testing.T) {
 	t.Parallel()
 
