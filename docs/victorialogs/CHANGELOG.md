@@ -23,6 +23,8 @@ according to the following docs:
 
 ## tip
 
+* FEATURE: [alerts](https://github.com/VictoriaMetrics/VictoriaLogs/blob/master/deployment/docker/rules): add the `ProcessNearMaxMapCount` alerting rule, which fires when the number of memory-mapped files gets close to the `vm.max_map_count` limit. VictoriaLogs crashes with the `cannot mmap` error when the limit is reached. See [#1991](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1991).
+
 ## [v1.56.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.56.0)
 
 Released at 2026-12-11
