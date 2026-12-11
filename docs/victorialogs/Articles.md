@@ -33,6 +33,7 @@ Kubernetes Deployment and Production:
 * [Kubernetes Monitoring - A Complete Solution, Part 9: Talos Linux System Logs with VictoriaLogs and Vector](https://medium.com/@ryanjjacobs/kubernetes-monitoring-a-complete-solution-part-9-talos-linux-system-logs-with-victorialogs-and-65c1f1e44a23)
 * [VictoriaMetrics: migrating VMSingle and VictoriaLogs data between Kubernetes clusters](https://itnext.io/victoriametrics-migrating-vmsingle-and-victorialogs-data-between-kubernetes-clusters-23d0cba27cda)
 * [VictoriaLogs single server k8s setup gotchas](https://davidhernandez21.github.io/posts/Victorialogs-k8s-stack-gotchas/)
+* [Building HA VictoriaLogs at Hepsiburada: Architecture Decisions, Setup, and Lessons Learned](https://medium.com/@m.emirhanaydin/victorialogs-ile-ha-log-altyap%C4%B1s%C4%B1-kurdum-mimari-kararlar-kurulum-ve-yolda-kar%C5%9F%C4%B1la%C5%9Ft%C4%B1%C4%9F%C4%B1m-sorunlar-34b142497e3f)
 
 Integration and Data Collection:
 
@@ -51,6 +52,7 @@ Grafana and Visualization:
 
 * [VictoriaLogs: a Grafana dashboard for AWS VPC Flow Logs - migrating from Grafana Loki](https://itnext.io/victorialogs-a-grafana-dashboard-for-aws-vpc-flow-logs-migrating-from-grafana-loki-c0cc0f1c3186)
 * [VictoriaLogs: creating Recording Rules with VMAlert](https://itnext.io/victorialogs-creating-recording-rules-with-vmalert-f606c2b94c5e)
+* [We Rebuilt Kibana Discover and OpenSearch Alerting for VictoriaLogs as Grafana Plugins](https://medium.com/@m.emirhanaydin/we-rebuilt-kibana-discover-and-opensearch-alerting-for-victorialogs-as-grafana-plugins-246080ab5227)
 
 Architecture and Technical Deep Dives:
 
