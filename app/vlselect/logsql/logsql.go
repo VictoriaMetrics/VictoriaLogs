@@ -1273,15 +1273,15 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 				httpserver.Errorf(w, r, "cannot obtain field names for returning query results in csv format: %s", err)
 				return
 			}
+			if len(fieldNames) == 0 {
+				writeResponseHeadersOnce()
+				return
+			}
 			fields = make([]string, len(fieldNames))
 			for i, fieldName := range fieldNames {
 				fields[i] = fieldName.Value
 			}
 			sort.Strings(fields)
-			if len(fields) == 0 {
-				writeResponseHeadersOnce()
-				return
-			}
 			ca.q.AddPipeFields(fields)
 		}
 		csvHeader = appendCSVLine(nil, fields)
