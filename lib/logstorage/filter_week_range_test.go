@@ -45,4 +45,7 @@ func TestFilterWeekRange(t *testing.T) {
 
 	ft = newFilterWeekRange(time.Friday, time.Friday, 1*nsecsPerHour, "")
 	testFilterMatchForTimestamps(t, timestamps, ft, nil)
+
+	ft = newFilterWeekRange(time.Friday, time.Monday, 0, "")
+	testFilterMatchForTimestamps(t, timestamps, ft, nil)
 }

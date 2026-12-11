@@ -27,9 +27,9 @@ func (fn *filterNoMatch) matchRow(fields []Field) bool {
 }
 
 func (fn *filterNoMatch) applyToBlockResult(_ *blockResult, bm *bitmap) {
-	bm.reset()
+	bm.resetBits()
 }
 
 func (fn *filterNoMatch) applyToBlockSearch(_ *blockSearch, bm *bitmap) {
-	bm.reset()
+	bm.resetBits()
 }

@@ -378,6 +378,16 @@ These metrics follow the Prometheus exposition format and can be used for monito
 
 **Description:** Filesystem metadata for the storage path. The value is always 1. This metric helps identify filesystem-specific issues during troubleshooting.
 
+### vm_mmapped_files
+**Type:** Gauge
+
+**Description:** The number of files currently memory-mapped by VictoriaLogs. When it gets close to `vm_max_map_count`, VictoriaLogs may stop with the `cannot mmap` error, since other memory mappings of the process count towards the same limit.
+
+### vm_max_map_count
+**Type:** Gauge
+
+**Description:** The per-process limit on memory-mapped areas (`/proc/sys/vm/max_map_count`). Only exposed on Linux. Compare it with `vm_mmapped_files` in order to detect when the limit is about to be reached.
+
 ### vl_free_disk_space_bytes
 **Type:** Gauge
 
@@ -427,6 +437,19 @@ These metrics follow the Prometheus exposition format and can be used for monito
 - `addr`: storage node address
 
 **Description:** Remote storage node availability status where 1 means reachable and 0 means unreachable. Becomes 0 when send errors occur and temporarily disabled for 10 seconds, returns to 1 when successful requests resume. Cluster health monitoring.
+
+### vl_insert_remote_concurrency_limit_reached_total
+**Type:** Counter
+
+**Labels:**
+- `addr`: storage node address
+
+**Description:** Data ingestion requests rejected because the storage node reached the concurrency limit set by `-insert.concurrency`. Rejected requests are re-routed to other storage nodes. Growing values on a single node indicate the node is slower than the rest of the cluster.
+
+### vl_insert_remote_send_queue_full_total
+**Type:** Counter
+
+**Description:** The number of times `vlinsert` waits because the queue of data to be sent to storage nodes is full. The queue holds up to `-insert.concurrency` data blocks per storage node. Growing values indicate storage nodes cannot keep up with the incoming logs.
 
 ### vl_select_remote_send_errors_total
 **Type:** Counter

@@ -151,9 +151,7 @@ func (pup *pipeUnpackProcessor) writeBlock(workerID uint, br *blockResult) {
 
 	bm := &shard.bm
 	if pup.iff != nil {
-		bm.init(br.rowsLen)
-		bm.setBits()
-		pup.iff.f.applyToBlockResult(br, bm)
+		applyFilterToBlockResult(pup.iff.f, br, bm)
 		if bm.isZero() {
 			pup.ppNext.writeBlock(workerID, br)
 			return

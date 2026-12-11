@@ -1,5 +1,5 @@
-# github.com/VictoriaMetrics/VictoriaMetrics v1.157.1-0.20261202172409-c75a237ad22c
-## explicit; go 1.27.4
+# github.com/VictoriaMetrics/VictoriaMetrics v1.158.1-0.20261209115705-6ab91d8f86f9
+## explicit; go 1.27.5
 github.com/VictoriaMetrics/VictoriaMetrics/lib/appmetrics
 github.com/VictoriaMetrics/VictoriaMetrics/lib/atomicutil
 github.com/VictoriaMetrics/VictoriaMetrics/lib/blockcache

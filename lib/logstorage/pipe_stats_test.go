@@ -119,6 +119,22 @@ func TestPipeStats(t *testing.T) {
 		},
 	})
 
+	// negated eq_string() filter, which never matches
+	f(`stats count() if (not eq_string("foo", "bar")) rows, count() if (eq_string("foo", "bar")) rows2`, [][]Field{
+		{
+			{"_msg", `abc`},
+			{"a", `2`},
+		},
+		{
+			{"a", `1`},
+		},
+	}, [][]Field{
+		{
+			{"rows", "2"},
+			{"rows2", "0"},
+		},
+	})
+
 	// switch
 	f("stats count() switch (case (a:2) rows2, default other), count() total, sum(a) sum_a", [][]Field{
 		{

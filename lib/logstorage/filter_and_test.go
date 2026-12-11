@@ -79,6 +79,9 @@ func TestFilterAnd(t *testing.T) {
 	// intersection with star filter
 	f(`* AND foo:abc*`, []int{2, 6})
 	f(`-* AND foo:abc*`, nil)
+
+	// negation of AND with `!*` filter
+	f(`-(foo:abc* AND !*)`, []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9})
 }
 
 func TestGetCommonTokensForAndFilters(t *testing.T) {
