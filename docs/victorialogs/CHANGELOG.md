@@ -24,6 +24,7 @@ according to the following docs:
 ## tip
 
 * FEATURE: [alerts](https://github.com/VictoriaMetrics/VictoriaLogs/blob/master/deployment/docker/rules): add the `ProcessNearMaxMapCount` alerting rule, which fires when the number of memory-mapped files gets close to the `vm.max_map_count` limit. VictoriaLogs crashes with the `cannot mmap` error when the limit is reached. See [#1991](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1991).
+* FEATURE: [dashboards/single](https://grafana.com/grafana/dashboards/22084) and [dashboards/cluster](https://grafana.com/grafana/dashboards/23274): add the `Memory-mapped files` panel to the `Resource usage` section. The panel shows the number of memory-mapped files and the `vm.max_map_count` limit. See [#1991](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1991).
 
 ## [v1.56.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.56.0)
 
