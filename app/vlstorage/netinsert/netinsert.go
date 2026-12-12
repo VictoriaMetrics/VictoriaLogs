@@ -53,6 +53,64 @@ type Storage struct {
 	sendCancel context.CancelFunc
 
 	wg sync.WaitGroup
+
+	// inflight tracks the data blocks taken from storage nodes until they are sent, so DebugFlush can wait for them.
+	inflight inflightBlocks
+}
+
+// inflightBlocks counts the data blocks being sent to storage nodes by the generation they were taken in.
+type inflightBlocks struct {
+	mu     sync.Mutex
+	cond   *sync.Cond
+	gen    uint64
+	counts map[uint64]int
+}
+
+func (ib *inflightBlocks) init() {
+	ib.cond = sync.NewCond(&ib.mu)
+	ib.counts = make(map[uint64]int)
+}
+
+// add registers a data block, which is about to be sent, and returns its generation for done.
+func (ib *inflightBlocks) add() uint64 {
+	ib.mu.Lock()
+	gen := ib.gen
+	ib.counts[gen]++
+	ib.mu.Unlock()
+	return gen
+}
+
+// done marks the data block registered with the given gen as sent or dropped.
+func (ib *inflightBlocks) done(gen uint64) {
+	ib.mu.Lock()
+	ib.counts[gen]--
+	if ib.counts[gen] == 0 {
+		delete(ib.counts, gen)
+		ib.cond.Broadcast()
+	}
+	ib.mu.Unlock()
+}
+
+// wait waits until the data blocks registered before the call are sent or dropped.
+//
+// It doesn't wait for the data blocks registered after the call, so it returns under continuous ingestion.
+func (ib *inflightBlocks) wait() {
+	ib.mu.Lock()
+	gen := ib.gen
+	ib.gen++
+	for ib.hasBlocksLocked(gen) {
+		ib.cond.Wait()
+	}
+	ib.mu.Unlock()
+}
+
+func (ib *inflightBlocks) hasBlocksLocked(maxGen uint64) bool {
+	for gen := range ib.counts {
+		if gen <= maxGen {
+			return true
+		}
+	}
+	return false
 }
 
 type storageNode struct {
@@ -163,16 +221,13 @@ func (sn *storageNode) flushPendingData(force bool) {
 		return
 	}
 
-	pendingData := sn.grabPendingDataForFlushLocked()
+	pendingData, gen := sn.grabPendingDataForFlushLocked()
 	sn.pendingDataMu.Unlock()
 
-	sn.mustSendInsertRequest(pendingData)
+	sn.mustSendInsertRequest(pendingData, gen)
 }
 
-func (sn *storageNode) debugFlush() {
-	// Send pending samples to sn.
-	sn.flushPendingData(true)
-
+func (sn *storageNode) forceFlush() {
 	// Instruct sn to convert the received samples into searchable parts.
 	if err := sn.doRequest("/internal/force_flush", nil); err != nil {
 		logger.Errorf("cannot convert pending samples into searchable parts: %s", err)
@@ -192,9 +247,10 @@ func (sn *storageNode) addRow(r *logstorage.InsertRow) {
 	}
 
 	var pendingData *bytesutil.ByteBuffer
+	var gen uint64
 	sn.pendingDataMu.Lock()
 	if sn.pendingData.Len()+len(b) > maxInsertBlockSize {
-		pendingData = sn.grabPendingDataForFlushLocked()
+		pendingData, gen = sn.grabPendingDataForFlushLocked()
 	}
 	sn.pendingData.MustWrite(b)
 	sn.pendingDataMu.Unlock()
@@ -203,7 +259,7 @@ func (sn *storageNode) addRow(r *logstorage.InsertRow) {
 	bbPool.Put(bb)
 
 	if pendingData != nil {
-		sn.mustSendInsertRequest(pendingData)
+		sn.mustSendInsertRequest(pendingData, gen)
 	}
 }
 
@@ -211,7 +267,8 @@ var bbPool bytesutil.ByteBufferPool
 
 var sendQueueFull = metrics.NewCounter(`vl_insert_remote_send_queue_full_total`)
 
-func (sn *storageNode) grabPendingDataForFlushLocked() *bytesutil.ByteBuffer {
+// grabPendingDataForFlushLocked returns the pending data and its generation, which must be passed to mustSendInsertRequest.
+func (sn *storageNode) grabPendingDataForFlushLocked() (*bytesutil.ByteBuffer, uint64) {
 	sn.pendingDataLastFlush = time.Now()
 	pendingData := sn.pendingData
 
@@ -223,13 +280,17 @@ func (sn *storageNode) grabPendingDataForFlushLocked() *bytesutil.ByteBuffer {
 		sn.pendingData = <-sn.s.pendingDataBuffers
 	}
 
-	return pendingData
+	// Register the data block while pendingDataMu is held, so DebugFlush, which flushes sn after taking pendingDataMu, waits for it.
+	gen := sn.s.inflight.add()
+
+	return pendingData, gen
 }
 
-func (sn *storageNode) mustSendInsertRequest(pendingData *bytesutil.ByteBuffer) {
+func (sn *storageNode) mustSendInsertRequest(pendingData *bytesutil.ByteBuffer, gen uint64) {
 	defer func() {
 		pendingData.Reset()
 		sn.s.pendingDataBuffers <- pendingData
+		sn.s.inflight.done(gen)
 	}()
 
 	err := sn.sendInsertRequest(pendingData)
@@ -371,6 +432,7 @@ func NewStorage(addrs []string, authCfgs []*promauth.Config, isTLSs []bool, conc
 		stopCh:             make(chan struct{}),
 	}
 	s.sendCtx, s.sendCancel = context.WithCancel(context.Background())
+	s.inflight.init()
 
 	sns := make([]*storageNode, len(addrs))
 	for i, addr := range addrs {
@@ -414,9 +476,22 @@ func (s *Storage) MustStop() {
 
 // DebugFlush flushes pending samples to s, so they become visible for querying.
 func (s *Storage) DebugFlush() {
+	// Send the pending data to storage nodes.
 	var wg sync.WaitGroup
 	for _, sn := range s.sns {
-		wg.Go(sn.debugFlush)
+		wg.Go(func() {
+			sn.flushPendingData(true)
+		})
+	}
+	wg.Wait()
+
+	// Wait for the data blocks, which were already being sent by other goroutines.
+	// They may be re-routed to any storage node, so force_flush is sent to all the nodes after that.
+	// See https://github.com/VictoriaMetrics/VictoriaLogs/issues/2026
+	s.inflight.wait()
+
+	for _, sn := range s.sns {
+		wg.Go(sn.forceFlush)
 	}
 	wg.Wait()
 }

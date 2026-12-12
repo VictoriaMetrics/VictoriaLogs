@@ -204,3 +204,104 @@ func TestStorageReroutesDataFromUnresponsiveNode(t *testing.T) {
 		t.Fatalf("unexpected number of insert requests received by the healthy node; got %d; want 1", n)
 	}
 }
+
+func TestStorageDebugFlushWaitsForInFlightData(t *testing.T) {
+	// The first insert request blocks until the test releases it, as if it were still on its way to the storage node.
+	releaseCh := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() {
+		releaseOnce.Do(func() { close(releaseCh) })
+	}
+	reachedCh := make(chan struct{}, 1)
+	forceFlushCh := make(chan struct{}, 1)
+	var insertRequests, insertsDone, insertsDoneAtForceFlush atomic.Int64
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/internal/insert":
+			if insertRequests.Add(1) == 1 {
+				reachedCh <- struct{}{}
+				<-releaseCh
+			}
+			insertsDone.Add(1)
+		case "/internal/force_flush":
+			insertsDoneAtForceFlush.Store(insertsDone.Load())
+			select {
+			case forceFlushCh <- struct{}{}:
+			default:
+			}
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ts.Close()
+
+	ac, err := (&promauth.Options{}).NewConfig()
+	if err != nil {
+		t.Fatalf("cannot create auth config: %s", err)
+	}
+	addr := strings.TrimPrefix(ts.URL, "http://")
+	s := NewStorage([]string{addr}, []*promauth.Config{ac}, []bool{false}, 2, true, 5*time.Second)
+	defer s.MustStop()
+	// Release the stuck request if the test fails before releasing it, so the deferred cleanup doesn't hang.
+	defer release()
+
+	newRow := func(size int) *logstorage.InsertRow {
+		return &logstorage.InsertRow{
+			Timestamp: 1,
+			Fields:    []logstorage.Field{{Name: "_msg", Value: strings.Repeat("x", size)}},
+		}
+	}
+
+	// The second row doesn't fit into the pending data block, so the first row is sent in a separate block,
+	// which gets stuck at the storage node. The background flusher may send the first block instead.
+	s.AddRow(0, newRow(maxInsertBlockSize/2+1))
+	addDone := make(chan struct{})
+	go func() {
+		s.AddRow(0, newRow(maxInsertBlockSize/2+1))
+		close(addDone)
+	}()
+	select {
+	case <-reachedCh:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for the first data block to reach the storage node")
+	}
+
+	// Wait until the second row is ingested: it is either pending, or already sent by the background flusher.
+	sn := s.sns[0]
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		sn.pendingDataMu.Lock()
+		pending := sn.pendingData.Len()
+		sn.pendingDataMu.Unlock()
+		if pending > 0 || insertRequests.Load() >= 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for the second row to be ingested")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	flushDone := make(chan struct{})
+	go func() {
+		s.DebugFlush()
+		close(flushDone)
+	}()
+
+	// Release the stuck block once force_flush reaches the storage node, or after a while if it doesn't.
+	select {
+	case <-forceFlushCh:
+	case <-time.After(500 * time.Millisecond):
+	}
+	release()
+
+	select {
+	case <-flushDone:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("DebugFlush didn't return after the stuck data block was delivered")
+	}
+	<-addDone
+
+	if n := insertsDoneAtForceFlush.Load(); n != 2 {
+		t.Fatalf("force_flush reached the storage node after %d of 2 data blocks; it must be sent after all the data ingested before DebugFlush", n)
+	}
+}
