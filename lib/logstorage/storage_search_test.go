@@ -796,6 +796,20 @@ func TestStorageRunQuery(t *testing.T) {
 			},
 		})
 	})
+	t.Run("_time-copies-in-pipes-rebuilding-blocks", func(t *testing.T) {
+		ts := string(marshalTimestampRFC3339NanoString(nil, baseTimestamp))
+		f(t, `stream-id:2 tenant.id:5 "log message 0 at block 0" | rename _time as x | split " " from _msg as p | keep x`, [][]Field{
+			{
+				{"x", ts},
+			},
+		})
+		f(t, `stream-id:2 tenant.id:5 "log message 0 at block 0" | cp _time x | format '<missing>' as y | drop_empty_fields | keep _time, x`, [][]Field{
+			{
+				{"_time", ts},
+				{"x", ts},
+			},
+		})
+	})
 	t.Run("_stream_id-filter", func(t *testing.T) {
 		f(t, `_stream_id:in(tenant.id:2 | fields _stream_id) | stats count() rows`, [][]Field{
 			{

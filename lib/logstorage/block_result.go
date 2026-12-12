@@ -327,13 +327,38 @@ func (br *blockResult) mustInitFromRows(rows [][]Field) {
 //
 // The br is valid only until rcs are modified.
 func (br *blockResult) setResultColumns(rcs []resultColumn, rowsLen int) {
+	br.setResultColumnsWithTimestamps(rcs, rowsLen, -1, nil)
+}
+
+// setResultColumnsWithTimestamps is like setResultColumns, but it adds rcs[timeIdx] as a _time column with the given timestamps.
+//
+// The values of rcs[timeIdx] are ignored. timeIdx may be -1 if rcs has no _time column.
+func (br *blockResult) setResultColumnsWithTimestamps(rcs []resultColumn, rowsLen, timeIdx int, timestamps []int64) {
 	br.reset()
 
 	br.rowsLen = rowsLen
 
 	for i := range rcs {
-		br.addResultColumn(rcs[i])
+		if i != timeIdx {
+			br.addResultColumn(rcs[i])
+			continue
+		}
+		if getResultColumnIdxByName(rcs[i+1:], "_time") >= 0 {
+			// The _time column is overwritten by the next column with the same name.
+			continue
+		}
+		br.timestampsBuf = append(br.timestampsBuf[:0], timestamps...)
+		br.addTimeColumn()
 	}
+}
+
+func getResultColumnIdxByName(rcs []resultColumn, name string) int {
+	for i := range rcs {
+		if rcs[i].name == name {
+			return i
+		}
+	}
+	return -1
 }
 
 func (br *blockResult) addResultColumnFloat64(rc resultColumn, minValue, maxValue float64) {
