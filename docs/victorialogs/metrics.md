@@ -30,6 +30,7 @@ These metrics follow the Prometheus exposition format and can be used for monito
 - [Concurrency and Resource Metrics](https://docs.victoriametrics.com/victorialogs/metrics/#concurrency-and-resource-metrics)
 - [Stream and Index Metrics](https://docs.victoriametrics.com/victorialogs/metrics/#stream-and-index-metrics)
 - [System Resource Metrics](https://docs.victoriametrics.com/victorialogs/metrics/#system-resource-metrics)
+- [Object Storage Metrics](https://docs.victoriametrics.com/victorialogs/metrics/#object-storage-metrics)
 - [Cluster Remote Operation Metrics](https://docs.victoriametrics.com/victorialogs/metrics/#cluster-remote-operation-metrics)
 - [Specialized Metrics](https://docs.victoriametrics.com/victorialogs/metrics/#specialized-metrics)
 - [Error and Network Metrics](https://docs.victoriametrics.com/victorialogs/metrics/#error-and-network-metrics)
@@ -87,7 +88,7 @@ These metrics follow the Prometheus exposition format and can be used for monito
 **Labels:**
 - `reason`: `debug`, `too_many_fields`, `too_big_timestamp`, `too_small_timestamp`
 
-**Description:** Log entries rejected for specific reasons. `debug` counts entries processed with `debug=1` (parsed but not stored). `too_many_fields` counts entries exceeding `-insert.maxFieldsPerLine`. `too_small_timestamp` counts entries older than `-retentionPeriod`. `too_big_timestamp` counts entries newer than `-futureRetention`.
+**Description:** Log entries rejected for specific reasons. `debug` counts entries processed with `debug=1` (parsed but not stored). `too_many_fields` counts entries exceeding `-insert.maxFieldsPerLine`. `too_small_timestamp` counts entries older than `-retentionPeriod` or `-maxBackfillAge`, and entries for partitions stored in [object storage](https://docs.victoriametrics.com/victorialogs/#object-storage). `too_big_timestamp` counts entries newer than `-futureRetention`.
 
 ### vl_insert_flush_duration_seconds
 **Type:** Summary
@@ -110,7 +111,7 @@ These metrics follow the Prometheus exposition format and can be used for monito
 **Labels:**
 - `type`: `storage`, `indexdb`
 
-**Description:** Current disk space used by log data and indexes. `storage` shows compressed log data across all storage tiers (inmemory + small + big parts). `indexdb` shows space used by search indexes for stream fields and log filtering.
+**Description:** Current local disk space used by log data and indexes. Data stored in [object storage](https://docs.victoriametrics.com/victorialogs/#object-storage) isn't included; see `vl_objectstorage_data_size_bytes`. `storage` shows compressed log data across all storage tiers (inmemory + small + big parts). `indexdb` shows space used by search indexes for stream fields and log filtering.
 
 ### vl_compressed_data_size_bytes
 **Type:** Gauge
@@ -134,7 +135,7 @@ These metrics follow the Prometheus exposition format and can be used for monito
 **Labels:**
 - `type`: `storage/inmemory`, `storage/small`, `storage/big`
 
-**Description:** Number of log entries in each storage tier. Shows data distribution: `inmemory` has fresh logs not yet written to disk, `small` has recently flushed data, `big` has data from completed merge operations.
+**Description:** Number of log entries in each storage tier. Partitions stored in [object storage](https://docs.victoriametrics.com/victorialogs/#object-storage) aren't included. Shows data distribution: `inmemory` has fresh logs not yet written to disk, `small` has recently flushed data, `big` has data from completed merge operations.
 
 ### vl_storage_parts
 **Type:** Gauge
@@ -420,6 +421,48 @@ These metrics follow the Prometheus exposition format and can be used for monito
 - `path`: storage directory
 
 **Description:** Storage write protection status where 1 means read-only mode and 0 means normal operation. Automatically set to 1 when free disk space falls below `-storage.minFreeDiskSpaceBytes` to prevent disk exhaustion.
+
+## Object Storage Metrics
+
+These metrics are related to [object storage](https://docs.victoriametrics.com/victorialogs/#object-storage).
+
+### vm_objectstorage_cache_hits_total
+**Type:** Counter
+
+**Description:** Reads of data stored in object storage, which were served from the local cache at `-offload.cache.path`.
+
+### vm_objectstorage_cache_misses_total
+**Type:** Counter
+
+**Description:** Reads of data stored in object storage, which needed downloading the data from object storage. A high rate of misses compared to hits means that queries often read data, which isn't in the cache, so they are slower.
+
+### vm_objectstorage_cache_evictions_total
+**Type:** Counter
+
+**Description:** Data dropped from the local cache because of the `-offload.cache.size` limit. A high rate together with a high rate of `vm_objectstorage_cache_misses_total` means that the cache is too small for the queried data.
+
+### vl_objectstorage_data_size_bytes
+**Type:** Gauge
+
+**Labels:**
+- `type`: `storage`, `indexdb`
+
+**Description:** Size of data stored in object storage. `storage` shows log data, `indexdb` shows indexes for [log streams](https://docs.victoriametrics.com/victorialogs/keyconcepts/#stream-fields). It is not included in `vl_data_size_bytes`, which shows only local disk usage.
+
+### vl_objectstorage_upload_rate_limit_reached_total
+**Type:** Counter
+
+**Description:** The number of times the upload to object storage was delayed because of the `-offload.maxUploadBytesPerSecond` limit. It is exposed only if the limit is set.
+
+### vm_objectstorage_conn_bytes_read_total
+**Type:** Counter
+
+**Description:** Bytes read from S3 over network connections, including response headers and TLS overhead. Can be used for estimating the S3 traffic costs.
+
+### vm_objectstorage_conn_bytes_written_total
+**Type:** Counter
+
+**Description:** Bytes written to S3 over network connections, including request headers and TLS overhead. Mostly the data uploaded when moving partitions to object storage.
 
 ## Cluster Remote Operation Metrics
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"sync"
@@ -14,8 +15,10 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/atomicutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/cgroup"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs/fsutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/memory"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
 	"github.com/VictoriaMetrics/metrics"
 )
 
@@ -80,6 +83,8 @@ type datadb struct {
 
 	// path is the path to the directory with log data
 	path string
+
+	remoteSizeBytes uint64
 
 	// flushInterval is interval for flushing the inmemory parts to disk
 	flushInterval time.Duration
@@ -216,6 +221,66 @@ func mustOpenDatadb(pt *partition, path string, flushInterval time.Duration) *da
 	ddb.startBackgroundWorkers()
 
 	return ddb
+}
+
+func mustReadRemotePartNames(objFS objectstorage.FS, datadbPath string, allDataFiles map[string]uint64) []string {
+	partsFile := path.Join(datadbPath, partsFilename)
+	if _, ok := allDataFiles[partsFilename]; !ok {
+		logger.Panicf("FATAL: cannot find data file %q", objFS.GetPath(partsFile))
+	}
+
+	data, err := objFS.ReadFile(partsFile)
+	if err != nil {
+		logger.Panicf("FATAL: cannot read data parts file %q: %s", objFS.GetPath(partsFile), err)
+	}
+	var partNames []string
+	if err := json.Unmarshal(data, &partNames); err != nil {
+		logger.Panicf("FATAL: cannot parse %q: %s", objFS.GetPath(partsFile), err)
+	}
+
+	if missing := getMissingRemoteParts(allDataFiles, partNames); len(missing) > 0 {
+		logger.Panicf("FATAL: parts %q are listed in %q, but are missing in object storage; ensure the object storage contents isn't corrupted; "+
+			"remove the missing parts from %q in order to restore access to the remaining data",
+			missing, objFS.GetPath(partsFile), objFS.GetPath(partsFile))
+	}
+	return partNames
+}
+
+func newRemoteDatadb(pt *partition, path string, remoteSizeBytes uint64) *datadb {
+	return &datadb{
+		pt:              pt,
+		path:            path,
+		remoteSizeBytes: remoteSizeBytes,
+		stopCh:          make(chan struct{}),
+	}
+}
+
+func (ddb *datadb) mustOpenRemoteParts(allDataFiles map[string]uint64, partNames []string) {
+	// Open parts in parallel in order to reduce the time needed for reading their metadata from object storage.
+	pws := make([]*partWrapper, len(partNames))
+	var wg sync.WaitGroup
+	concurrencyCh := fsutil.GetConcurrencyCh()
+	for i, partName := range partNames {
+		concurrencyCh <- struct{}{}
+		wg.Go(func() {
+			p := mustOpenRemotePart(ddb.pt, allDataFiles, ddb.path, partName)
+			pws[i] = newPartWrapper(p, nil, time.Time{})
+			<-concurrencyCh
+		})
+	}
+	wg.Wait()
+
+	var smallParts []*partWrapper
+	var bigParts []*partWrapper
+	for _, pw := range pws {
+		if pw.p.ph.CompressedSizeBytes > getMaxInmemoryPartSize() {
+			bigParts = append(bigParts, pw)
+		} else {
+			smallParts = append(smallParts, pw)
+		}
+	}
+	ddb.smallParts = smallParts
+	ddb.bigParts = bigParts
 }
 
 func (ddb *datadb) startBackgroundWorkers() {
@@ -894,6 +959,8 @@ type DatadbStats struct {
 	// CompressedBigPartSize is the size of compressed big data stored on disk.
 	CompressedBigPartSize uint64
 
+	RemoteSizeBytes uint64
+
 	// UncompressedInmemorySize is the size of uncompressed data stored in memory.
 	UncompressedInmemorySize uint64
 
@@ -914,6 +981,10 @@ func (s *DatadbStats) RowsCount() uint64 {
 }
 
 // updateStats updates s with ddb stats.
+func (ddb *datadb) updateRemoteStats(s *DatadbStats) {
+	s.RemoteSizeBytes += ddb.remoteSizeBytes
+}
+
 func (ddb *datadb) updateStats(s *DatadbStats) {
 	s.InmemoryMergesCount += ddb.inmemoryMergesTotal.Load()
 	s.ActiveInmemoryMerges += uint64(ddb.inmemoryActiveMerges.Load())
@@ -1229,20 +1300,55 @@ func needStop(stopCh <-chan struct{}) bool {
 	}
 }
 
+// stopBackgroundWorkers signals background workers to stop.
+//
+// It holds ddb.partsLock in order to prevent from calling ddb.wg.Add() after ddb.stopCh is closed and ddb.wg.Wait() is called.
+func (ddb *datadb) stopBackgroundWorkers() {
+	ddb.partsLock.Lock()
+	select {
+	case <-ddb.stopCh:
+	default:
+		close(ddb.stopCh)
+	}
+	ddb.partsLock.Unlock()
+}
+
+// drainBackgroundWorkers stops background workers and waits for them to finish.
+func (ddb *datadb) drainBackgroundWorkers() {
+	ddb.stopBackgroundWorkers()
+	ddb.wg.Wait()
+}
+
+// getPartPathsForOffload returns paths to all the file parts of ddb.
+//
+// ddb background workers must be stopped before calling this function, so the returned parts remain unchanged.
+// It returns false if ddb has in-memory parts or parts, which are being merged.
+func (ddb *datadb) getPartPathsForOffload() ([]string, bool) {
+	ddb.partsLock.Lock()
+	defer ddb.partsLock.Unlock()
+
+	if len(ddb.inmemoryParts) > 0 {
+		return nil, false
+	}
+
+	paths := make([]string, 0, len(ddb.smallParts)+len(ddb.bigParts))
+	for _, pws := range [][]*partWrapper{ddb.smallParts, ddb.bigParts} {
+		for _, pw := range pws {
+			if pw.isInMerge {
+				return nil, false
+			}
+			paths = append(paths, pw.p.path)
+		}
+	}
+	return paths, true
+}
+
 // mustCloseDatadb can be called only when nobody accesses ddb.
 func mustCloseDatadb(ddb *datadb) {
 	// Flush ddb.rb for the last time
 	ddb.rb.flush()
 
-	// Notify background workers to stop.
-	// Make it under ddb.partsLock in order to prevent from calling ddb.wg.Add()
-	// after ddb.stopCh is closed and ddb.wg.Wait() is called.
-	ddb.partsLock.Lock()
-	close(ddb.stopCh)
-	ddb.partsLock.Unlock()
-
-	// Wait for background workers to stop.
-	ddb.wg.Wait()
+	ddb.drainBackgroundWorkers()
 
 	// flush in-memory data to disk
 	ddb.mustFlushInmemoryPartsToFiles(true)
@@ -1540,4 +1646,15 @@ func appendAllPartsForMergeLocked(dst, src []*partWrapper) []*partWrapper {
 		}
 	}
 	return dst
+}
+
+// getMissingRemoteParts returns names of partNames without metadata.json in files, which contains files at the datadb path in object storage.
+func getMissingRemoteParts(files map[string]uint64, partNames []string) []string {
+	var missing []string
+	for _, partName := range partNames {
+		if _, ok := files[partName+"/"+metadataFilename]; !ok {
+			missing = append(missing, partName)
+		}
+	}
+	return missing
 }
