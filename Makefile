@@ -15,6 +15,7 @@ GO_BUILDINFO = -X 'github.com/VictoriaMetrics/VictoriaMetrics/lib/buildinfo.Vers
 TAR_OWNERSHIP ?= --owner=1000 --group=1000
 
 GOLANGCI_LINT_VERSION := 2.14.0
+RUSTFS_VERSION := 1.0.7
 
 .PHONY: $(MAKECMDGOALS)
 
@@ -309,7 +310,25 @@ test-full:
 test-full-386:
 	GOARCH=386 go test -tags 'synctest' -coverprofile=coverage.txt -covermode=atomic ./lib/... ./app/...
 
+install-rustfs:
+	@os_arch="$$(uname -s)-$$(uname -m)"; \
+	case "$$os_arch" in \
+		Linux-x86_64) asset=linux-x86_64-musl ;; \
+		Linux-aarch64|Linux-arm64) asset=linux-aarch64-musl ;; \
+		Darwin-arm64) asset=macos-aarch64 ;; \
+		*) echo "rustfs is not available for $$os_arch, object storage apptests are skipped"; exit 0 ;; \
+	esac; \
+	if [ -x bin/rustfs ] && [ "$$(cat bin/.rustfs-version 2>/dev/null)" = "$(RUSTFS_VERSION)" ]; then exit 0; fi; \
+	zip="rustfs-$$asset-v$(RUSTFS_VERSION).zip"; \
+	url="https://github.com/rustfs/rustfs/releases/download/$(RUSTFS_VERSION)"; \
+	mkdir -p bin && cd bin && \
+	curl -fsSL -o "$$zip" "$$url/$$zip" && curl -fsSL -o rustfs.SHA256SUMS "$$url/SHA256SUMS" && \
+	grep " $$zip$$" rustfs.SHA256SUMS | shasum -a 256 -c - && \
+	unzip -q -o "$$zip" rustfs && chmod +x rustfs && echo "$(RUSTFS_VERSION)" > .rustfs-version; \
+	status=$$?; rm -f "$$zip" rustfs.SHA256SUMS; exit $$status
+
 apptest:
+	$(MAKE) install-rustfs
 	$(MAKE) victoria-logs-race vlagent-race vlogscli-race
 	GORACE="halt_on_error=1" go test ./apptest/...
 

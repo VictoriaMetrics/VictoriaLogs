@@ -1,8 +1,13 @@
 package logstorage
 
 import (
+	"bytes"
 	"fmt"
+	"path"
 	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
 
 	"github.com/cespare/xxhash/v2"
 
@@ -10,6 +15,9 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/filestream"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
+
+	"github.com/VictoriaMetrics/VictoriaLogs/lib/prefixfilter"
 )
 
 type part struct {
@@ -47,6 +55,9 @@ type part struct {
 	oldBloomValues     bloomValuesReaderAt
 
 	bloomValuesShards []bloomValuesReaderAt
+
+	prefetchFiles      []prefetchFile
+	prefetchBloomFiles []prefetchFile
 }
 
 type bloomValuesReaderAt struct {
@@ -99,6 +110,100 @@ func mustOpenInmemoryPart(pt *partition, mp *inmemoryPart) *part {
 			values: &mp.fieldBloomValues.values,
 		},
 	}
+
+	return &p
+}
+
+func mustOpenRemotePart(pt *partition, allPartFiles map[string]uint64, dir, name string) *part {
+	objFS := pt.s.objFS
+	var p part
+	p.pt = pt
+	p.path = path.Join(dir, name)
+
+	metadataOpenPath := path.Join(dir, name, metadataFilename)
+	metadataLookupPath := path.Join(name, metadataFilename)
+	if _, ok := allPartFiles[metadataLookupPath]; !ok {
+		logger.Panicf("FATAL: cannot locate part header file %q", objFS.GetPath(metadataOpenPath))
+	}
+
+	mustGetOpenPath := func(p string) string {
+		lookupPath := path.Join(name, p)
+		openPath := path.Join(dir, name, p)
+		if _, ok := allPartFiles[lookupPath]; !ok {
+			logger.Panicf("FATAL: cannot locate part file %s", objFS.GetPath(openPath))
+		}
+		return openPath
+	}
+	getReader := func(p string) *objectstorage.ReaderAt {
+		return objectstorage.NewReaderAt(objFS, mustGetOpenPath(p))
+	}
+	getSmallFileReader := func(p string) filestream.ReadCloser {
+		openPath := mustGetOpenPath(p)
+		data, err := objFS.ReadFile(openPath)
+		if err != nil {
+			logger.Panicf("FATAL: cannot read file %q: %s", objFS.GetPath(openPath), err)
+		}
+		return &bytesReadCloser{
+			Reader: bytes.NewReader(data),
+			path:   objFS.GetPath(openPath),
+		}
+	}
+
+	metadata, err := objFS.ReadFile(metadataOpenPath)
+	if err != nil {
+		logger.Panicf("FATAL: cannot get header file %q: %s", objFS.GetPath(metadataOpenPath), err)
+	}
+	p.ph.mustUnmarshalMetadata(metadata, objFS.GetPath(metadataOpenPath))
+
+	// Read columnNames
+	if p.ph.FormatVersion >= 1 {
+		columnNamesReader := getSmallFileReader(columnNamesFilename)
+		p.columnNames, p.columnNameIDs = mustReadColumnNames(columnNamesReader)
+		columnNamesReader.MustClose()
+	}
+	if p.ph.FormatVersion >= 3 {
+		columnIdxsReader := getSmallFileReader(columnIdxsFilename)
+		p.columnIdxs = mustReadColumnIdxs(columnIdxsReader, p.columnNames, p.ph.BloomValuesShardsCount)
+		columnIdxsReader.MustClose()
+	}
+
+	// Read metaindex
+	metaindexReader := getSmallFileReader(metaindexFilename)
+	var mrs readerWithStats
+	mrs.init(metaindexReader)
+	p.indexBlockHeaders = mustReadIndexBlockHeaders(p.indexBlockHeaders[:0], &mrs)
+	mrs.MustClose()
+
+	// Open data files
+	p.indexFile = getReader(indexFilename)
+	if p.ph.FormatVersion >= 1 {
+		p.columnsHeaderIndexFile = getReader(columnsHeaderIndexFilename)
+	}
+	p.columnsHeaderFile = getReader(columnsHeaderFilename)
+	p.timestampsFile = getReader(timestampsFilename)
+
+	// Open files with bloom filters and column values
+	p.messageBloomValues.bloom = getReader(messageBloomFilename)
+	p.messageBloomValues.values = getReader(messageValuesFilename)
+
+	if p.ph.FormatVersion < 1 {
+		p.oldBloomValues.bloom = getReader(oldBloomFilename)
+
+		p.oldBloomValues.values = getReader(oldValuesFilename)
+	} else {
+		p.bloomValuesShards = make([]bloomValuesReaderAt, p.ph.BloomValuesShardsCount)
+		for i := range p.bloomValuesShards {
+			shard := &p.bloomValuesShards[i]
+
+			bloomPath := getBloomFilePath("", uint64(i))
+			shard.bloom = getReader(bloomPath)
+
+			valuesPath := getValuesFilePath("", uint64(i))
+			shard.values = getReader(valuesPath)
+		}
+	}
+
+	p.initPrefetchFiles(allPartFiles, name)
 
 	return &p
 }
@@ -240,4 +345,74 @@ func mustOpenReaderAt(path string) *fs.ReaderAt {
 	r := fs.MustOpenReaderAt(path)
 	r.SetUseLocalStats()
 	return r
+}
+
+type bytesReadCloser struct {
+	*bytes.Reader
+	path string
+}
+
+func (r *bytesReadCloser) Path() string {
+	return r.path
+}
+
+func (r *bytesReadCloser) MustClose() {}
+
+func (p *part) initPrefetchFiles(allPartFiles map[string]uint64, name string) {
+	var files, bloomFiles []prefetchFile
+	prefix := name + "/"
+	for f, size := range allPartFiles {
+		rel, ok := strings.CutPrefix(f, prefix)
+		if !ok || size == 0 || size > maxPrefetchFileSize {
+			continue
+		}
+		wf := prefetchFile{path: filepath.Join(p.path, rel), size: int64(size)}
+		if rel == indexFilename || rel == columnsHeaderIndexFilename || rel == columnsHeaderFilename {
+			files = append(files, wf)
+		} else if rel == messageBloomFilename || rel == oldBloomFilename || strings.HasPrefix(rel, bloomFilename) {
+			bloomFiles = append(bloomFiles, wf)
+		}
+	}
+	sortPrefetchFiles(files)
+	sortPrefetchFiles(bloomFiles)
+	p.prefetchFiles = files
+	p.prefetchBloomFiles = bloomFiles
+}
+
+func sortPrefetchFiles(files []prefetchFile) {
+	sort.Slice(files, func(i, j int) bool {
+		return files[i].path < files[j].path
+	})
+}
+
+func (p *part) getFilesToPrefetch(fields []string, allFields bool) []prefetchFile {
+	files := slices.Clone(p.prefetchFiles)
+	if allFields || p.ph.FormatVersion < 3 {
+		return append(files, p.prefetchBloomFiles...)
+	}
+	for _, field := range fields {
+		var path string
+		if field == "" || field == "_msg" {
+			path = filepath.Join(p.path, messageBloomFilename)
+		} else if idx, ok := p.columnIdxs[field]; ok {
+			path = getBloomFilePath(p.path, idx)
+		}
+		if path == "" {
+			continue
+		}
+		isPath := func(f prefetchFile) bool {
+			return f.path == path
+		}
+		if i := slices.IndexFunc(p.prefetchBloomFiles, isPath); i >= 0 && !slices.ContainsFunc(files, isPath) {
+			files = append(files, p.prefetchBloomFiles[i])
+		}
+	}
+	return files
+}
+
+func getFilterFields(f filter) (fields []string, allFields bool) {
+	var pf prefixfilter.Filter
+	f.updateNeededFields(&pf)
+	fields, ok := pf.GetAllowStrings()
+	return fields, !ok
 }
