@@ -608,8 +608,8 @@ func TestStorageDropStalePartitions(t *testing.T) {
 	expectPartitionsNumber := func(n int) {
 		t.Helper()
 
-		pws := s.getPartitions()
-		defer s.putPartitions(pws)
+		pws := s.getWritePartitions()
+		defer s.putWritePartitions(pws)
 
 		if len(pws) != n {
 			t.Fatalf("unexpected number of partitions; got %d; want %d", len(pws), n)
@@ -653,4 +653,59 @@ func TestStorageDropStalePartitions(t *testing.T) {
 	s.dropStalePartitions()
 	expectPartitionsNumber(0)
 	s.MustClose()
+}
+
+func TestHasPartitionForDay(t *testing.T) {
+	f := func(days []int64, day int64, resultExpected bool) {
+		t.Helper()
+
+		ptws := make([]*partitionWrapper, len(days))
+		for i, d := range days {
+			ptws[i] = &partitionWrapper{day: d}
+		}
+
+		result := hasPartitionForDay(ptws, day)
+		if result != resultExpected {
+			t.Fatalf("unexpected result for days=%v, day=%d; got %v; want %v", days, day, result, resultExpected)
+		}
+	}
+
+	f(nil, 5, false)
+	f([]int64{5}, 5, true)
+	f([]int64{5}, 4, false)
+	f([]int64{5}, 6, false)
+	f([]int64{1, 2, 3}, 3, true)
+	f([]int64{1, 2, 3}, 2, true)
+	f([]int64{1, 2, 3}, 1, true)
+	f([]int64{1, 2, 3}, 0, false)
+	f([]int64{1, 2, 3}, 4, false)
+	f([]int64{1, 3, 5}, 2, false)
+	f([]int64{1, 3, 5}, 4, false)
+	f([]int64{1, 3, 5}, 3, true)
+}
+
+func TestGetMaxBackfillAge(t *testing.T) {
+	f := func(maxBackfillAge, retention, offload time.Duration, resultExpected time.Duration) {
+		t.Helper()
+
+		result := getMaxBackfillAge(maxBackfillAge, retention, offload)
+		if result != resultExpected.Nanoseconds() {
+			t.Fatalf("unexpected result for maxBackfillAge=%s, retention=%s, offload=%s; got %s; want %s",
+				maxBackfillAge, retention, offload, time.Duration(result), resultExpected)
+		}
+	}
+
+	day := 24 * time.Hour
+
+	// no offload
+	f(0, 30*day, 0, 30*day)
+	f(2*day, 30*day, 0, 2*day)
+	f(40*day, 30*day, 0, 30*day)
+
+	// offload limits the backfill age
+	f(0, 30*day, 7*day, 7*day)
+	f(2*day, 30*day, 7*day, 2*day)
+	f(2*day, 30*day, day, day)
+	f(10*day, 30*day, 7*day, 7*day)
+	f(40*day, 30*day, 7*day, 7*day)
 }
