@@ -420,6 +420,11 @@ These metrics follow the Prometheus exposition format and can be used for monito
 
 **Description:** Storage write protection status where 1 means read-only mode and 0 means normal operation. Automatically set to 1 when free disk space falls below `-storage.minFreeDiskSpaceBytes` to prevent disk exhaustion.
 
+### vm_app_prev_shutdown_unclean
+**Type:** Gauge
+
+**Description:** Set to 1 if the previous run didn't shut down cleanly, for example because of OOM, SIGKILL or a host failure, and to 0 otherwise. The recently ingested logs, which weren't flushed to disk yet, may be lost after an unclean shutdown. Exposed by VictoriaLogs with local storage (single-node and `vlstorage`) and by `vlagent`.
+
 ## Cluster Remote Operation Metrics
 
 ### vl_insert_remote_send_errors_total

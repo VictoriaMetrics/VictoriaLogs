@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/appmetrics"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/cgroup"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/flagutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
@@ -148,6 +149,7 @@ func initLocalStorage() {
 	logger.Infof("opening storage at -storageDataPath=%s", *storageDataPath)
 	startTime := time.Now()
 	localStorage = logstorage.MustOpenStorage(*storageDataPath, cfg)
+	appmetrics.MustCreateUncleanShutdownMarker(*storageDataPath)
 	fs.RegisterPathFsMetrics(*storageDataPath)
 
 	var ss logstorage.StorageStats
@@ -234,6 +236,8 @@ func Stop() {
 
 		localStorage.MustClose()
 		localStorage = nil
+
+		appmetrics.MustRemoveUncleanShutdownMarker(*storageDataPath)
 	} else {
 		netstorageInsert.MustStop()
 		netstorageInsert = nil

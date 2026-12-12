@@ -184,6 +184,11 @@ These metrics follow the Prometheus exposition format and can be used for monito
 
 **Description:** Filesystem metadata for the remote write persistent queue path. The value is always 1. This metric helps identify filesystem-specific issues during troubleshooting.
 
+### vm_app_prev_shutdown_unclean
+**Type:** Gauge
+
+**Description:** Set to 1 if the previous run didn't shut down cleanly, for example because of OOM, SIGKILL or a host failure, and to 0 otherwise. The logs, which were in memory and weren't written to the persistent queue at `-remoteWrite.tmpDataPath` yet, may be lost after an unclean shutdown.
+
 ### vlagent_remotewrite_rate_limit_reached_total
 **Type:** Counter
 
