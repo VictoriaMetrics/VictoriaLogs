@@ -77,7 +77,7 @@ func initTimeSortedNThreshold(pipes []pipe) ([]pipe, *timeSortedNThreshold) {
 			return pipes, nil
 		}
 
-		tsnt := newTimeSortedNThreshold(ps.byFields[0].isDesc != ps.isDesc)
+		tsnt := newTimeSortedNThreshold(ps.byFields[0].isDesc != ps.isDesc, ps.offset+ps.limit)
 		pipesNew := slices.Clone(pipes)
 		pipesNew[i] = withTimeSortedNThreshold(p, tsnt)
 		return pipesNew, tsnt
