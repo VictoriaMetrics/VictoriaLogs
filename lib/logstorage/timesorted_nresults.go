@@ -1,7 +1,9 @@
 package logstorage
 
 import (
+	"container/heap"
 	"math"
+	"sync"
 	"sync/atomic"
 )
 
@@ -16,11 +18,24 @@ type timeSortedNThreshold struct {
 	//
 	// It is updated by parallel pipe workers via updateThreshold() calls.
 	threshold atomic.Int64
+
+	// n is the number of the best rows needed by the pipe: offset+limit.
+	n int
+
+	// mu protects best.
+	mu sync.Mutex
+
+	// best contains up to n best _time values seen by the pipe.
+	best timeSortedNHeap
 }
 
-func newTimeSortedNThreshold(isDesc bool) *timeSortedNThreshold {
+func newTimeSortedNThreshold(isDesc bool, n uint64) *timeSortedNThreshold {
 	tsnt := &timeSortedNThreshold{
 		isDesc: isDesc,
+		n:      int(min(n, math.MaxInt)),
+		best: timeSortedNHeap{
+			isDesc: isDesc,
+		},
 	}
 
 	threshold := int64(math.MaxInt64)
@@ -66,6 +81,69 @@ func (tsnt *timeSortedNThreshold) updateThreshold(timestamp int64) {
 			return
 		}
 	}
+}
+
+// update registers the _time values of the rows kept by the pipe and moves the threshold accordingly.
+func (tsnt *timeSortedNThreshold) update(timestamps []int64) {
+	if tsnt == nil || len(timestamps) == 0 {
+		return
+	}
+
+	tsnt.mu.Lock()
+	h := &tsnt.best
+	for _, ts := range timestamps {
+		if h.Len() < tsnt.n {
+			heap.Push(h, ts)
+		} else if isWorseInt64(h.a[0], ts, tsnt.isDesc) {
+			h.a[0] = ts
+			heap.Fix(h, 0)
+		}
+	}
+	var threshold int64
+	full := h.Len() == tsnt.n
+	if full {
+		threshold = h.a[0]
+	}
+	tsnt.mu.Unlock()
+
+	if full {
+		tsnt.updateThreshold(threshold)
+	}
+}
+
+// timeSortedNHeap is a heap of _time values with the worst value at a[0].
+type timeSortedNHeap struct {
+	// isDesc is set if the biggest _time values are the best.
+	isDesc bool
+
+	a []int64
+}
+
+func (h *timeSortedNHeap) Len() int {
+	return len(h.a)
+}
+
+func (h *timeSortedNHeap) Swap(i, j int) {
+	a := h.a
+	a[i], a[j] = a[j], a[i]
+}
+
+func (h *timeSortedNHeap) Less(i, j int) bool {
+	a := h.a
+
+	// The worst value must be at a[0].
+	return isWorseInt64(a[i], a[j], h.isDesc)
+}
+
+func (h *timeSortedNHeap) Push(x any) {
+	h.a = append(h.a, x.(int64))
+}
+
+func (h *timeSortedNHeap) Pop() any {
+	a := h.a
+	x := a[len(a)-1]
+	h.a = a[:len(a)-1]
+	return x
 }
 
 func isWorseInt64(a, b int64, isDesc bool) bool {

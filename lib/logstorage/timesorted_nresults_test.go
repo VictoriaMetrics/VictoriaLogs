@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"math/rand"
 	"slices"
 	"strings"
@@ -116,7 +117,12 @@ func TestTimeSortedNThreshold(t *testing.T) {
 	f := func(isDesc bool, n int) {
 		t.Helper()
 
-		th := newTimeSortedNThreshold(isDesc)
+		th := newTimeSortedNThreshold(isDesc, uint64(n))
+
+		initialThreshold := int64(math.MaxInt64)
+		if isDesc {
+			initialThreshold = math.MinInt64
+		}
 
 		rnd := rand.New(rand.NewSource(int64(n)))
 		var seen []int64
@@ -125,21 +131,24 @@ func TestTimeSortedNThreshold(t *testing.T) {
 			for i := range timestamps {
 				// Small values lead to identical timestamps.
 				timestamps[i] = rnd.Int63n(100)
-				th.updateThreshold(timestamps[i])
 			}
+			th.update(timestamps)
 			seen = append(seen, timestamps...)
 
 			if len(seen) < n {
+				if got := th.threshold.Load(); got != initialThreshold {
+					t.Fatalf("unexpected threshold %d after seeing %d rows out of %d", got, len(seen), n)
+				}
 				continue
 			}
 
-			// The threshold must be equal to the best value seen so far.
+			// The threshold must be equal to the n-th best value seen so far.
 			sorted := slices.Clone(seen)
 			slices.Sort(sorted)
 			if isDesc {
 				slices.Reverse(sorted)
 			}
-			want := sorted[0]
+			want := sorted[n-1]
 			if got := th.threshold.Load(); got != want {
 				t.Fatalf("unexpected threshold for isDesc=%v; got %d; want %d; seen: %v", th.isDesc, got, want, sorted)
 			}
