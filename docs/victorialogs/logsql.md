@@ -1851,7 +1851,7 @@ since it doesn't need to apply filters from other `or` branches.
 For example, if `$app="apache"`, then the query is pruned to the following one:
 
 ```logsql
-{app_id="123"} AND apache.status_code:=500
+{app_id="456"} AND apache.status_code:=500
 ```
 
 If `$app="haproxy"`, then the query is pruned to the following one:
