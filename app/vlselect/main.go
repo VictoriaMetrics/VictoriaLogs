@@ -355,8 +355,6 @@ func decRequestConcurrency() {
 	<-concurrencyLimitCh
 }
 
-// startTime must be obtained before waiting in the concurrency limiter queue,
-// so vl_http_request_duration_seconds includes the queue wait time like in VictoriaMetrics.
 func processSelectRequest(ctx context.Context, w http.ResponseWriter, r *http.Request, path string, startTime time.Time) bool {
 	httpserver.EnableCORS(w, r)
 	switch path {
