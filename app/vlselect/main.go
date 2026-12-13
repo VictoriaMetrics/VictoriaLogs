@@ -269,7 +269,7 @@ func selectHandler(w http.ResponseWriter, r *http.Request, path string) bool {
 
 	executionStartTime := time.Now()
 
-	ok := processSelectRequest(ctxWithTimeout, w, r, path)
+	ok := processSelectRequest(ctxWithTimeout, w, r, path, startTime)
 	if !ok {
 		return false
 	}
@@ -355,9 +355,10 @@ func decRequestConcurrency() {
 	<-concurrencyLimitCh
 }
 
-func processSelectRequest(ctx context.Context, w http.ResponseWriter, r *http.Request, path string) bool {
+// startTime must be obtained before waiting in the concurrency limiter queue,
+// so vl_http_request_duration_seconds includes the queue wait time like in VictoriaMetrics.
+func processSelectRequest(ctx context.Context, w http.ResponseWriter, r *http.Request, path string, startTime time.Time) bool {
 	httpserver.EnableCORS(w, r)
-	startTime := time.Now()
 	switch path {
 	case "/select/logsql/query_time_range":
 		logsqlQueryTimeRangeRequests.Inc()
