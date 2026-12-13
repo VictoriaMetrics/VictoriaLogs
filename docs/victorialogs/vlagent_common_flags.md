@@ -135,7 +135,7 @@ See the docs at https://docs.victoriametrics.com/victorialogs/vlagent/ .
      Supports array of values separated by comma or specified via multiple flags.
      Empty values are set to false.
   -insert.disable
-     Whether to disable both /insert/* and /internal/rpc/insert HTTP endpoints. Useful for dedicated vlselect nodes. See also -internalinsert.disable. See https://docs.victoriametrics.com/victorialogs/cluster/#security
+     Whether to disable all the HTTP endpoints for data ingestion such as /insert/* and /internal/rpc/insert. Useful for dedicated vlselect nodes. See also -internalinsert.disable. See https://docs.victoriametrics.com/victorialogs/cluster/#security
   -insert.maxFieldsPerLine int
      The maximum number of log fields per line, which can be read by /insert/* handlers; see https://docs.victoriametrics.com/victorialogs/faq/#how-many-fields-a-single-log-entry-may-contain (default 1000)
   -insert.maxLineSizeBytes size

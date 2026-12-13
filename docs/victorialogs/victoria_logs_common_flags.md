@@ -114,7 +114,7 @@ See the docs at https://docs.victoriametrics.com/victorialogs/
   -insert.concurrency int
      The maximum number of concurrent data ingestion requests, which can be sent to every -storageNode; requests above this limit are re-routed to other -storageNode nodes (default 2)
   -insert.disable
-     Whether to disable both /insert/* and /internal/rpc/insert HTTP endpoints. Useful for dedicated vlselect nodes. See also -internalinsert.disable. See https://docs.victoriametrics.com/victorialogs/cluster/#security
+     Whether to disable all the HTTP endpoints for data ingestion such as /insert/* and /internal/rpc/insert. Useful for dedicated vlselect nodes. See also -internalinsert.disable. See https://docs.victoriametrics.com/victorialogs/cluster/#security
   -insert.disableCompression
      Whether to disable compression when sending the ingested data to -storageNode nodes. Disabled compression reduces CPU usage at the cost of higher network usage
   -insert.drainTimeout duration
@@ -269,7 +269,7 @@ See the docs at https://docs.victoriametrics.com/victorialogs/
      Supports an array of values separated by comma or specified via multiple flags.
      Each array item can contain comma inside single-quoted or double-quoted string, {}, [] and () braces.
   -select.disable
-     Whether to disable both /select/* and /internal/rpc/select/* HTTP endpoints. Useful for dedicated vlinsert nodes. See also -internalselect.disable. See https://docs.victoriametrics.com/victorialogs/cluster/#security
+     Whether to disable all the HTTP endpoints for querying such as /select/* and /internal/rpc/select/*. Useful for dedicated vlinsert nodes. See also -internalselect.disable. See https://docs.victoriametrics.com/victorialogs/cluster/#security
   -select.disableCompression
      Whether to disable compression for select query responses received from -storageNode nodes. Disabled compression reduces CPU usage at the cost of higher network usage
   -snapshotsMaxAge value

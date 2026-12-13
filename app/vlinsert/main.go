@@ -22,7 +22,7 @@ import (
 )
 
 var (
-	disableInsert         = flag.Bool("insert.disable", false, "Whether to disable both /insert/* and /internal/rpc/insert HTTP endpoints. Useful for dedicated vlselect nodes. See also -internalinsert.disable. See https://docs.victoriametrics.com/victorialogs/cluster/#security")
+	disableInsert         = flag.Bool("insert.disable", false, "Whether to disable all the HTTP endpoints for data ingestion such as /insert/* and /internal/rpc/insert. Useful for dedicated vlselect nodes. See also -internalinsert.disable. See https://docs.victoriametrics.com/victorialogs/cluster/#security")
 	disableInternalInsert = flag.Bool("internalinsert.disable", false, "Whether to disable /internal/rpc/insert HTTP endpoint. See also -insert.disable. See https://docs.victoriametrics.com/victorialogs/cluster/#security")
 )
 
