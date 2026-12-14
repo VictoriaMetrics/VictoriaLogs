@@ -10992,7 +10992,7 @@
           "query": "label_values(vl_merges_total{instance=~\"$instance\"},instance)",
           "refId": "VariableQueryEditor-VariableQuery"
         },
-        "refresh": 1,
+        "refresh": 2,
         "regex": "",
         "type": "query"
       },
@@ -11014,7 +11014,7 @@
           "query": "label_values(vlinsert_backend_conn_bytes_read_total{instance=~\"$instance\"},instance)",
           "refId": "VariableQueryEditor-VariableQuery"
         },
-        "refresh": 1,
+        "refresh": 2,
         "regex": "",
         "type": "query"
       },
@@ -11037,7 +11037,7 @@
           "query": "label_values(vlselect_backend_conn_reads_total{instance=~\"$instance\"},instance)",
           "refId": "VariableQueryEditor-VariableQuery"
         },
-        "refresh": 1,
+        "refresh": 2,
         "regex": "",
         "type": "query"
       }
