@@ -4,19 +4,24 @@ import (
 	"fmt"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/atomicutil"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/slicesutil"
 
 	"github.com/VictoriaMetrics/VictoriaLogs/lib/prefixfilter"
 )
 
-// pipeExtract processes '| extract ...' pipe.
+// pipeExtract processes '| extract ...' and '| extract_all ...' pipes.
 //
 // See https://docs.victoriametrics.com/victorialogs/logsql/#extract-pipe
+// and https://docs.victoriametrics.com/victorialogs/logsql/#extract_all-pipe
 type pipeExtract struct {
 	fromField string
 
 	ptn        *pattern
 	patternStr string
+
+	// all is set for '| extract_all ...' pipe, which collects all the matches into JSON arrays.
+	all bool
 
 	keepOriginalFields bool
 	skipEmptyResults   bool
@@ -27,6 +32,9 @@ type pipeExtract struct {
 
 func (pe *pipeExtract) String() string {
 	s := "extract"
+	if pe.all {
+		s = "extract_all"
+	}
 	if pe.iff != nil {
 		s += " " + pe.iff.String()
 	}
@@ -130,6 +138,37 @@ type pipeExtractProcessorShard struct {
 
 	rcs []resultColumn
 	a   arena
+
+	allMatches [][]string
+}
+
+func (shard *pipeExtractProcessorShard) applyAll(ptn *pattern, v string) {
+	shard.allMatches = slicesutil.SetLength(shard.allMatches, len(ptn.fields))
+	allMatches := shard.allMatches
+	for i := range allMatches {
+		allMatches[i] = allMatches[i][:0]
+	}
+
+	for v != "" {
+		n := ptn.apply(v)
+		if n <= 0 {
+			break
+		}
+		v = v[n:]
+		for i, f := range ptn.fields {
+			allMatches[i] = append(allMatches[i], *f.value)
+		}
+	}
+
+	for i, f := range ptn.fields {
+		if len(allMatches[i]) == 0 {
+			*f.value = ""
+			continue
+		}
+		bufLen := len(shard.a.b)
+		shard.a.b = marshalJSONArray(shard.a.b, allMatches[i])
+		*f.value = bytesutil.ToUnsafeString(shard.a.b[bufLen:])
+	}
 }
 
 func (pep *pipeExtractProcessor) writeBlock(workerID uint, br *blockResult) {
@@ -180,7 +219,11 @@ func (pep *pipeExtractProcessor) writeBlock(workerID uint, br *blockResult) {
 				vPrev = v
 				needUpdates = false
 
-				ptn.apply(v)
+				if pe.all {
+					shard.applyAll(ptn, v)
+				} else {
+					ptn.apply(v)
+				}
 
 				for i, f := range ptn.fields {
 					v := *f.value
@@ -223,8 +266,13 @@ func (pep *pipeExtractProcessor) flush() error {
 }
 
 func parsePipeExtract(lex *lexer) (pipe, error) {
-	if !lex.isKeyword("extract") {
-		return nil, fmt.Errorf("unexpected token: %q; want %q", lex.token, "extract")
+	all := false
+	switch {
+	case lex.isKeyword("extract"):
+	case lex.isKeyword("extract_all"):
+		all = true
+	default:
+		return nil, fmt.Errorf("unexpected token: %q; want %q or %q", lex.token, "extract", "extract_all")
 	}
 	lex.nextToken()
 
@@ -274,6 +322,7 @@ func parsePipeExtract(lex *lexer) (pipe, error) {
 		fromField:          fromField,
 		ptn:                ptn,
 		patternStr:         patternStr,
+		all:                all,
 		keepOriginalFields: keepOriginalFields,
 		skipEmptyResults:   skipEmptyResults,
 		iff:                iff,

@@ -5,14 +5,16 @@ import (
 	"regexp"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/atomicutil"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/slicesutil"
 
 	"github.com/VictoriaMetrics/VictoriaLogs/lib/prefixfilter"
 )
 
-// pipeExtractRegexp processes '| extract_regexp ...' pipe.
+// pipeExtractRegexp processes '| extract_regexp ...' and '| extract_regexp_all ...' pipes.
 //
 // See https://docs.victoriametrics.com/victorialogs/logsql/#extract_regexp-pipe
+// and https://docs.victoriametrics.com/victorialogs/logsql/#extract_regexp_all-pipe
 type pipeExtractRegexp struct {
 	fromField string
 
@@ -25,6 +27,9 @@ type pipeExtractRegexp struct {
 	// reFields contains named capturing fields from the re.
 	reFields []string
 
+	// all is set for '| extract_regexp_all ...' pipe, which collects all the matches into JSON arrays.
+	all bool
+
 	keepOriginalFields bool
 	skipEmptyResults   bool
 
@@ -34,6 +39,9 @@ type pipeExtractRegexp struct {
 
 func (pe *pipeExtractRegexp) String() string {
 	s := "extract_regexp"
+	if pe.all {
+		s = "extract_regexp_all"
+	}
 	if pe.iff != nil {
 		s += " " + pe.iff.String()
 	}
@@ -138,6 +146,7 @@ type pipeExtractRegexpProcessorShard struct {
 	a   arena
 
 	fields []string
+	items  []string
 }
 
 func (shard *pipeExtractRegexpProcessorShard) apply(re *regexp.Regexp, v string) {
@@ -158,6 +167,38 @@ func (shard *pipeExtractRegexpProcessorShard) apply(re *regexp.Regexp, v string)
 		}
 		end := locs[2*i+1]
 		fields[i] = v[start:end]
+	}
+}
+
+func (shard *pipeExtractRegexpProcessorShard) applyAll(re *regexp.Regexp, reFields []string, v string) {
+	shard.fields = slicesutil.SetLength(shard.fields, len(shard.rcs))
+	fields := shard.fields
+	clear(fields)
+
+	locss := re.FindAllStringSubmatchIndex(v, -1)
+	if locss == nil {
+		return
+	}
+
+	for i := range fields {
+		if reFields[i] == "" {
+			continue
+		}
+		items := shard.items[:0]
+		for _, locs := range locss {
+			start := locs[2*i]
+			if start < 0 {
+				items = append(items, "")
+				continue
+			}
+			end := locs[2*i+1]
+			items = append(items, v[start:end])
+		}
+		shard.items = items
+
+		bufLen := len(shard.a.b)
+		shard.a.b = marshalJSONArray(shard.a.b, items)
+		fields[i] = bytesutil.ToUnsafeString(shard.a.b[bufLen:])
 	}
 }
 
@@ -208,7 +249,11 @@ func (pep *pipeExtractRegexpProcessor) writeBlock(workerID uint, br *blockResult
 				vPrev = v
 				needUpdates = false
 
-				shard.apply(pe.re, v)
+				if pe.all {
+					shard.applyAll(pe.re, reFields, v)
+				} else {
+					shard.apply(pe.re, v)
+				}
 
 				for i, v := range shard.fields {
 					if reFields[i] == "" {
@@ -259,8 +304,13 @@ func (pep *pipeExtractRegexpProcessor) flush() error {
 }
 
 func parsePipeExtractRegexp(lex *lexer) (pipe, error) {
-	if !lex.isKeyword("extract_regexp") {
-		return nil, fmt.Errorf("unexpected token: %q; want %q", lex.token, "extract_regexp")
+	all := false
+	switch {
+	case lex.isKeyword("extract_regexp"):
+	case lex.isKeyword("extract_regexp_all"):
+		all = true
+	default:
+		return nil, fmt.Errorf("unexpected token: %q; want %q or %q", lex.token, "extract_regexp", "extract_regexp_all")
 	}
 	lex.nextToken()
 
@@ -324,6 +374,7 @@ func parsePipeExtractRegexp(lex *lexer) (pipe, error) {
 		re:                 re,
 		reStr:              patternStr,
 		reFields:           reFields,
+		all:                all,
 		keepOriginalFields: keepOriginalFields,
 		skipEmptyResults:   skipEmptyResults,
 		iff:                iff,

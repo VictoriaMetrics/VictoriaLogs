@@ -20,6 +20,10 @@ func TestParsePipeExtractSuccess(t *testing.T) {
 	f(`extract if (x:y) "foo<bar>" from baz`)
 	f(`extract if (x:y) "foo<bar>" from baz skip_empty_results`)
 	f(`extract if (x:y) "foo<bar>" from baz keep_original_fields`)
+
+	f(`extract_all "foo<bar>,"`)
+	f(`extract_all "foo<bar>," from x skip_empty_results`)
+	f(`extract_all if (x:y) "foo<bar>," from baz keep_original_fields`)
 }
 
 func TestParsePipeExtractFailure(t *testing.T) {
@@ -43,6 +47,10 @@ func TestParsePipeExtractFailure(t *testing.T) {
 	f(`extract "foo<a>" from x*`)
 	f(`extract "foo<*>" from x`)
 	f(`extract "foo<a*>" from x`)
+
+	f(`extract_all`)
+	f(`extract_all "a"`)
+	f(`extract_all "foo<a>" from *`)
 }
 
 func TestPipeExtract(t *testing.T) {
@@ -296,6 +304,77 @@ func TestPipeExtract(t *testing.T) {
 			{"a", "klo2i"},
 		},
 	})
+
+	// extract_all, multiple matches
+	f(`extract_all "[name: '<name>'"`, [][]Field{
+		{
+			{"_msg", `blahblahblah [name: 'SomeName1'] [name: 'SomeName2'] [name: 'SomeName3']`},
+		},
+	}, [][]Field{
+		{
+			{"_msg", `blahblahblah [name: 'SomeName1'] [name: 'SomeName2'] [name: 'SomeName3']`},
+			{"name", `["SomeName1","SomeName2","SomeName3"]`},
+		},
+	})
+
+	// extract_all, multiple fields
+	f(`extract_all "user=<user> status=<status>;" from x`, [][]Field{
+		{
+			{"x", `user=alice status=200; user="bob smith" status=503; user=carol`},
+		},
+	}, [][]Field{
+		{
+			{"x", `user=alice status=200; user="bob smith" status=503; user=carol`},
+			{"user", `["alice","bob smith"]`},
+			{"status", `["200","503"]`},
+		},
+	})
+
+	// extract_all, pattern without trailing text matches the rest of the string
+	f(`extract_all "ip=<ip>"`, [][]Field{
+		{
+			{"_msg", `ip=1.2.3.4 ip=5.6.7.8`},
+		},
+	}, [][]Field{
+		{
+			{"_msg", `ip=1.2.3.4 ip=5.6.7.8`},
+			{"ip", `["1.2.3.4 ip=5.6.7.8"]`},
+		},
+	})
+
+	// extract_all, no matches
+	f(`extract_all "ip=<ip> "`, [][]Field{
+		{
+			{"_msg", `connection refused`},
+			{"ip", "1.2.3.4"},
+		},
+	}, [][]Field{
+		{
+			{"_msg", `connection refused`},
+			{"ip", ""},
+		},
+	})
+
+	// extract_all, skip empty results
+	f(`extract_all "ip=<ip> " skip_empty_results`, [][]Field{
+		{
+			{"_msg", `connection refused`},
+			{"ip", "1.2.3.4"},
+		},
+		{
+			{"_msg", `ip=10.0.0.1 ip=10.0.0.2 done`},
+			{"ip", "1.2.3.4"},
+		},
+	}, [][]Field{
+		{
+			{"_msg", `connection refused`},
+			{"ip", "1.2.3.4"},
+		},
+		{
+			{"_msg", `ip=10.0.0.1 ip=10.0.0.2 done`},
+			{"ip", `["10.0.0.1","10.0.0.2"]`},
+		},
+	})
 }
 
 func TestPipeExtractUpdateNeededFields(t *testing.T) {
@@ -309,6 +388,7 @@ func TestPipeExtractUpdateNeededFields(t *testing.T) {
 	f("extract if (foo:bar) '<foo>' from x", "*", "", "*", "")
 	f("extract if (foo:bar) '<foo>' from x keep_original_fields", "*", "", "*", "")
 	f("extract if (foo:bar) '<foo>' from x skip_empty_results", "*", "", "*", "")
+	f("extract_all '<foo>,' from x", "*", "", "*", "foo")
 
 	// unneeded fields do not intersect with pattern and output fields
 	f("extract '<foo>' from x", "*", "f1,f2", "*", "f1,f2,foo")

@@ -98,20 +98,26 @@ func parsePattern(s string) (*pattern, error) {
 	return ptn, nil
 }
 
-func (ptn *pattern) apply(s string) {
+// apply returns the number of bytes consumed from s on successful match, or -1 on mismatch.
+func (ptn *pattern) apply(s string) int {
 	clear(ptn.matches)
 
 	steps := ptn.steps
+	sLen := len(s)
 
 	n, prefixLen := prefixIndex(s, steps[0].prefix)
 	if n < 0 {
 		// Mismatch
-		return
+		return -1
 	}
 	s = s[n+prefixLen:]
 
 	matches := ptn.matches
 	for i := range steps {
+		if i == len(steps)-1 && steps[i].field == "" {
+			// The trailing text has been already matched as nextPrefix at the previous step.
+			break
+		}
 		nextPrefix := ""
 		if i+1 < len(steps) {
 			nextPrefix = steps[i+1].prefix
@@ -124,24 +130,25 @@ func (ptn *pattern) apply(s string) {
 			s = s[nOffset:]
 			if !strings.HasPrefix(s, nextPrefix) {
 				// Mismatch
-				return
+				return -1
 			}
 			s = s[len(nextPrefix):]
 		} else {
 			// Match unquoted string until the nextPrefix
 			if nextPrefix == "" {
 				matches[i] = s
-				return
+				return sLen
 			}
 			n, prefixLen := prefixIndex(s, nextPrefix)
 			if n < 0 {
 				// Mismatch
-				return
+				return -1
 			}
 			matches[i] = s[:n]
 			s = s[n+prefixLen:]
 		}
 	}
+	return sLen - len(s)
 }
 
 func prefixIndex(s, prefix string) (int, int) {
