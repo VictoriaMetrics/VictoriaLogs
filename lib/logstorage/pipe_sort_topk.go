@@ -285,14 +285,7 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 			threshold = tsnt.threshold.Load()
 		}
 		keptTimestamps := shard.keptTimestamps[:0]
-		for n := range br.rowsLen {
-			rowIdx := n
-			if tsnt != nil && tsnt.isDesc {
-				// Rows in storage blocks are sorted by _time. Visit them starting from the best rows,
-				// so the remaining rows are rejected without copying them once the heap is full.
-				rowIdx = br.rowsLen - 1 - n
-			}
-
+		for rowIdx := range br.rowsLen {
 			if tsnt != nil && isWorseInt64(timestamps[rowIdx], threshold, tsnt.isDesc) {
 				// Fast path - the row cannot be returned, since the pipe has already seen enough better rows.
 				continue
