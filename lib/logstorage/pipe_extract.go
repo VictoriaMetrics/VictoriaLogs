@@ -168,6 +168,7 @@ func (shard *pipeExtractProcessorShard) applyAll(ptn *pattern, v string) {
 		bufLen := len(shard.a.b)
 		shard.a.b = marshalJSONArray(shard.a.b, allMatches[i])
 		*f.value = bytesutil.ToUnsafeString(shard.a.b[bufLen:])
+		clear(allMatches[i])
 	}
 }
 

@@ -32,6 +32,9 @@ type patternStep struct {
 
 	field    string
 	fieldOpt string
+
+	// isAnonymousField is set for placeholders without field name such as <_>, <*> and <>.
+	isAnonymousField bool
 }
 
 func (ptn *pattern) clone() *pattern {
@@ -114,7 +117,7 @@ func (ptn *pattern) apply(s string) int {
 
 	matches := ptn.matches
 	for i := range steps {
-		if i == len(steps)-1 && steps[i].field == "" {
+		if i == len(steps)-1 && steps[i].field == "" && !steps[i].isAnonymousField {
 			// The trailing text has been already matched as nextPrefix at the previous step.
 			break
 		}
@@ -219,7 +222,11 @@ func parsePatternSteps(s string) ([]patternStep, error) {
 			step.fieldOpt = strings.TrimSpace(field[:n])
 			field = field[n+1:]
 		}
-		step.field = strings.TrimSpace(field)
+		field = strings.TrimSpace(field)
+		if field == "" && step.field != "" {
+			step.isAnonymousField = true
+		}
+		step.field = field
 	}
 
 	return steps, nil
@@ -253,8 +260,9 @@ func parsePatternStepsInternal(s string) ([]patternStep, error) {
 			field = ""
 		}
 		steps = append(steps, patternStep{
-			prefix: prefix,
-			field:  field,
+			prefix:           prefix,
+			field:            field,
+			isAnonymousField: field == "",
 		})
 		if len(s) == 0 {
 			break

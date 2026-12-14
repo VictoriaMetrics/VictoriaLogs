@@ -199,6 +199,7 @@ func (shard *pipeExtractRegexpProcessorShard) applyAll(re *regexp.Regexp, reFiel
 		bufLen := len(shard.a.b)
 		shard.a.b = marshalJSONArray(shard.a.b, items)
 		fields[i] = bytesutil.ToUnsafeString(shard.a.b[bufLen:])
+		clear(items)
 	}
 }
 

@@ -334,6 +334,51 @@ func TestPipeExtractRegexp(t *testing.T) {
 		},
 	})
 
+	// extract_regexp_all, skip empty results
+	f(`extract_regexp_all "ip=(?P<ip>[0-9.]+)" skip_empty_results`, [][]Field{
+		{
+			{"_msg", `connection refused`},
+			{"ip", "1.2.3.4"},
+		},
+		{
+			{"_msg", `ip=10.0.0.1 ip=10.0.0.2`},
+			{"ip", "1.2.3.4"},
+		},
+	}, [][]Field{
+		{
+			{"_msg", `connection refused`},
+			{"ip", "1.2.3.4"},
+		},
+		{
+			{"_msg", `ip=10.0.0.1 ip=10.0.0.2`},
+			{"ip", `["10.0.0.1","10.0.0.2"]`},
+		},
+	})
+
+	// extract_regexp_all, if filter
+	f(`extract_regexp_all if (level:error) "ip=(?P<ip>[0-9.]+)"`, [][]Field{
+		{
+			{"_msg", `ip=10.0.0.1 ip=10.0.0.2`},
+			{"level", "error"},
+		},
+		{
+			{"_msg", `ip=10.0.0.3 ip=10.0.0.4`},
+			{"level", "info"},
+			{"ip", "1.2.3.4"},
+		},
+	}, [][]Field{
+		{
+			{"_msg", `ip=10.0.0.1 ip=10.0.0.2`},
+			{"level", "error"},
+			{"ip", `["10.0.0.1","10.0.0.2"]`},
+		},
+		{
+			{"_msg", `ip=10.0.0.3 ip=10.0.0.4`},
+			{"level", "info"},
+			{"ip", "1.2.3.4"},
+		},
+	})
+
 	// extract_regexp_all, keep original fields
 	f(`extract_regexp_all "ip=(?P<ip>[0-9.]+)" keep_original_fields`, [][]Field{
 		{

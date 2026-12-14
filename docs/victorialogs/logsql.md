@@ -2441,7 +2441,7 @@ _time:5m | extract_all "[name: '<name>'" | unroll (name)
 
 The `pattern` should end with some text after the last placeholder. Otherwise the last placeholder captures the rest of the field value at the first match.
 
-If the `pattern` doesn't match the field value, then empty values are written to the output fields.
+If the `pattern` doesn't match the field value, then empty strings are written to the output fields instead of empty JSON arrays.
 `extract_all` supports `if (...)`, `keep_original_fields` and `skip_empty_results` in the same way as [`extract` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#extract-pipe).
 
 See also:
@@ -2527,7 +2527,7 @@ with the `["SomeName1","SomeName2"]` value:
 _time:5m | extract_regexp_all "name: '(?P<name>[^']+)"
 ```
 
-If the `pattern` doesn't match the field value, then empty values are written to the output fields.
+If the `pattern` doesn't match the field value, then empty strings are written to the output fields instead of empty JSON arrays.
 `extract_regexp_all` supports `if (...)`, `keep_original_fields` and `skip_empty_results` in the same way as [`extract_regexp` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#extract_regexp-pipe).
 
 See also:

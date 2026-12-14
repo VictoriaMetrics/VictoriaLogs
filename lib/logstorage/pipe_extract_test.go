@@ -342,6 +342,49 @@ func TestPipeExtract(t *testing.T) {
 		},
 	})
 
+	// extract_all, trailing anonymous placeholder matches the rest of the string
+	f(`extract_all "ip=<ip> <_>"`, [][]Field{
+		{
+			{"_msg", `ip=1.2.3.4 ip=5.6.7.8 done`},
+		},
+	}, [][]Field{
+		{
+			{"_msg", `ip=1.2.3.4 ip=5.6.7.8 done`},
+			{"ip", `["1.2.3.4"]`},
+		},
+	})
+
+	f(`extract_all "ip=<ip> <plain:>"`, [][]Field{
+		{
+			{"_msg", `ip=1.2.3.4 ip=5.6.7.8 done`},
+		},
+	}, [][]Field{
+		{
+			{"_msg", `ip=1.2.3.4 ip=5.6.7.8 done`},
+			{"ip", `["1.2.3.4"]`},
+		},
+	})
+
+	// extract_all, keep original fields
+	f(`extract_all "ip=<ip> " keep_original_fields`, [][]Field{
+		{
+			{"_msg", `ip=10.0.0.1 ip=10.0.0.2 done`},
+			{"ip", "1.2.3.4"},
+		},
+		{
+			{"_msg", `ip=10.0.0.3 ip=10.0.0.4 done`},
+		},
+	}, [][]Field{
+		{
+			{"_msg", `ip=10.0.0.1 ip=10.0.0.2 done`},
+			{"ip", "1.2.3.4"},
+		},
+		{
+			{"_msg", `ip=10.0.0.3 ip=10.0.0.4 done`},
+			{"ip", `["10.0.0.3","10.0.0.4"]`},
+		},
+	})
+
 	// extract_all, no matches
 	f(`extract_all "ip=<ip> "`, [][]Field{
 		{
