@@ -32,7 +32,7 @@ var (
 		"limit is reached; see also -search.maxQueryDuration")
 	maxQueryDuration = flag.Duration("search.maxQueryDuration", time.Second*30, "The maximum duration for query execution. It can be overridden to a smaller value on a per-query basis via 'timeout' query arg")
 
-	disableSelect         = flag.Bool("select.disable", false, "Whether to disable both /select/* and /internal/rpc/select/* HTTP endpoints. Useful for dedicated vlinsert nodes. See also -internalselect.disable. See https://docs.victoriametrics.com/victorialogs/cluster/#security")
+	disableSelect         = flag.Bool("select.disable", false, "Whether to disable all the HTTP endpoints for querying such as /select/* and /internal/rpc/select/*. Useful for dedicated vlinsert nodes. See also -internalselect.disable. See https://docs.victoriametrics.com/victorialogs/cluster/#security")
 	disableInternalSelect = flag.Bool("internalselect.disable", false, "Whether to disable /internal/rpc/select/* HTTP endpoints. See also -select.disable. See https://docs.victoriametrics.com/victorialogs/cluster/#security")
 
 	enableDelete         = flag.Bool("delete.enable", false, "Whether to enable /delete/* HTTP endpoints; see https://docs.victoriametrics.com/victorialogs/#how-to-delete-logs")
@@ -269,7 +269,7 @@ func selectHandler(w http.ResponseWriter, r *http.Request, path string) bool {
 
 	executionStartTime := time.Now()
 
-	ok := processSelectRequest(ctxWithTimeout, w, r, path)
+	ok := processSelectRequest(ctxWithTimeout, w, r, path, startTime)
 	if !ok {
 		return false
 	}
@@ -355,9 +355,8 @@ func decRequestConcurrency() {
 	<-concurrencyLimitCh
 }
 
-func processSelectRequest(ctx context.Context, w http.ResponseWriter, r *http.Request, path string) bool {
+func processSelectRequest(ctx context.Context, w http.ResponseWriter, r *http.Request, path string, startTime time.Time) bool {
 	httpserver.EnableCORS(w, r)
-	startTime := time.Now()
 	switch path {
 	case "/select/logsql/query_time_range":
 		logsqlQueryTimeRangeRequests.Inc()
