@@ -20,6 +20,7 @@ Benchmarking and Comparisons:
 * [We rebuilt project logging at Zerops on VictoriaLogs](https://zerops.io/articles/we-rebuilt-project-logging-at-zerops-on-victoria-logs)
 * [Rebuilding Licious Logging with Vector and VictoriaLogs](https://www.licious.in/tech-blog/beyond-the-log-line-moving-licious-to-vector-and-victorialogs)
 * [VictoriaLogs in Production: 20x Compression and MCP](https://optymized.net/blog/victorialogs-production-logging-mcp-case-study)
+* [Building HA VictoriaLogs at Hepsiburada: Architecture Decisions, Setup, and Lessons Learned](https://medium.com/@m.emirhanaydin/victorialogs-ile-ha-log-altyap%C4%B1s%C4%B1-kurdum-mimari-kararlar-kurulum-ve-yolda-kar%C5%9F%C4%B1la%C5%9Ft%C4%B1%C4%9F%C4%B1m-sorunlar-34b142497e3f)
 * [VictoriaLogs: The Space-Efficient Alternative to Elasticsearch for Log Management](https://medium.com/@kienlt.qn/victorialogs-the-space-efficient-alternative-to-elasticsearch-for-log-management-b9948f4ef05c)
 * [Grafana vs. VictoriaLogs vs. Datadog: Real Engineers Weigh In on Observability Stacks](https://medium.com/@PlanB./grafana-vs-victorialogs-vs-datadog-real-engineers-weigh-in-on-observability-stacks-1699558e62c6)
 * [Grepping logs remains terrible](https://chronicles.mad-scientist.club/tales/grepping-logs-remains-terrible/)
@@ -33,7 +34,6 @@ Kubernetes Deployment and Production:
 * [Kubernetes Monitoring - A Complete Solution, Part 9: Talos Linux System Logs with VictoriaLogs and Vector](https://medium.com/@ryanjjacobs/kubernetes-monitoring-a-complete-solution-part-9-talos-linux-system-logs-with-victorialogs-and-65c1f1e44a23)
 * [VictoriaMetrics: migrating VMSingle and VictoriaLogs data between Kubernetes clusters](https://itnext.io/victoriametrics-migrating-vmsingle-and-victorialogs-data-between-kubernetes-clusters-23d0cba27cda)
 * [VictoriaLogs single server k8s setup gotchas](https://davidhernandez21.github.io/posts/Victorialogs-k8s-stack-gotchas/)
-* [Building HA VictoriaLogs at Hepsiburada: Architecture Decisions, Setup, and Lessons Learned](https://medium.com/@m.emirhanaydin/victorialogs-ile-ha-log-altyap%C4%B1s%C4%B1-kurdum-mimari-kararlar-kurulum-ve-yolda-kar%C5%9F%C4%B1la%C5%9Ft%C4%B1%C4%9F%C4%B1m-sorunlar-34b142497e3f)
 
 Integration and Data Collection:
 
