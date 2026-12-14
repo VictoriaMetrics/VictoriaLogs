@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/appmetrics"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/cgroup"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/flagutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
@@ -101,7 +102,12 @@ func Init(tmpDataPath string) {
 	}
 	initRemoteWriteCtxs(path, *remoteWriteURLs)
 	dropDanglingQueues(path)
+	appmetrics.MustCreateUncleanShutdownMarker(path)
+	tmpDataPathGlobal = path
 }
+
+// tmpDataPathGlobal is the directory with the persistent queues, which also holds the unclean shutdown marker.
+var tmpDataPathGlobal string
 
 // Stop stops remotewrite.
 //
@@ -111,6 +117,8 @@ func Stop() {
 		rwctx.mustStop()
 	}
 	rwctxsGlobal = nil
+
+	appmetrics.MustRemoveUncleanShutdownMarker(tmpDataPathGlobal)
 }
 
 func dropDanglingQueues(tmpDataPath string) {

@@ -15,6 +15,17 @@ groups:
             {{ $labels.job }} too many restarts (instance {{ $labels.instance }})
           description: |-
             Job {{ $labels.job }} (instance {{ $labels.instance }}) has restarted more than twice in the last 15 minutes. It might be crashlooping.
+      - alert: UncleanShutdown
+        expr: vm_app_prev_shutdown_unclean{job=~".*(victoria-?logs|vlstorage|vlagent).*"} == 1 and time() - vm_app_start_timestamp < 600
+        labels:
+          severity: warning
+        annotations:
+          summary: |-
+            {{ $labels.job }} on instance {{ $labels.instance }} started after an unclean shutdown
+          description: |-
+            The previous run of {{ $labels.job }} (instance {{ $labels.instance }}) didn't shut down cleanly, so the recently ingested logs, which weren't flushed to disk yet, may be lost.
+            Check the logs for OOM, SIGKILL, a host failure or another unexpected termination. In Kubernetes, a pod is killed with SIGKILL
+            if the shutdown takes longer than terminationGracePeriodSeconds. This alert stops firing 10 minutes after startup.
       - alert: ServiceDown
         expr: up{job=~".*(victoria-?logs|vlstorage|vlselect|vlinsert|vlagent).*"} == 0
         for: 2m
