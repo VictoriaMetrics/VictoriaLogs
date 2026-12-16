@@ -396,7 +396,8 @@ The following [metrics](https://docs.victoriametrics.com/victorialogs/metrics/) 
 A throttled HTTP request occupies one of `-maxConcurrentInserts` slots for concurrently processed data ingestion requests while it waits.
 If clients constantly send more logs than allowed by the limit, then all the slots may become occupied by throttled requests.
 New requests wait for a free slot for up to `-insert.maxQueueDuration` in this case, and then they are rejected with `503 Service Unavailable` error.
-[Syslog](https://docs.victoriametrics.com/victorialogs/data-ingestion/syslog/) connections do not occupy these slots.
+Throttled [syslog](https://docs.victoriametrics.com/victorialogs/data-ingestion/syslog/) connections occupy these slots too.
+Syslog data, which cannot obtain a free slot during `-insert.maxQueueDuration`, is dropped: the TCP connection is closed and the UDP packet is discarded.
 
 ## Troubleshooting
 

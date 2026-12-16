@@ -174,3 +174,33 @@ func TestLogMessageProcessorRateLimit(t *testing.T) {
 		}
 	})
 }
+
+func TestIngestRateLimiterStopBlockedCallers(t *testing.T) {
+	irl := newIngestRateLimiter(1, 0)
+	irl.register(3600, 0)
+
+	const callers = 5
+	doneCh := make(chan struct{}, callers)
+	for range callers {
+		go func() {
+			irl.register(1, 0)
+			doneCh <- struct{}{}
+		}()
+	}
+
+	select {
+	case <-doneCh:
+		t.Fatalf("the caller mustn't be unblocked before the ingestRateLimiter is stopped")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	close(irl.stopCh)
+	timeoutCh := time.After(10 * time.Second)
+	for i := range callers {
+		select {
+		case <-doneCh:
+		case <-timeoutCh:
+			t.Fatalf("only %d out of %d blocked callers were unblocked after stopping the ingestRateLimiter", i, callers)
+		}
+	}
+}
