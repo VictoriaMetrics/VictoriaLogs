@@ -366,7 +366,7 @@ The limits are checked sequentially, so the delays are summed when both limits a
 
 When the limit is exceeded, the data ingestion is throttled: VictoriaLogs accepts logs at the configured rate, so clients sending more logs see delayed responses and backpressure.
 The throttling is performed by suspending the data ingestion until the next second.
-Logs are never rejected because of the limit; it is up to the client to deal with the reduced data ingestion rate,
+The rate limiter itself neither rejects nor drops logs; it is up to the client to deal with the reduced data ingestion rate,
 for example by buffering logs, by sending less logs or by dropping them on timeout:
 
 - HTTP requests with logs are throttled in the middle of the request processing.
@@ -393,7 +393,10 @@ The following [metrics](https://docs.victoriametrics.com/victorialogs/metrics/) 
 - [`vl_insert_rate_limit`](https://docs.victoriametrics.com/victorialogs/metrics/#vl_insert_rate_limit) - the configured limits.
 - [`vl_insert_rate_limit_reached_total`](https://docs.victoriametrics.com/victorialogs/metrics/#vl_insert_rate_limit_reached_total) - the number of times the data ingestion was throttled because of the exceeded limit.
 
-See also `-maxConcurrentInserts` command-line flag, which limits the number of concurrently processed data ingestion requests.
+A throttled HTTP request occupies one of `-maxConcurrentInserts` slots for concurrently processed data ingestion requests while it waits.
+If clients constantly send more logs than allowed by the limit, then all the slots may become occupied by throttled requests.
+New requests wait for a free slot for up to `-insert.maxQueueDuration` in this case, and then they are rejected with `503 Service Unavailable` error.
+[Syslog](https://docs.victoriametrics.com/victorialogs/data-ingestion/syslog/) connections do not occupy these slots.
 
 ## Troubleshooting
 

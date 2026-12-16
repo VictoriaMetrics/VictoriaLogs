@@ -36,7 +36,10 @@ func StopRateLimiter() {
 }
 
 // ingestRateLimiter applies -insert.maxLogsPerSecond and -insert.maxBytesPerSecond limits.
-// The data ingestion is throttled when any of the limits is exceeded. The data is never rejected or dropped.
+// The data ingestion is throttled when any of the limits is exceeded.
+// The limiter itself neither rejects nor drops the data. Note that throttled HTTP requests hold
+// -maxConcurrentInserts slots while waiting, so new requests may be rejected
+// by the concurrency limiter if all the slots are occupied for longer than -insert.maxQueueDuration.
 // The nil ingestRateLimiter is valid. It applies no limits.
 type ingestRateLimiter struct {
 	logs  *ratelimiter.RateLimiter
