@@ -29,6 +29,7 @@ according to the following docs:
 
 * BUGFIX: [querying](https://docs.victoriametrics.com/victorialogs/querying/): include the time spent waiting in the queue for `-search.maxConcurrentRequests` in the `vl_http_request_duration_seconds` metric for `/select/*` endpoints, like VictoriaMetrics does. The metric now shows the full request duration seen by clients, so it may become bigger on overloaded servers. The slow query log still shows the query execution time without the queue wait. See [#65](https://github.com/VictoriaMetrics/VictoriaLogs/issues/65#issuecomment-7575731915).
 * BUGFIX: [`/select/logsql/query`](https://docs.victoriametrics.com/victorialogs/querying/#querying-logs): avoid a crash when a CSV query returns no results. See [#1592](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1592).
+* BUGFIX: [cluster version](https://docs.victoriametrics.com/victorialogs/cluster/): prevent [`/internal/force_flush`](https://docs.victoriametrics.com/victorialogs/#forced-flush) at `vlinsert` from returning before the previously ingested logs are searchable. It now waits for logs which are still being sent to `vlstorage` nodes. See [#2026](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2026).
 
 ## [v1.56.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.56.0)
 

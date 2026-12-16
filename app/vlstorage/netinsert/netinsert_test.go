@@ -204,3 +204,79 @@ func TestStorageReroutesDataFromUnresponsiveNode(t *testing.T) {
 		t.Fatalf("unexpected number of insert requests received by the healthy node; got %d; want 1", n)
 	}
 }
+
+func TestStorageDebugFlushWaitsForInflightData(t *testing.T) {
+	// The failing node rejects insert requests, so the data is re-routed to the slow node.
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/internal/insert" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer failing.Close()
+
+	// The slow node holds the insert request until the test releases it, as if the data were still on its way there.
+	releaseCh := make(chan struct{})
+	reachedCh := make(chan struct{})
+	forceFlushCh := make(chan struct{}, 1)
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/internal/insert":
+			reachedCh <- struct{}{}
+			<-releaseCh
+		case "/internal/force_flush":
+			forceFlushCh <- struct{}{}
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer slow.Close()
+
+	addrs := []string{failing.Listener.Addr().String(), slow.Listener.Addr().String()}
+	authCfgs := make([]*promauth.Config, len(addrs))
+	for i := range authCfgs {
+		ac, err := (&promauth.Options{}).NewConfig()
+		if err != nil {
+			t.Fatalf("cannot create auth config: %s", err)
+		}
+		authCfgs[i] = ac
+	}
+
+	s := NewStorage(addrs, authCfgs, []bool{false, false}, 2, true, 5*time.Second)
+	defer s.MustStop()
+	defer close(releaseCh)
+
+	// Add a row to the failing node. The background flusher sends it within a second.
+	s.AddRow(0, &logstorage.InsertRow{
+		Timestamp: 1,
+		Fields:    []logstorage.Field{{Name: "foo", Value: "bar"}},
+	})
+	select {
+	case <-reachedCh:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for the re-routed data to reach the slow node")
+	}
+
+	done := make(chan struct{})
+	go func() {
+		s.DebugFlush()
+		close(done)
+	}()
+
+	// force_flush must not be sent while the data is still on its way.
+	select {
+	case <-forceFlushCh:
+		t.Fatalf("force_flush reached the slow node before the re-routed data")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	releaseCh <- struct{}{}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("DebugFlush didn't return after the data was delivered")
+	}
+	if len(forceFlushCh) != 1 {
+		t.Fatalf("DebugFlush returned without sending force_flush to the slow node")
+	}
+}
