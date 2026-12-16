@@ -10,6 +10,7 @@ import (
 
 	"github.com/VictoriaMetrics/VictoriaLogs/app/vlinsert/datadog"
 	"github.com/VictoriaMetrics/VictoriaLogs/app/vlinsert/elasticsearch"
+	"github.com/VictoriaMetrics/VictoriaLogs/app/vlinsert/insertutil"
 	"github.com/VictoriaMetrics/VictoriaLogs/app/vlinsert/internalinsert"
 	"github.com/VictoriaMetrics/VictoriaLogs/app/vlinsert/journald"
 	"github.com/VictoriaMetrics/VictoriaLogs/app/vlinsert/jsonline"
@@ -28,9 +29,17 @@ var (
 
 // Init initializes vlinsert
 func Init() {
+	insertutil.InitRateLimiter()
 	syslog.MustInit()
 	journald.MustInit()
 	splunk.MustInit()
+}
+
+// StopRateLimiter unblocks the data ingestion throttled by -insert.maxLogsPerSecond and -insert.maxBytesPerSecond.
+//
+// It must be called before stopping the http server, so the throttled requests do not delay graceful shutdown.
+func StopRateLimiter() {
+	insertutil.StopRateLimiter()
 }
 
 // Stop stops vlinsert

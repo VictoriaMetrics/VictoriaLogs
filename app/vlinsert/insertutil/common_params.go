@@ -217,6 +217,8 @@ type logMessageProcessor struct {
 	cp *CommonParams
 	lr *logstorage.LogRows
 
+	irl *ingestRateLimiter
+
 	rowsIngestedTotal  *metrics.Counter
 	bytesIngestedTotal *metrics.Counter
 	flushDuration      *metrics.Summary
@@ -280,7 +282,7 @@ func (lmp *logMessageProcessor) AddRow(timestamp int64, fields []logstorage.Fiel
 		rowsDroppedTotalDebug.Inc()
 		return
 	}
-	if lmp.lr.NeedFlush() {
+	if lmp.lr.NeedFlush() || lmp.needRateLimitFlush() {
 		lmp.flushLocked()
 	}
 }
@@ -320,13 +322,19 @@ func (lmp *logMessageProcessor) AddInsertRow(r *logstorage.InsertRow) {
 		rowsDroppedTotalDebug.Inc()
 		return
 	}
-	if lmp.lr.NeedFlush() {
+	if lmp.lr.NeedFlush() || lmp.needRateLimitFlush() {
 		lmp.flushLocked()
 	}
 }
 
 // flushLocked must be called under locked lmp.mu.
 func (lmp *logMessageProcessor) flushLocked() {
+	if lmp.unflushedRows > 0 {
+		// Throttle the data ingestion if it exceeds the rate limit.
+		// This applies backpressure to the client, since the next rows aren't read until the flush returns.
+		lmp.irl.register(lmp.unflushedRows, lmp.unflushedBytes)
+	}
+
 	start := time.Now()
 	lmp.lastFlushTime = start
 	logRowsStorage.MustAddRows(lmp.lr)
@@ -338,6 +346,18 @@ func (lmp *logMessageProcessor) flushLocked() {
 
 	lmp.unflushedRows = 0
 	lmp.unflushedBytes = 0
+}
+
+// needRateLimitFlush returns true if lmp accumulated a second worth of the data ingestion rate limit.
+//
+// Flushing in such steps keeps every rate limiting delay short, and prevents from exceeding the limit by big requests.
+func (lmp *logMessageProcessor) needRateLimitFlush() bool {
+	irl := lmp.irl
+	if irl == nil {
+		return false
+	}
+	return (irl.maxRowsPerRegister > 0 && lmp.unflushedRows >= irl.maxRowsPerRegister) ||
+		(irl.maxBytesPerRegister > 0 && lmp.unflushedBytes >= irl.maxBytesPerRegister)
 }
 
 // MustClose flushes the remaining data to the underlying storage and closes lmp.
@@ -353,6 +373,9 @@ func (lmp *logMessageProcessor) MustClose() {
 
 // NewLogMessageProcessor returns new LogMessageProcessor for the given cp.
 //
+// The returned LogMessageProcessor throttles AddRow calls when the data ingestion rate exceeds
+// -insert.maxLogsPerSecond or -insert.maxBytesPerSecond, so the caller stops reading the data from the client.
+//
 // MustClose() must be called on the returned LogMessageProcessor when it is no longer needed.
 func (cp *CommonParams) NewLogMessageProcessor(protocolName string, isStreamMode bool) LogMessageProcessor {
 	lr := logstorage.GetLogRows(cp.StreamFields, cp.IgnoreFields, cp.DecolorizeFields, cp.ExtraFields, *DefaultMsgValue)
@@ -362,8 +385,9 @@ func (cp *CommonParams) NewLogMessageProcessor(protocolName string, isStreamMode
 	flushDuration := metrics.GetOrCreateSummary(fmt.Sprintf("vl_insert_flush_duration_seconds{type=%q}", protocolName))
 
 	lmp := &logMessageProcessor{
-		cp: cp,
-		lr: lr,
+		cp:  cp,
+		lr:  lr,
+		irl: globalRateLimiter,
 
 		rowsIngestedTotal:  rowsIngestedTotal,
 		bytesIngestedTotal: bytesIngestedTotal,

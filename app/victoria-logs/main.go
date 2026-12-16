@@ -66,6 +66,7 @@ func main() {
 
 	logger.Infof("gracefully shutting down webservice at %q", listenAddrs)
 	startTime = time.Now()
+	vlinsert.StopRateLimiter()
 	if err := httpserver.Stop(listenAddrs); err != nil {
 		logger.Fatalf("cannot stop the webservice: %s", err)
 	}

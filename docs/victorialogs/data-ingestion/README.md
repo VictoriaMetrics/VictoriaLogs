@@ -343,6 +343,58 @@ storing the logs in VictoriaLogs. This simplifies further querying and analysis 
 Decolorizing can be done either at the log collector / shipper side or at the VictoriaLogs side with `decolorize_fields` HTTP query arg
 and `VL-Decolorize-Fields` HTTP request header according to [these docs](https://docs.victoriametrics.com/victorialogs/data-ingestion/#http-parameters).
 
+## Rate limiting
+
+By default VictoriaLogs and [vlagent](https://docs.victoriametrics.com/victorialogs/vlagent/) accept logs at any rate.
+The following command-line flags limit the data ingestion rate:
+
+- `-insert.maxLogsPerSecond` - the maximum number of [log entries](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model), which can be ingested per second.
+- `-insert.maxBytesPerSecond` - the maximum size of log entries, which can be ingested per second. It supports `KB`, `MB`, `GB`, `KiB`, `MiB` and `GiB` suffixes.
+  For example, `-insert.maxBytesPerSecond=10MB`. The size is calculated over the parsed log entries in the same way
+  as the [`vl_bytes_ingested_total`](https://docs.victoriametrics.com/victorialogs/metrics/#vl_bytes_ingested_total) metric,
+  so it doesn't depend on the data ingestion protocol and on the compression of the ingested data.
+
+For example, the following command limits the data ingestion rate by 10K log entries per second and by 5MB per second:
+
+```sh
+./victoria-logs -insert.maxLogsPerSecond=10000 -insert.maxBytesPerSecond=5MB
+```
+
+The limits are global - they are applied to the summary data ingestion rate across all the data ingestion protocols and all the tenants.
+The limits can be used together - the data ingestion is limited when any of them is exceeded.
+The limits are checked sequentially, so the delays are summed when both limits are exceeded at the same time.
+
+When the limit is exceeded, the data ingestion is throttled: VictoriaLogs accepts logs at the configured rate, so clients sending more logs see delayed responses and backpressure.
+The throttling is performed by suspending the data ingestion until the next second.
+Logs are never rejected because of the limit; it is up to the client to deal with the reduced data ingestion rate,
+for example by buffering logs, by sending less logs or by dropping them on timeout:
+
+- HTTP requests with logs are throttled in the middle of the request processing.
+  The response is returned to the client after all the logs from the request are ingested at the allowed rate.
+  For example, a request with 10 seconds worth of the limit takes at least 9 seconds.
+- [Syslog](https://docs.victoriametrics.com/victorialogs/data-ingestion/syslog/) connections over TCP are throttled by suspending reading the data from the client.
+- [Syslog](https://docs.victoriametrics.com/victorialogs/data-ingestion/syslog/) messages received over UDP are read at the reduced rate, so the excess messages are dropped by the operating system.
+
+A throttled HTTP request isn't canceled when the client closes the connection, since the request may be already read into memory.
+Its logs are ingested after the delay. If the client re-sends the request after the timeout, then the logs are ingested twice.
+Make sure that the request timeout at the client side is big enough, or reduce the size of the requests, in order to avoid duplicate logs.
+
+The limit is shared among all the clients. If some clients constantly send more logs than allowed by the limit,
+then the data ingestion from other clients is delayed too.
+
+The limits are applied per process. Set them at `vlinsert` nodes in [cluster setup](https://docs.victoriametrics.com/victorialogs/cluster/).
+Setting them at `vlstorage` nodes throttles the data received from `vlinsert` nodes, which may treat slow `vlstorage` nodes as unavailable.
+
+The limits aren't applied to logs collected by vlagent itself from [files](https://docs.victoriametrics.com/victorialogs/vlagent/) and from Kubernetes Pods.
+Use `-remoteWrite.rateLimit` command-line flag for limiting the rate of the data sent by vlagent to `-remoteWrite.url`.
+
+The following [metrics](https://docs.victoriametrics.com/victorialogs/metrics/) help monitoring the rate limiting:
+
+- [`vl_insert_rate_limit`](https://docs.victoriametrics.com/victorialogs/metrics/#vl_insert_rate_limit) - the configured limits.
+- [`vl_insert_rate_limit_reached_total`](https://docs.victoriametrics.com/victorialogs/metrics/#vl_insert_rate_limit_reached_total) - the number of times the data ingestion was throttled because of the exceeded limit.
+
+See also `-maxConcurrentInserts` command-line flag, which limits the number of concurrently processed data ingestion requests.
+
 ## Troubleshooting
 
 The following command can be used for verifying whether the data is successfully ingested into VictoriaLogs:
