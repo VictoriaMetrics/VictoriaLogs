@@ -14,6 +14,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/mergeset"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/regexutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/slicesutil"
 )
@@ -93,11 +94,15 @@ func mustCreateIndexdb(path string) {
 	fs.MustSyncPathAndParentDir(path)
 }
 
-func mustOpenIndexdb(path, partitionName string, s *Storage) *indexdb {
+func mustOpenIndexdb(path, partitionName string, s *Storage, objFS objectstorage.FS) *indexdb {
 	idb := &indexdb{
 		path:          path,
 		partitionName: partitionName,
 		s:             s,
+	}
+	if objFS != nil {
+		idb.tb = mergeset.MustOpenRemoteTable(objFS, path)
+		return idb
 	}
 	var isReadOnly atomic.Bool
 	idb.tb = mergeset.MustOpenTable(path, s.flushInterval, idb.invalidateStreamFilterCache, time.Second, mergeTagToStreamIDsRows, &isReadOnly)

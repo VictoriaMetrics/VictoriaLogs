@@ -2,9 +2,13 @@ package logstorage
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -17,8 +21,21 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/contextutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/fs"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/objectstorage"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/ratelimiter"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/snapshot/snapshotutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/timeutil"
+	"github.com/VictoriaMetrics/metrics"
+)
+
+const (
+	// minRetention is the minimum allowed retention period.
+	// Partitions newer than minRetention are kept read-write regardless of the configured retention.
+	minRetention = 24 * time.Hour
+
+	// minOffload is the minimum allowed offload period.
+	// Partitions newer than minOffload are never moved to object storage.
+	minOffload = 24 * time.Hour
 )
 
 // StorageStats represents stats for the storage. It may be obtained by calling Storage.UpdateStats().
@@ -63,6 +80,14 @@ func (s *StorageStats) Reset() {
 
 // StorageConfig is the config for the Storage.
 type StorageConfig struct {
+	ObjectStorage objectstorage.Options
+
+	// Offload is the period after which data is moved to object storage. Offloading is disabled if it is zero
+	Offload time.Duration
+
+	// MaxOffloadBytesPerSecond is the maximum upload speed to object storage. It is unlimited if it is zero.
+	MaxOffloadBytesPerSecond int64
+
 	// Retention is the retention for the ingested data.
 	//
 	// Older data is automatically deleted.
@@ -72,6 +97,9 @@ type StorageConfig struct {
 	//
 	// Higher value can help improving query performance on storage with high disk read latency such as S3.
 	DefaultParallelReaders int
+
+	// DefaultOffloadParallelReaders is the default number of parallel readers to use per each query execution for offloaded partitions.
+	DefaultOffloadParallelReaders int
 
 	// MaxDiskSpaceUsageBytes is an optional maximum disk space logs can use.
 	//
@@ -127,15 +155,27 @@ type Storage struct {
 	// path is the path to the Storage directory
 	path string
 
+	// objFS is a remote storage filesystem implementation
+	objFS objectstorage.FS
+
+	// offloadRateLimiter limits the upload speed to objFS.
+	offloadRateLimiter *ratelimiter.RateLimiter
+
 	// retention is the retention for the stored data
 	//
 	// older data is automatically deleted
 	retention time.Duration
 
+	// offload is the period, after which data is moved to object storage
+	offload time.Duration
+
 	// defaultParallelReaders is the default number of parallel IO-bound readers to use for query execution.
 	//
 	// Higher number of readers may help increasing query performance on storage with high read latency such as S3.
 	defaultParallelReaders int
+
+	// offloadParallelReaders is the default number of parallel readers for offloaded partitions.
+	offloadParallelReaders int
 
 	// maxDiskSpaceUsageBytes is an optional maximum disk space logs can use.
 	//
@@ -151,8 +191,10 @@ type Storage struct {
 	// futureRetention is the maximum allowed interval to write data into the future
 	futureRetention time.Duration
 
-	// maxBackfillAge is the maximum age of logs with historical timestamps to accept
-	maxBackfillAge time.Duration
+	// maxBackfillAge is the maximum age of logs with historical timestamps to accept.
+	// It is atomic because it is written by the background watchOffload goroutine
+	// and read concurrently by MustAddRows.
+	maxBackfillAge atomic.Int64
 
 	// snapshotsMaxAge is the maximum age for the created partition snapshots.
 	//
@@ -251,11 +293,11 @@ func (s *Storage) PartitionAttach(name string) error {
 	partitionsPath := filepath.Join(s.path, partitionsDirname)
 	partitionPath := filepath.Join(partitionsPath, name)
 	if !fs.IsPathExist(partitionPath) {
-		return fmt.Errorf("cannot attach the partition %q, because there is no the corresponding directory %q", name, partitionPath)
+		return fmt.Errorf("cannot attach the partition %q, because there is no the corresponding directory %q; note that attaching object storage partitions is not supported", name, partitionPath)
 	}
 
 	pt := mustOpenPartition(s, partitionPath)
-	ptw := newPartitionWrapper(pt, day)
+	ptw := newPartitionWrapper(pt, day, false)
 
 	s.partitions = append(s.partitions, ptw)
 	sortPartitions(s.partitions)
@@ -272,6 +314,7 @@ func (s *Storage) PartitionAttach(name string) error {
 //
 // The detached partition can be attached again via PartitionAttach() call.
 func (s *Storage) PartitionDetach(name string) error {
+	var err error
 	ptw := func() *partitionWrapper {
 		s.partitionsLock.Lock()
 		defer s.partitionsLock.Unlock()
@@ -279,6 +322,10 @@ func (s *Storage) PartitionDetach(name string) error {
 		for i, ptw := range s.partitions {
 			if ptw.pt.name != name {
 				continue
+			}
+			if ptw.pt.isRemote {
+				err = fmt.Errorf("cannot detach the partition %q, because detaching object storage partitions is not supported", name)
+				return nil
 			}
 
 			// Found the partition to detach. Detach it.
@@ -291,6 +338,9 @@ func (s *Storage) PartitionDetach(name string) error {
 		return nil
 	}()
 
+	if err != nil {
+		return err
+	}
 	if ptw == nil {
 		return fmt.Errorf("cannot detach the partition %q, because it isn't attached", name)
 	}
@@ -315,12 +365,12 @@ func (s *Storage) PartitionDetach(name string) error {
 // Every partition name has YYYYMMDD format.
 func (s *Storage) PartitionList() []string {
 	s.partitionsLock.Lock()
+	defer s.partitionsLock.Unlock()
+
 	ptNames := make([]string, len(s.partitions))
 	for i, ptw := range s.partitions {
 		ptNames[i] = ptw.pt.name
 	}
-	s.partitionsLock.Unlock()
-
 	return ptNames
 }
 
@@ -334,8 +384,8 @@ func (s *Storage) PartitionList() []string {
 //
 // The function returns paths to created snapshots
 func (s *Storage) PartitionSnapshotMustCreate(partitionPrefix string) []string {
-	ptws := s.getPartitions()
-	defer s.putPartitions(ptws)
+	ptws := s.getWritePartitions()
+	defer s.putWritePartitions(ptws)
 
 	var snapshotPaths []string
 
@@ -351,8 +401,8 @@ func (s *Storage) PartitionSnapshotMustCreate(partitionPrefix string) []string {
 
 // PartitionSnapshotList returns a list of paths to all the snapshots across active partitions.
 func (s *Storage) PartitionSnapshotList() []string {
-	ptws := s.getPartitions()
-	defer s.putPartitions(ptws)
+	ptws := s.getWritePartitions()
+	defer s.putWritePartitions(ptws)
 
 	snapshotPaths := getSnapshotPaths(ptws)
 	sort.Strings(snapshotPaths)
@@ -398,8 +448,8 @@ func (s *Storage) PartitionSnapshotDelete(snapshotPath string) error {
 	}
 	partitionPath := filepath.Dir(snapshotDir)
 
-	ptws := s.getPartitions()
-	defer s.putPartitions(ptws)
+	ptws := s.getWritePartitions()
+	defer s.putWritePartitions(ptws)
 
 	ptw := func() *partitionWrapper {
 		for _, ptw := range ptws {
@@ -425,8 +475,8 @@ func (s *Storage) MustDeleteStalePartitionSnapshots(maxAge time.Duration) []stri
 
 	currentTime := time.Now()
 
-	ptws := s.getPartitions()
-	defer s.putPartitions(ptws)
+	ptws := s.getWritePartitions()
+	defer s.putWritePartitions(ptws)
 
 	snapshotPaths := getSnapshotPaths(ptws)
 	for _, snapshotPath := range snapshotPaths {
@@ -453,6 +503,13 @@ func (s *Storage) MustDeleteStalePartitionSnapshots(maxAge time.Duration) []stri
 // The taskID must contain a unique id of the task. It is used for tracking the task at the list returned by DeleteActiveTasks().
 // The timestamp must contain the timestamp in nanoseconds when the task is started.
 func (s *Storage) DeleteRunTask(_ context.Context, taskID string, timestamp int64, tenantIDs []TenantID, f *Filter) error {
+	minTimestamp, _ := getFilterTimeRange(f.f)
+	now := time.Now().UnixNano()
+	minAllowedTimestamp := now - s.offload.Nanoseconds()
+	if s.objFS != nil && (s.offload <= 0 || minTimestamp < minAllowedTimestamp) {
+		return fmt.Errorf("deletion operation was rejected, operation's time range overlaps read-only data boundary")
+	}
+
 	// Register the task in the list of active delete tasks, so it survives application restarts and crashes.
 	dt := newDeleteTask(taskID, timestamp, tenantIDs, f.String())
 
@@ -561,6 +618,12 @@ type partitionWrapper struct {
 	// mustDrop is set when the partition must be deleted after refCount reaches zero.
 	mustDrop atomic.Bool
 
+	// writeWG tracks active writers. It is waited on before offloading the partition.
+	writeWG sync.WaitGroup
+
+	// isReadOnly is set when the partition must be excluded from ingestion.
+	isReadOnly atomic.Bool
+
 	// day is the day for the partition in the unix timestamp divided by the number of seconds in the day.
 	day int64
 
@@ -571,18 +634,29 @@ type partitionWrapper struct {
 	doneCh chan struct{}
 }
 
-func newPartitionWrapper(pt *partition, day int64) *partitionWrapper {
+func newPartitionWrapper(pt *partition, day int64, isReadOnly bool) *partitionWrapper {
 	pw := &partitionWrapper{
 		day:    day,
 		pt:     pt,
 		doneCh: make(chan struct{}),
 	}
+	pw.isReadOnly.Store(isReadOnly)
 	pw.incRef()
 	return pw
 }
 
 func (ptw *partitionWrapper) incRef() {
 	ptw.refCount.Add(1)
+}
+
+func (ptw *partitionWrapper) incWriteRef() {
+	ptw.writeWG.Add(1)
+	ptw.incRef()
+}
+
+func (ptw *partitionWrapper) decWriteRef() {
+	ptw.writeWG.Done()
+	ptw.decRef()
 }
 
 func (ptw *partitionWrapper) decRef() {
@@ -596,13 +670,18 @@ func (ptw *partitionWrapper) decRef() {
 		deletePath = ptw.pt.path
 	}
 
+	var objFS objectstorage.FS
+	if ptw.pt.isRemote {
+		objFS = ptw.pt.s.objFS
+	}
+
 	// Close pw.pt, since nobody refers to it.
 	mustClosePartition(ptw.pt)
 	ptw.pt = nil
 
 	// Delete partition if needed.
 	if deletePath != "" {
-		mustDeletePartition(deletePath)
+		mustDeletePartition(deletePath, objFS)
 	}
 
 	// signal that the ptw is no longer accessed.
@@ -636,14 +715,16 @@ func mustCreateStorage(path string) {
 func MustOpenStorage(path string, cfg *StorageConfig) *Storage {
 	flushInterval := max(cfg.FlushInterval, time.Second)
 
-	retention := max(cfg.Retention, 24*time.Hour)
+	hasObjectStorage := cfg.ObjectStorage.Destination != "" || cfg.Offload != 0
 
-	futureRetention := max(cfg.FutureRetention, 24*time.Hour)
-
-	maxBackfillAge := cfg.MaxBackfillAge
-	if maxBackfillAge <= 0 || maxBackfillAge > retention {
-		maxBackfillAge = retention
+	var offload time.Duration
+	if cfg.Offload > 0 {
+		offload = max(cfg.Offload, minOffload)
 	}
+
+	retention := max(cfg.Retention, minRetention)
+
+	futureRetention := max(cfg.FutureRetention, minRetention)
 
 	var minFreeDiskSpaceBytes uint64
 	if cfg.MinFreeDiskSpaceBytes >= 0 {
@@ -666,13 +747,14 @@ func MustOpenStorage(path string, cfg *StorageConfig) *Storage {
 
 	s := &Storage{
 		path:                   path,
+		offload:                offload,
 		retention:              retention,
 		defaultParallelReaders: cfg.DefaultParallelReaders,
+		offloadParallelReaders: cfg.DefaultOffloadParallelReaders,
 		maxDiskSpaceUsageBytes: cfg.MaxDiskSpaceUsageBytes,
 		maxDiskUsagePercent:    cfg.MaxDiskUsagePercent,
 		flushInterval:          flushInterval,
 		futureRetention:        futureRetention,
-		maxBackfillAge:         maxBackfillAge,
 		snapshotsMaxAge:        cfg.SnapshotsMaxAge,
 		minFreeDiskSpaceBytes:  minFreeDiskSpaceBytes,
 		logIngestedRows:        cfg.LogIngestedRows,
@@ -684,8 +766,178 @@ func MustOpenStorage(path string, cfg *StorageConfig) *Storage {
 
 		deleteTasks: deleteTasks,
 	}
+
+	if hasObjectStorage {
+		s.objFS = objectstorage.New(path, cfg.ObjectStorage)
+		if cfg.MaxOffloadBytesPerSecond > 0 {
+			limitReached := metrics.GetOrCreateCounter(`vl_objectstorage_upload_rate_limit_reached_total`)
+			s.offloadRateLimiter = ratelimiter.New(cfg.MaxOffloadBytesPerSecond, limitReached, s.stopCh)
+		}
+
+		instanceID := mustGetInstanceID(filepath.Join(path, instanceIDFilename))
+		objectstorage.MustCreateLockFile(s.objFS, instanceID)
+	}
+
 	s.logNewStreams.Store(cfg.LogNewStreams)
 
+	if s.objFS != nil {
+		s.mustRemoveInterruptedLocalPartitions(path)
+	}
+	ptws := s.loadLocalPartitions(path)
+
+	maxBackfillAge := cfg.MaxBackfillAge.Nanoseconds()
+	if maxBackfillAge <= 0 || maxBackfillAge > retention.Nanoseconds() || (offload > 0 && maxBackfillAge > offload.Nanoseconds()) {
+		maxBackfillAge = retention.Nanoseconds()
+	}
+
+	if s.objFS != nil {
+		partitionExists := func(day int64) bool {
+			for i := len(ptws) - 1; i >= 0; i-- {
+				lptw := ptws[i]
+				if lptw.day > day {
+					return false
+				}
+				if lptw.day == day {
+					return true
+				}
+			}
+			return false
+		}
+
+		rptws := s.mustLoadRemotePartitions(partitionExists)
+		now := time.Now().UnixNano()
+		for _, rptw := range rptws {
+			if rptw == nil {
+				continue
+			}
+			ptMaxBackfillAge := now - (rptw.day+1)*nsecsPerDay
+			if maxBackfillAge > ptMaxBackfillAge {
+				maxBackfillAge = ptMaxBackfillAge
+			}
+			ptws = append(ptws, rptw)
+		}
+		sortPartitions(ptws)
+	}
+
+	s.maxBackfillAge.Store(maxBackfillAge)
+	s.partitions = ptws
+	s.runRetentionWatcher()
+	s.runMaxDiskSpaceUsageWatcher()
+	s.runDeleteTasksWatcher()
+	s.runSnapshotsMaxAgeWatcher()
+	s.runOffloadWatcher()
+	return s
+}
+
+// remotePartitionsOpenConcurrency returns the number of remote partitions to open in parallel.
+//
+// Opening a remote partition is bound by object storage latency instead of CPU, so it needs higher concurrency than local partitions.
+func remotePartitionsOpenConcurrency() int {
+	return max(32, 8*cgroup.AvailableCPUs())
+}
+
+func (s *Storage) mustLoadRemotePartitions(exists func(d int64) bool) []*partitionWrapper {
+	dirs, err := s.objFS.ListDirs(partitionsDirname)
+	if err != nil {
+		logger.Panicf("FATAL: cannot list partitions at %q: %s", s.objFS.GetPath(""), err)
+	}
+	ptws := make([]*partitionWrapper, len(dirs))
+
+	// Open partitions in parallel. This should improve VictoriaLogs initialization duration
+	// when it opens many partitions.
+	var wg sync.WaitGroup
+	concurrencyLimiterCh := make(chan struct{}, remotePartitionsOpenConcurrency())
+
+	now := time.Now().UnixNano()
+	maxReadOnlyDay := (now - minRetention.Nanoseconds()) / nsecsPerDay
+
+	for idx, dir := range dirs {
+		day, err := getPartitionDayFromName(dir)
+		if err != nil {
+			logger.Panicf("FATAL: cannot parse partition filename %q at %q: %s", dir, s.objFS.GetPath(partitionsDirname), err)
+		}
+
+		localExists := exists(day)
+		mustBeLocal := s.offload > 0 && day >= s.getOffloadDay(now)
+		if mustBeLocal || localExists {
+			partitionPath := path.Join(partitionsDirname, dir)
+			offloaded, err := isRemotePartitionOffloaded(s.objFS, partitionPath)
+			if err != nil {
+				logger.Panicf("FATAL: cannot check whether partition %q is offloaded: %s", dir, err)
+			}
+			if offloaded {
+				localPath := filepath.Join(s.path, partitionsDirname, dir)
+				remotePath := s.objFS.GetPath(partitionPath)
+				markerPath := s.objFS.GetPath(getRemotePartitionMarkerFile(partitionPath))
+				if localExists {
+					logger.Panicf("FATAL: partition %q is found both locally at %s and in object storage at %s; "+
+						"if the local data is still needed, delete the partition from object storage (removing %s is enough), "+
+						"otherwise delete the local partition, in order to start VictoriaLogs",
+						dir, localPath, remotePath, markerPath)
+				}
+				logger.Panicf("FATAL: partition %q is found in object storage at %s, but -offload.period=%dd requires it to be stored locally; "+
+					"if its data is still needed, make sure it is stored locally at %s, then delete the partition from object storage in order to start VictoriaLogs (removing %s is enough)",
+					dir, remotePath, durationToDays(s.offload), localPath, markerPath)
+			}
+		}
+
+		if day > maxReadOnlyDay {
+			logger.Infof("skipping partition %q which may block live logs ingestion", dir)
+			continue
+		}
+
+		if localExists {
+			logger.Infof("skipping partition %q which exists on a local file system", dir)
+			continue
+		}
+
+		concurrencyLimiterCh <- struct{}{}
+		wg.Go(func() {
+			defer func() {
+				<-concurrencyLimiterCh
+			}()
+			partitionPath := path.Join(partitionsDirname, dir)
+			pt, ok := mustOpenRemotePartition(s, partitionPath, true)
+			if !ok {
+				// The partition has no datadb parts.json and no local copy, so it is a leftover of an interrupted deletion.
+				logger.Infof("deleting incomplete remote partition %s", s.objFS.GetPath(partitionPath))
+				if err := s.objFS.DeletePrefix(partitionPath); err != nil {
+					logger.Errorf("cannot delete incomplete remote partition %s: %s", s.objFS.GetPath(partitionPath), err)
+				}
+				return
+			}
+			ptws[idx] = newPartitionWrapper(pt, day, true)
+		})
+	}
+	wg.Wait()
+	return ptws
+}
+
+// mustRemoveInterruptedLocalPartitions removes local partitions without datadb/parts.json, which are already offloaded.
+//
+// Such partitions are left after the removal interrupted right after the offload.
+func (s *Storage) mustRemoveInterruptedLocalPartitions(storagePath string) {
+	dirs, err := s.objFS.ListDirs(partitionsDirname)
+	if err != nil {
+		logger.Panicf("FATAL: cannot list partitions at %q: %s", s.objFS.GetPath(""), err)
+	}
+	for _, dir := range dirs {
+		localPath := filepath.Join(storagePath, partitionsDirname, dir)
+		if !fs.IsPathExist(localPath) || fs.IsPathExist(filepath.Join(localPath, datadbDirname, partsFilename)) {
+			continue
+		}
+		offloaded, err := isRemotePartitionOffloaded(s.objFS, path.Join(partitionsDirname, dir))
+		if err != nil {
+			logger.Panicf("FATAL: cannot check whether partition %q is offloaded: %s", dir, err)
+		}
+		if offloaded {
+			logger.Infof("removing the local partition %s, since it is already offloaded", localPath)
+			fs.MustRemoveDir(localPath)
+		}
+	}
+}
+
+func (s *Storage) loadLocalPartitions(path string) []*partitionWrapper {
 	partitionsPath := filepath.Join(path, partitionsDirname)
 	fs.MustMkdirIfNotExist(partitionsPath)
 	fs.MustSyncPath(path)
@@ -724,7 +976,7 @@ func MustOpenStorage(path string, cfg *StorageConfig) *Storage {
 
 			partitionPath := filepath.Join(partitionsPath, fname)
 			pt := mustOpenPartition(s, partitionPath)
-			ptws[idx] = newPartitionWrapper(pt, day)
+			ptws[idx] = newPartitionWrapper(pt, day, false)
 
 			<-concurrencyLimiterCh
 		})
@@ -752,13 +1004,7 @@ func MustOpenStorage(path string, cfg *StorageConfig) *Storage {
 		ptws[i] = nil
 	}
 	ptws = ptws[:j]
-
-	s.partitions = ptws
-	s.runRetentionWatcher()
-	s.runMaxDiskSpaceUsageWatcher()
-	s.runDeleteTasksWatcher()
-	s.runSnapshotsMaxAgeWatcher()
-	return s
+	return ptws
 }
 
 func sortPartitions(ptws []*partitionWrapper) {
@@ -769,6 +1015,13 @@ func sortPartitions(ptws []*partitionWrapper) {
 
 func (s *Storage) runRetentionWatcher() {
 	s.wg.Go(s.watchRetention)
+}
+
+func (s *Storage) runOffloadWatcher() {
+	if s.objFS == nil || s.offload <= 0 || s.retention-s.offload <= 24*time.Hour {
+		return
+	}
+	s.wg.Go(s.watchOffload)
 }
 
 func (s *Storage) runMaxDiskSpaceUsageWatcher() {
@@ -784,6 +1037,121 @@ func (s *Storage) runDeleteTasksWatcher() {
 
 func (s *Storage) runSnapshotsMaxAgeWatcher() {
 	s.wg.Go(s.watchSnapshotsMaxAge)
+}
+
+// offloadPartition uploads lptw to object storage and replaces it with the remote partition at s.partitions.
+//
+// The caller must hold a read reference to lptw.
+func (s *Storage) offloadPartition(lptw *partitionWrapper) error {
+	s.partitionsLock.Lock()
+	lptw.isReadOnly.Store(true)
+	if s.ptwHot == lptw {
+		s.ptwHot = nil
+	}
+	s.partitionsLock.Unlock()
+
+	pt := lptw.pt
+	partitionPath := path.Join(partitionsDirname, pt.name)
+	lptw.writeWG.Wait()
+	if err := pt.deleteAllSnapshots(); err != nil {
+		return fmt.Errorf("failed to delete all snapshots for partition %q before offloading: %w", pt.name, err)
+	}
+	datadbPartPaths, indexdbPartPaths, ok := pt.mustPrepareForOffload()
+	if !ok {
+		return fmt.Errorf("partition %q has in-memory parts or active merges; the offload will be retried", pt.name)
+	}
+	offloaded, err := isRemotePartitionOffloaded(s.objFS, partitionPath)
+	if err != nil {
+		return fmt.Errorf("cannot check whether partition %q is offloaded: %w", pt.name, err)
+	}
+	if !offloaded {
+		if err := uploadPartition(s.stopCh, s.objFS, s.offloadRateLimiter, pt.path, partitionPath, datadbPartPaths, indexdbPartPaths); err != nil {
+			return fmt.Errorf("cannot upload partition %q to %s, skipping: %w", pt.name, s.objFS.GetPath(partitionPath), err)
+		}
+	}
+	rpt, _ := mustOpenRemotePartition(s, partitionPath, false)
+	rptw := newPartitionWrapper(rpt, lptw.day, true)
+
+	s.partitionsLock.Lock()
+	idx := slices.Index(s.partitions, lptw)
+	if idx >= 0 {
+		s.partitions[idx] = rptw
+	}
+	s.partitionsLock.Unlock()
+
+	if idx < 0 {
+		// lptw has been already dropped by retention, so drop the uploaded copy too.
+		rptw.mustDrop.Store(true)
+		rptw.decRef()
+		return nil
+	}
+
+	lptw.mustDrop.Store(true)
+	lptw.decRef()
+	return nil
+}
+
+func (s *Storage) watchOffload() {
+	d := timeutil.AddJitterToDuration(time.Hour)
+	ticker := time.NewTicker(d)
+	defer ticker.Stop()
+	for {
+		now := time.Now().UnixNano()
+		offloadDay := s.getOffloadDay(now)
+
+		s.partitionsLock.Lock()
+
+		// Offload partitions.
+		// s.partitions are sorted by day, so find the first non-expired partition.
+		n := sort.Search(len(s.partitions), func(i int) bool {
+			return s.partitions[i].day >= offloadDay
+		})
+		var ptwsToOffload []*partitionWrapper
+		for _, ptw := range s.partitions[:n] {
+			if ptw.pt.isRemote {
+				continue
+			}
+			ptw.incRef()
+			ptwsToOffload = append(ptwsToOffload, ptw)
+		}
+
+		// Remove reference to offloaded partitions from s.ptwHot
+		if slices.Contains(ptwsToOffload, s.ptwHot) {
+			s.ptwHot = nil
+		}
+
+		s.partitionsLock.Unlock()
+
+		maxBackfillAge := s.maxBackfillAge.Load()
+		for _, ptw := range ptwsToOffload {
+			if needStop(s.stopCh) {
+				ptw.decRef()
+				continue
+			}
+			now := time.Now().UnixNano()
+			ptMaxBackfillAge := now - (ptw.day+1)*nsecsPerDay
+			if maxBackfillAge > ptMaxBackfillAge {
+				maxBackfillAge = ptMaxBackfillAge
+				s.maxBackfillAge.Store(maxBackfillAge)
+			}
+			name := ptw.pt.name
+			logger.Infof("the partition %s is scheduled to be offloaded because it is outside the -offload.period=%dd", ptw.pt.path, durationToDays(s.offload))
+			if err := s.offloadPartition(ptw); err != nil {
+				if !needStop(s.stopCh) {
+					logger.Errorf("failed to offload partition %q: %s", name, err)
+				}
+			} else {
+				logger.Infof("successfully offloaded partition %q", name)
+			}
+			ptw.decRef()
+		}
+
+		select {
+		case <-s.stopCh:
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func (s *Storage) watchRetention() {
@@ -1052,7 +1420,7 @@ func (s *Storage) processDeleteTask(ctx context.Context, dt *DeleteTask) bool {
 
 func (s *Storage) deleteRows(sso *storageSearchOptions, stopCh <-chan struct{}) bool {
 	cso := sso.cso
-	ptws, ptwsDecRef := s.getPartitionsForTimeRange(cso.minTimestamp, cso.maxTimestamp)
+	ptws, ptwsDecRef := s.getPartitionsForTimeRange(cso.minTimestamp, cso.maxTimestamp, true)
 	defer ptwsDecRef()
 
 	// Delete rows sequentially in every partition in order to limit resource usage needed for the logs' deletion.
@@ -1070,10 +1438,17 @@ func (s *Storage) deleteRows(sso *storageSearchOptions, stopCh <-chan struct{}) 
 
 func (s *Storage) updateDeletedPartitionsLocked(ptwsToDelete []*partitionWrapper) {
 	for _, ptw := range ptwsToDelete {
+		if ptw == nil {
+			continue
+		}
 		if !slices.Contains(s.deletedPartitions, ptw.day) {
 			s.deletedPartitions = append(s.deletedPartitions, ptw.day)
 		}
 	}
+}
+
+func (s *Storage) getOffloadDay(now int64) int64 {
+	return (now - s.offload.Nanoseconds()) / nsecsPerDay
 }
 
 func (s *Storage) getMinAllowedDay(now int64) int64 {
@@ -1119,15 +1494,37 @@ func (s *Storage) MustClose() {
 	fs.MustClose(s.flockF)
 	s.flockF = nil
 
+	if s.objFS != nil {
+		s.objFS.MustClose()
+	}
+
 	s.path = ""
+	s.objFS = nil
+}
+
+// GetReadOnlyPartitions returns list of read only partition names that are starting with the given partitionPrefix.
+func (s *Storage) GetReadOnlyPartitions(partitionPrefix string) []string {
+	ptws := s.getPartitions()
+	defer s.putPartitions(ptws)
+	s.wg.Add(1)
+	defer s.wg.Done()
+
+	var readOnlyPartitions []string
+	for _, ptw := range ptws {
+		pt := ptw.pt
+		if ptw.isReadOnly.Load() && strings.HasPrefix(pt.name, partitionPrefix) {
+			readOnlyPartitions = append(readOnlyPartitions, pt.name)
+		}
+	}
+	return readOnlyPartitions
 }
 
 // MustForceMerge force-merges parts in s partitions with names starting from the given partitionPrefix.
 //
 // Partitions are merged sequentially in order to reduce load on the system.
 func (s *Storage) MustForceMerge(partitionPrefix string) {
-	ptws := s.getPartitions()
-	defer s.putPartitions(ptws)
+	ptws := s.getWritePartitions()
+	defer s.putWritePartitions(ptws)
 
 	s.wg.Add(1)
 	defer s.wg.Done()
@@ -1156,24 +1553,24 @@ func (s *Storage) MustAddRows(lr *LogRows) {
 	s.partitionsLock.Lock()
 	ptwHot := s.ptwHot
 	if ptwHot != nil {
-		ptwHot.incRef()
+		ptwHot.incWriteRef()
 	}
 	s.partitionsLock.Unlock()
 
 	if ptwHot != nil {
 		if ptwHot.canAddAllRows(lr) {
 			ptwHot.pt.mustAddRows(lr)
-			ptwHot.decRef()
+			ptwHot.decWriteRef()
 			return
 		}
-		ptwHot.decRef()
+		ptwHot.decWriteRef()
 	}
 
 	// Slow path - rows cannot be added to the hot partition, so split rows among available partitions
 	now := time.Now().UnixNano()
 	minAllowedDay := s.getMinAllowedDay(now)
 	maxAllowedDay := s.getMaxAllowedDay(now)
-	minAllowedTimestamp := now - s.maxBackfillAge.Nanoseconds()
+	minAllowedTimestamp := now - s.maxBackfillAge.Load()
 
 	m := make(map[int64]*LogRows)
 	for i, ts := range lr.timestamps {
@@ -1204,7 +1601,7 @@ func (s *Storage) MustAddRows(lr *LogRows) {
 			minAllowedTsf := TimeFormatter(minAllowedTimestamp)
 			tooSmallTimestampLogger.Warnf("skipping log entry with too small timestamp=%s; it must be bigger than %s according "+
 				"to the configured -maxBackfillAge=%s. See https://docs.victoriametrics.com/victorialogs/#backfilling ; "+
-				"log entry: %s", &tsf, &minAllowedTsf, s.maxBackfillAge, line)
+				"log entry: %s", &tsf, &minAllowedTsf, time.Duration(s.maxBackfillAge.Load()), line)
 			s.rowsDroppedTooSmallTimestamp.Add(1)
 			continue
 		}
@@ -1220,7 +1617,7 @@ func (s *Storage) MustAddRows(lr *LogRows) {
 		ptw := s.getPartitionForWriting(day)
 		if ptw != nil {
 			ptw.pt.mustAddRows(lrPart)
-			ptw.decRef()
+			ptw.decWriteRef()
 		} else {
 			// the lrPart must contain at least a single row, so log it.
 			line := MarshalFieldsToJSON(nil, lrPart.rows[0])
@@ -1270,6 +1667,8 @@ func (s *Storage) getPartitionForWriting(day int64) *partitionWrapper {
 		ptw = ptws[n]
 		if ptw.day != day {
 			ptw = nil
+		} else if ptw.isReadOnly.Load() {
+			return nil
 		}
 	}
 	if ptw == nil {
@@ -1291,7 +1690,7 @@ func (s *Storage) getPartitionForWriting(day int64) *partitionWrapper {
 		// Create missing partition.
 		mustCreatePartition(partitionPath)
 		pt := mustOpenPartition(s, partitionPath)
-		ptw = newPartitionWrapper(pt, day)
+		ptw = newPartitionWrapper(pt, day, false)
 		if n == len(ptws) {
 			ptws = append(ptws, ptw)
 		} else {
@@ -1302,7 +1701,7 @@ func (s *Storage) getPartitionForWriting(day int64) *partitionWrapper {
 	}
 
 	s.ptwHot = ptw
-	ptw.incRef()
+	ptw.incWriteRef()
 
 	return ptw
 }
@@ -1330,6 +1729,8 @@ func (s *Storage) UpdateStats(ss *StorageStats) {
 		p0 := s.partitions[0]
 		pLast := s.partitions[len(s.partitions)-1]
 
+		p0.pt.ensureOpen()
+		pLast.pt.ensureOpen()
 		ss.MinTimestamp, _ = p0.pt.ddb.getMinMaxTimestamps()
 		_, ss.MaxTimestamp = pLast.pt.ddb.getMinMaxTimestamps()
 	}
@@ -1337,9 +1738,9 @@ func (s *Storage) UpdateStats(ss *StorageStats) {
 
 	// Count snapshots outside partitionsLock, since reading directories on disk may be slow,
 	// while partitionsLock is used during data ingestion.
-	ptws := s.getPartitions()
+	ptws := s.getWritePartitions()
 	ss.SnapshotsCount += uint64(len(getSnapshotPaths(ptws)))
-	s.putPartitions(ptws)
+	s.putWritePartitions(ptws)
 
 	ss.IsReadOnly = s.IsReadOnly()
 }
@@ -1354,22 +1755,42 @@ func (s *Storage) IsReadOnly() bool {
 //
 // This function is for debugging and testing purposes only, since it is slow.
 func (s *Storage) DebugFlush() {
-	ptws := s.getPartitions()
-	defer s.putPartitions(ptws)
+	ptws := s.getWritePartitions()
+	defer s.putWritePartitions(ptws)
 
 	for _, ptw := range ptws {
 		ptw.pt.debugFlush()
 	}
 }
 
+func (s *Storage) getWritePartitions() []*partitionWrapper {
+	s.partitionsLock.Lock()
+	defer s.partitionsLock.Unlock()
+	ptws := make([]*partitionWrapper, 0, len(s.partitions))
+	for _, ptw := range s.partitions {
+		if ptw.isReadOnly.Load() {
+			continue
+		}
+		ptw.incWriteRef()
+		ptws = append(ptws, ptw)
+	}
+	return ptws
+}
+
+func (s *Storage) putWritePartitions(ptws []*partitionWrapper) {
+	for _, ptw := range ptws {
+		ptw.decWriteRef()
+	}
+}
+
 func (s *Storage) getPartitions() []*partitionWrapper {
 	s.partitionsLock.Lock()
-	ptws := append([]*partitionWrapper{}, s.partitions...)
-	for _, ptw := range ptws {
+	defer s.partitionsLock.Unlock()
+	ptws := make([]*partitionWrapper, 0, len(s.partitions))
+	for _, ptw := range s.partitions {
 		ptw.incRef()
+		ptws = append(ptws, ptw)
 	}
-	s.partitionsLock.Unlock()
-
 	return ptws
 }
 
@@ -1381,4 +1802,170 @@ func (s *Storage) putPartitions(ptws []*partitionWrapper) {
 
 func durationToDays(d time.Duration) int64 {
 	return int64(d / (time.Hour * 24))
+}
+
+// mustGetInstanceID returns the persistent id of the storage located at the given path.
+//
+// The id is generated and stored at the given path if it doesn't exist.
+func mustGetInstanceID(path string) string {
+	if fs.IsPathExist(path) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			logger.Panicf("FATAL: cannot read %q: %s", path, err)
+		}
+		if len(data) != hex.EncodedLen(16) {
+			logger.Panicf("FATAL: corrupted instance ID file at %q", path)
+		}
+		return string(data)
+	}
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		logger.Panicf("FATAL: cannot generate instance ID: %s", err)
+	}
+	id := hex.EncodeToString(b[:])
+	fs.MustMkdirIfNotExist(filepath.Dir(path))
+	fs.MustWriteAtomic(path, []byte(id), false)
+	return id
+}
+
+const instanceIDFilename = "instance_id"
+
+// uploadPartition uploads file parts of the partition at localPath to partitionPath at objFS.
+//
+// Only the parts listed in parts.json files are uploaded.
+// The datadb parts.json is uploaded last, since it acts as a marker that the partition upload is complete.
+func uploadPartition(stopCh <-chan struct{}, objFS objectstorage.FS, rl *ratelimiter.RateLimiter, localPath, partitionPath string, datadbPartPaths, indexdbPartPaths []string) error {
+	datadbRemote := path.Join(partitionPath, datadbDirname)
+	indexdbRemote := path.Join(partitionPath, indexdbDirname)
+
+	if err := uploadParts(stopCh, objFS, rl, indexdbRemote, indexdbPartPaths); err != nil {
+		return err
+	}
+	if err := uploadParts(stopCh, objFS, rl, datadbRemote, datadbPartPaths); err != nil {
+		return err
+	}
+
+	indexdbPartsFile := filepath.Join(indexdbDirname, partsFilename)
+	if err := uploadFile(stopCh, objFS, rl, filepath.Join(localPath, indexdbPartsFile), path.Join(partitionPath, indexdbPartsFile)); err != nil {
+		return err
+	}
+	datadbPartsFile := filepath.Join(datadbDirname, partsFilename)
+	return uploadFile(stopCh, objFS, rl, filepath.Join(localPath, datadbPartsFile), path.Join(partitionPath, datadbPartsFile))
+}
+
+// offloadUploadConcurrency is the maximum number of files uploaded concurrently during offloading.
+const offloadUploadConcurrency = 5
+
+// uploadParts uploads files of the local parts at partPaths to remoteDir at objFS.
+//
+// Files already uploaded with the same size are skipped, so an interrupted upload is continued.
+// Files at remoteDir, which don't belong to partPaths, are deleted.
+func uploadParts(stopCh <-chan struct{}, objFS objectstorage.FS, rl *ratelimiter.RateLimiter, remoteDir string, partPaths []string) error {
+	remoteFiles, err := objFS.ListFilesRecursive(remoteDir)
+	if err != nil {
+		return fmt.Errorf("cannot list files at %q: %w", objFS.GetPath(remoteDir), err)
+	}
+
+	var localPaths, remotePaths []string
+	partFiles := make(map[string]struct{})
+	for _, partPath := range partPaths {
+		partName := filepath.Base(partPath)
+		des := fs.MustReadDir(partPath)
+		for _, de := range des {
+			name := partName + "/" + de.Name()
+			partFiles[name] = struct{}{}
+			fi, err := de.Info()
+			if err != nil {
+				return fmt.Errorf("cannot get info for %q: %w", filepath.Join(partPath, de.Name()), err)
+			}
+			if size, ok := remoteFiles[name]; ok && size == uint64(fi.Size()) {
+				continue
+			}
+			localPaths = append(localPaths, filepath.Join(partPath, de.Name()))
+			remotePaths = append(remotePaths, path.Join(remoteDir, name))
+		}
+	}
+
+	var garbage []string
+	for name := range remoteFiles {
+		if name == partsFilename {
+			continue
+		}
+		if _, ok := partFiles[name]; !ok {
+			garbage = append(garbage, path.Join(remoteDir, name))
+		}
+	}
+	if err := objFS.DeleteFiles(garbage); err != nil {
+		return fmt.Errorf("cannot delete stale files at %q: %w", objFS.GetPath(remoteDir), err)
+	}
+
+	var wg sync.WaitGroup
+	errs := make([]error, len(localPaths))
+	concurrencyCh := make(chan struct{}, offloadUploadConcurrency)
+	for i := range localPaths {
+		select {
+		case concurrencyCh <- struct{}{}:
+		case <-stopCh:
+			errs[i] = errForciblyStopped
+			continue
+		}
+		wg.Go(func() {
+			defer func() { <-concurrencyCh }()
+			errs[i] = uploadFile(stopCh, objFS, rl, localPaths[i], remotePaths[i])
+		})
+	}
+	wg.Wait()
+	return errors.Join(errs...)
+}
+
+// uploadFile uploads the file at localPath to remotePath with the rate limit rl.
+//
+// The upload is stopped after stopCh is closed.
+func uploadFile(stopCh <-chan struct{}, objFS objectstorage.FS, rl *ratelimiter.RateLimiter, localPath, remotePath string) error {
+	f, err := os.Open(localPath)
+	if err != nil {
+		return fmt.Errorf("cannot open %q: %w", localPath, err)
+	}
+	defer func() {
+		_ = f.Close()
+	}()
+	r := &uploadFileReader{
+		f:      f,
+		rl:     rl,
+		stopCh: stopCh,
+	}
+	if err := objFS.WriteFile(remotePath, r); err != nil {
+		return fmt.Errorf("cannot upload %q to %q: %w", localPath, objFS.GetPath(remotePath), err)
+	}
+	return nil
+}
+
+var errForciblyStopped = errors.New("forcibly stopped")
+
+// uploadFileReader reads f at rate limit rl, stopping after a grace period if stopCh is closed.
+type uploadFileReader struct {
+	f         *os.File
+	rl        *ratelimiter.RateLimiter
+	stopCh    <-chan struct{}
+	stoppedAt time.Time
+}
+
+func (r *uploadFileReader) Read(p []byte) (int, error) {
+	select {
+	case <-r.stopCh:
+		if r.stoppedAt.IsZero() {
+			r.stoppedAt = time.Now()
+		}
+		if time.Since(r.stoppedAt) > 5*time.Second {
+			return 0, errForciblyStopped
+		}
+	default:
+	}
+	n, err := r.f.Read(p)
+	r.rl.Register(n)
+	return n, err
+}
+
+func (r *uploadFileReader) Seek(offset int64, whence int) (int64, error) {
+	return r.f.Seek(offset, whence)
 }
