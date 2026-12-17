@@ -155,7 +155,7 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 
 	// The internal RPC endpoints are served at /internal/rpc/* paths.
 	// Accept requests to the deprecated /internal/select/* and /internal/delete/* paths,
-	// since cluster components still send requests to them.
+	// since older vlselect nodes still send requests to them.
 	if strings.HasPrefix(path, "/internal/select/") || strings.HasPrefix(path, "/internal/delete/") {
 		path = "/internal/rpc/" + strings.TrimPrefix(path, "/internal/")
 	}
