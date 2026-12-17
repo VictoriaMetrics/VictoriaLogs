@@ -97,6 +97,22 @@ These metrics follow the Prometheus exposition format and can be used for monito
 
 **Description:** Time taken to flush accumulated logs from memory buffers to storage. Triggered when buffers fill up or during periodic flushes (every ~1 second with jitter). High values suggest storage bottlenecks or slow disk performance.
 
+### vl_insert_rate_limit
+**Type:** Gauge
+
+**Labels:**
+- `limit`: `logs`, `bytes`
+
+**Description:** The [data ingestion rate limit](https://docs.victoriametrics.com/victorialogs/data-ingestion/#rate-limiting) configured via `-insert.maxLogsPerSecond` (`limit="logs"`) and `-insert.maxBytesPerSecond` (`limit="bytes"`). Zero means the limit is disabled.
+
+### vl_insert_rate_limit_reached_total
+**Type:** Counter
+
+**Labels:**
+- `limit`: `logs`, `bytes` - the exceeded limit
+
+**Description:** The number of times the data ingestion was throttled because of the exceeded [data ingestion rate limit](https://docs.victoriametrics.com/victorialogs/data-ingestion/#rate-limiting). The metric is exposed only if the corresponding limit is set. Growing values mean clients send more logs than allowed by the limit.
+
 ### vl_too_long_lines_skipped_total
 **Type:** Counter
 

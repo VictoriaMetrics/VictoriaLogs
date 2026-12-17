@@ -42,16 +42,30 @@ func BenchmarkAddRow(b *testing.B) {
 		n += logstorage.EstimatedJSONRowLen(row)
 	}
 
-	b.SetBytes(int64(n))
-	b.ReportAllocs()
-	b.RunParallel(func(pb *testing.PB) {
-		lmp := cp.NewLogMessageProcessor("test", false)
-		defer lmp.MustClose()
+	f := func(b *testing.B) {
+		b.SetBytes(int64(n))
+		b.ReportAllocs()
+		b.RunParallel(func(pb *testing.PB) {
+			lmp := cp.NewLogMessageProcessor("test", false)
+			defer lmp.MustClose()
 
-		for pb.Next() {
-			for _, row := range rows {
-				lmp.AddRow(ts, row, -1)
+			for pb.Next() {
+				for _, row := range rows {
+					lmp.AddRow(ts, row, -1)
+				}
 			}
-		}
+		})
+	}
+
+	b.Run("no-limit", func(b *testing.B) {
+		f(b)
+	})
+
+	b.Run("with-limit", func(b *testing.B) {
+		globalRateLimiter = newIngestRateLimiter(1<<50, 1<<50)
+		defer func() {
+			globalRateLimiter = nil
+		}()
+		f(b)
 	})
 }

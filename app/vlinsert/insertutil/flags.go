@@ -18,4 +18,12 @@ var (
 	// DefaultMsgValue is the default value for _msg field if the ingested log entry doesn't contain it.
 	DefaultMsgValue = flag.String("defaultMsgValue", "missing _msg field; see https://docs.victoriametrics.com/victorialogs/keyconcepts/#message-field",
 		"Default value for _msg field if the ingested log entry doesn't contain it; see https://docs.victoriametrics.com/victorialogs/keyconcepts/#message-field")
+
+	maxLogsPerSecond = flag.Int64("insert.maxLogsPerSecond", 0, "The maximum number of logs, which can be ingested per second across all the data ingestion protocols. "+
+		"Data ingestion is throttled when the limit is exceeded. Zero value disables the limit. "+
+		"See https://docs.victoriametrics.com/victorialogs/data-ingestion/#rate-limiting . See also -insert.maxBytesPerSecond")
+
+	maxBytesPerSecond = flagutil.NewBytes("insert.maxBytesPerSecond", 0, "The maximum size of logs, which can be ingested per second across all the data ingestion protocols. "+
+		"Data ingestion is throttled when the limit is exceeded. Zero value disables the limit. "+
+		"See https://docs.victoriametrics.com/victorialogs/data-ingestion/#rate-limiting . See also -insert.maxLogsPerSecond")
 )
