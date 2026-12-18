@@ -346,7 +346,9 @@ func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string,
 		heap.Fix(rs, 0)
 	}
 
-	if uint64(len(rs.rows)) == maxRows {
+	if uint64(len(rs.rows)) == maxRows && rs.rows[0].byColumnsIsTime[0] {
+		// The worst row may have a non-timestamp _time value, such as a string from unpack_json.
+		// Its timestamp field is zero, so it cannot be used as a threshold.
 		tsnt.updateThreshold(rs.rows[0].timestamp)
 	}
 }
