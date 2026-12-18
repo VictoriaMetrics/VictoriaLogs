@@ -19,6 +19,7 @@ GOLANGCI_LINT_VERSION := 2.14.0
 .PHONY: $(MAKECMDGOALS)
 
 include app/*/Makefile
+include benchmarks/Makefile
 include codespell/Makefile
 include docs/Makefile
 include deployment/*/Makefile
