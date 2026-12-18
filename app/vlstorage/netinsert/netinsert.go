@@ -49,6 +49,9 @@ type Storage struct {
 
 	stopCh chan struct{}
 
+	inFlightMu sync.Mutex
+	inFlight   map[chan struct{}]struct{}
+
 	sendCtx    context.Context
 	sendCancel context.CancelFunc
 
@@ -163,20 +166,10 @@ func (sn *storageNode) flushPendingData(force bool) {
 		return
 	}
 
-	pendingData := sn.grabPendingDataForFlushLocked()
+	pendingData, done := sn.grabPendingDataForFlushLocked()
 	sn.pendingDataMu.Unlock()
 
-	sn.mustSendInsertRequest(pendingData)
-}
-
-func (sn *storageNode) debugFlush() {
-	// Send pending samples to sn.
-	sn.flushPendingData(true)
-
-	// Instruct sn to convert the received samples into searchable parts.
-	if err := sn.doRequest("/internal/force_flush", nil); err != nil {
-		logger.Errorf("cannot convert pending samples into searchable parts: %s", err)
-	}
+	sn.mustSendInsertRequest(pendingData, done)
 }
 
 func (sn *storageNode) addRow(r *logstorage.InsertRow) {
@@ -192,9 +185,10 @@ func (sn *storageNode) addRow(r *logstorage.InsertRow) {
 	}
 
 	var pendingData *bytesutil.ByteBuffer
+	var done chan struct{}
 	sn.pendingDataMu.Lock()
 	if sn.pendingData.Len()+len(b) > maxInsertBlockSize {
-		pendingData = sn.grabPendingDataForFlushLocked()
+		pendingData, done = sn.grabPendingDataForFlushLocked()
 	}
 	sn.pendingData.MustWrite(b)
 	sn.pendingDataMu.Unlock()
@@ -203,7 +197,7 @@ func (sn *storageNode) addRow(r *logstorage.InsertRow) {
 	bbPool.Put(bb)
 
 	if pendingData != nil {
-		sn.mustSendInsertRequest(pendingData)
+		sn.mustSendInsertRequest(pendingData, done)
 	}
 }
 
@@ -211,7 +205,7 @@ var bbPool bytesutil.ByteBufferPool
 
 var sendQueueFull = metrics.NewCounter(`vl_insert_remote_send_queue_full_total`)
 
-func (sn *storageNode) grabPendingDataForFlushLocked() *bytesutil.ByteBuffer {
+func (sn *storageNode) grabPendingDataForFlushLocked() (*bytesutil.ByteBuffer, chan struct{}) {
 	sn.pendingDataLastFlush = time.Now()
 	pendingData := sn.pendingData
 
@@ -223,13 +217,23 @@ func (sn *storageNode) grabPendingDataForFlushLocked() *bytesutil.ByteBuffer {
 		sn.pendingData = <-sn.s.pendingDataBuffers
 	}
 
-	return pendingData
+	done := make(chan struct{})
+	sn.s.inFlightMu.Lock()
+	sn.s.inFlight[done] = struct{}{}
+	sn.s.inFlightMu.Unlock()
+
+	return pendingData, done
 }
 
-func (sn *storageNode) mustSendInsertRequest(pendingData *bytesutil.ByteBuffer) {
+func (sn *storageNode) mustSendInsertRequest(pendingData *bytesutil.ByteBuffer, done chan struct{}) {
 	defer func() {
 		pendingData.Reset()
 		sn.s.pendingDataBuffers <- pendingData
+
+		sn.s.inFlightMu.Lock()
+		delete(sn.s.inFlight, done)
+		sn.s.inFlightMu.Unlock()
+		close(done)
 	}()
 
 	err := sn.sendInsertRequest(pendingData)
@@ -369,6 +373,7 @@ func NewStorage(addrs []string, authCfgs []*promauth.Config, isTLSs []bool, conc
 		drainTimeout:       drainTimeout,
 		pendingDataBuffers: pendingDataBuffers,
 		stopCh:             make(chan struct{}),
+		inFlight:           make(map[chan struct{}]struct{}),
 	}
 	s.sendCtx, s.sendCancel = context.WithCancel(context.Background())
 
@@ -416,7 +421,32 @@ func (s *Storage) MustStop() {
 func (s *Storage) DebugFlush() {
 	var wg sync.WaitGroup
 	for _, sn := range s.sns {
-		wg.Go(sn.debugFlush)
+		wg.Go(func() {
+			sn.flushPendingData(true)
+		})
+	}
+	wg.Wait()
+
+	// Wait for logs already being sent by other goroutines, so they are searchable when force_flush returns.
+	// This is done before flushing any node, as they may be re-routed.
+	s.inFlightMu.Lock()
+	inFlight := make([]chan struct{}, 0, len(s.inFlight))
+	for done := range s.inFlight {
+		inFlight = append(inFlight, done)
+	}
+	s.inFlightMu.Unlock()
+
+	for _, done := range inFlight {
+		<-done
+	}
+
+	for _, sn := range s.sns {
+		wg.Go(func() {
+			// Instruct sn to convert the received samples into searchable parts.
+			if err := sn.doRequest("/internal/force_flush", nil); err != nil {
+				logger.Errorf("cannot convert pending samples into searchable parts: %s", err)
+			}
+		})
 	}
 	wg.Wait()
 }
