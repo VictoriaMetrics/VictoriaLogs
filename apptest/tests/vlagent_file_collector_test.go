@@ -41,12 +41,12 @@ func TestVlagentFileCollector(t *testing.T) {
 
 	// Append the first batch of logs and ensure they were processed.
 	appendToFile(t, logPath, []string{
-		`{"_msg":"insert file", "time":"2025-06-05T14:30:19.088007Z"}`,
-		`{"_msg":"insert file", "time":"2025-06-05T14:30:19.088007Z"}`,
+		`{"_msg":"insert file", "time":"2025-06-05T14:30:19.088001Z"}`,
+		`{"_msg":"insert file", "time":"2025-06-05T14:30:19.088002Z"}`,
 	})
 	wantLogLines := []string{
-		fmt.Sprintf(`{"_msg":"insert file","_stream":"{}","_time":"2025-06-05T14:30:19.088007Z","foo":"bar","file":%q,"hostname":%q}`, logPath, hostname),
-		fmt.Sprintf(`{"_msg":"insert file","_stream":"{}","_time":"2025-06-05T14:30:19.088007Z","foo":"bar","file":%q,"hostname":%q}`, logPath, hostname),
+		fmt.Sprintf(`{"_msg":"insert file","_stream":"{}","_time":"2025-06-05T14:30:19.088001Z","foo":"bar","file":%q,"hostname":%q}`, logPath, hostname),
+		fmt.Sprintf(`{"_msg":"insert file","_stream":"{}","_time":"2025-06-05T14:30:19.088002Z","foo":"bar","file":%q,"hostname":%q}`, logPath, hostname),
 	}
 	assertLogsQLResponseEventually(tc, func() *apptest.LogsQLQueryResponse {
 		sut.ForceFlush(t)
@@ -55,12 +55,12 @@ func TestVlagentFileCollector(t *testing.T) {
 
 	// Append the second batch of logs and ensure they were processed.
 	appendToFile(t, logPath, []string{
-		`{"_msg":"insert file2", "time":"2025-06-05T14:30:19.088007Z"}`,
-		`{"_msg":"insert file2", "time":"2025-06-05T14:30:19.088007Z"}`,
+		`{"_msg":"insert file2", "time":"2025-06-05T14:30:19.088003Z"}`,
+		`{"_msg":"insert file2", "time":"2025-06-05T14:30:19.088004Z"}`,
 	})
 	wantLogLines = []string{
-		fmt.Sprintf(`{"_msg":"insert file2","_stream":"{}","_time":"2025-06-05T14:30:19.088007Z","foo":"bar","file":%q,"hostname":%q}`, logPath, hostname),
-		fmt.Sprintf(`{"_msg":"insert file2","_stream":"{}","_time":"2025-06-05T14:30:19.088007Z","foo":"bar","file":%q,"hostname":%q}`, logPath, hostname),
+		fmt.Sprintf(`{"_msg":"insert file2","_stream":"{}","_time":"2025-06-05T14:30:19.088003Z","foo":"bar","file":%q,"hostname":%q}`, logPath, hostname),
+		fmt.Sprintf(`{"_msg":"insert file2","_stream":"{}","_time":"2025-06-05T14:30:19.088004Z","foo":"bar","file":%q,"hostname":%q}`, logPath, hostname),
 	}
 	assertLogsQLResponseEventually(tc, func() *apptest.LogsQLQueryResponse {
 		sut.ForceFlush(t)
