@@ -67,11 +67,12 @@ func (st *StreamTags) normalize(fields []Field) bool {
 	for _, tag := range tags {
 		tagName := tag.Name
 
+		// Search backwards because the last matching field wins.
 		var f *Field
-		for j := range fields {
+		for j := len(fields) - 1; j >= 0; j-- {
 			if fields[j].Name == tagName {
 				f = &fields[j]
-				// break is skipped intentionally in order to get the last matching field
+				break
 			}
 		}
 		if f == nil {
