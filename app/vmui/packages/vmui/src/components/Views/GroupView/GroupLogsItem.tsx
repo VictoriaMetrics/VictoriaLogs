@@ -63,10 +63,10 @@ const GroupLogsItem: FC<Props> = ({
 
   const logLevel = useMemo(() => {
     if (disabledLevelDetection) return null;
-    const { level, field } = detectLogLevel(log);
+    const { level, fields } = detectLogLevel(log);
     const detected = level === LOG_LEVEL_UNKNOWN ? "Detected log level" : `Detected ${level} log level`;
     return {
-      field,
+      fields,
       label: LOG_LEVEL_ABBREVIATIONS[level] ?? level,
       color: LOG_LEVEL_COLORS[level],
       tooltip: `${detected}. Can be disabled in Group view settings.`,
@@ -85,7 +85,7 @@ const GroupLogsItem: FC<Props> = ({
   }, [log._msg, markdownParsing, displayFields]);
 
   const hasFields = Object.keys(log).length > 0;
-  const levelField = logLevel?.field;
+  const levelFields = logLevel?.fields;
 
   const displayMessage = useMemo(() => {
     if (!hasFields) return ["—"];
@@ -96,7 +96,7 @@ const GroupLogsItem: FC<Props> = ({
       const values: (string | ReactNode)[] = [];
 
       fieldsWithValues.forEach((field) => {
-        if (field === levelField) return;
+        if (levelFields?.includes(field)) return;
 
         let value: string | ReactNode[] = log[field];
 
@@ -127,9 +127,9 @@ const GroupLogsItem: FC<Props> = ({
     }
 
     return Object.entries(log)
-      .filter(([key]) => key !== levelField)
+      .filter(([key]) => !levelFields?.includes(key))
       .map(([key, value]) => <>{renderFieldName(key)}{value}</>);
-  }, [log, hasFields, displayFields, ansiParsing, markdownParsing, levelField]);
+  }, [log, hasFields, displayFields, ansiParsing, markdownParsing, levelFields]);
 
   const [disabledHovers] = useLocalStorageBoolean("LOGS_DISABLED_HOVERS");
 

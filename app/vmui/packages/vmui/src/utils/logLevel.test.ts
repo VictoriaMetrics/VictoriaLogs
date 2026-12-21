@@ -10,8 +10,8 @@ const logLevels = Object.keys(LOG_LEVEL_COLORS) as LogLevel[];
 
 describe("logLevel utils", () => {
   it.each(["constructor", "__proto__"])("ignores inherited property %s during level detection", (level) => {
-    expect(detectLogLevel(log({ level }))).toEqual({ level: LOG_LEVEL_UNKNOWN });
-    expect(detectLogLevel(log({ level, severity: "warning" }))).toEqual({ level: "warn", field: "severity" });
+    expect(detectLogLevel(log({ level }))).toEqual({ level: LOG_LEVEL_UNKNOWN, fields: [] });
+    expect(detectLogLevel(log({ level, severity: "warning" }))).toEqual({ level: "warn", fields: ["severity"] });
   });
 
   describe("getLogLevel", () => {

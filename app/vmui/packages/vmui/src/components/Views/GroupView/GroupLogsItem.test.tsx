@@ -60,6 +60,36 @@ describe("GroupLogsItem log level", () => {
     expect(screen.getByText("level:")).toBeInTheDocument();
   });
 
+  it("hides matching OTLP fields in the compact row and keeps both in the details", () => {
+    renderLog({ severity_number: "13", severity_text: "Warn", status: "warn" }, ["_msg"]);
+
+    expect(screen.queryByText("severity_number:")).toBeNull();
+    expect(screen.queryByText("severity_text:")).toBeNull();
+    expect(screen.getByText("status:")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("status:"));
+    expect(screen.getByText("13")).toBeInTheDocument();
+    expect(screen.getByText("Warn")).toBeInTheDocument();
+  });
+
+  it("hides a matching OTLP alias in selected fields until detection is disabled", () => {
+    renderLog({ severity_number: "14", severity_text: " WARNING " });
+
+    expect(screen.getByText("warn")).toBeInTheDocument();
+    expect(screen.queryByText("severity_text:")).toBeNull();
+    act(() => saveToStorage("LOGS_DISABLED_LEVEL_DETECTION", true));
+    expect(screen.getByText("severity_number:")).toBeInTheDocument();
+    expect(screen.getByText("severity_text:")).toBeInTheDocument();
+  });
+
+  it.each(["Error", "Warn2", "Audit"])("keeps distinct OTLP severity text %s", (severity_text) => {
+    renderLog({ severity_number: "14", severity_text });
+
+    expect(screen.getByText("warn")).toBeInTheDocument();
+    expect(screen.queryByText("severity_number:")).toBeNull();
+    expect(screen.getByText(severity_text)).toBeInTheDocument();
+  });
+
   it("keeps fields when no level is recognized", () => {
     renderLog({ level: "audit" });
     expect(screen.getByText("level:")).toBeInTheDocument();

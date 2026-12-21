@@ -53,21 +53,25 @@ const getOtlpLogLevel = (value: unknown): LogLevel | null => {
   return OTLP_SEVERITY_LEVELS[Math.floor((n - 1) / 4)];
 };
 
-export const detectLogLevel = (log: Logs): { level: LogLevel; field?: string } => {
+export const detectLogLevel = (log: Logs): { level: LogLevel; fields: string[] } => {
   const otlpLevel = getOtlpLogLevel(log.severity_number);
   if (otlpLevel) {
-    return { level: otlpLevel, field: "severity_number" };
+    const fields = ["severity_number"];
+    if (normalizeLogLevel(log.severity_text) === otlpLevel) {
+      fields.push("severity_text");
+    }
+    return { level: otlpLevel, fields };
   }
 
   for (const field of LOG_LEVEL_FIELDS) {
     const level = normalizeLogLevel(log[field]);
 
     if (level) {
-      return { level, field };
+      return { level, fields: [field] };
     }
   }
 
-  return { level: LOG_LEVEL_UNKNOWN };
+  return { level: LOG_LEVEL_UNKNOWN, fields: [] };
 };
 
 export const getLogLevel = (log: Logs): LogLevel => detectLogLevel(log).level;
