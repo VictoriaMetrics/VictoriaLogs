@@ -208,7 +208,7 @@ The `<query>` must conform the following rules:
 - It is recommended to return [`_stream_id`](https://docs.victoriametrics.com/victorialogs/keyconcepts/#stream-fields) field for more accurate live tailing
   across multiple streams.
 
-- It isn't recommended using the following [pipes](https://docs.victoriametrics.com/victorialogs/logsql/#pipes), since they may result in returning the same logs multiple times:
+- It isn't recommended to use the following [pipes](https://docs.victoriametrics.com/victorialogs/logsql/#pipes), since they may result in returning the same logs multiple times:
   - [`join`](https://docs.victoriametrics.com/victorialogs/logsql/#join-pipe) with a subquery, which returns different results over time
   - [`math`](https://docs.victoriametrics.com/victorialogs/logsql/#math-pipe) with `now()` or `rand()` functions
 
