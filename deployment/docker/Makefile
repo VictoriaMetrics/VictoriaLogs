@@ -57,9 +57,10 @@ publish-via-docker:
 	$(MAKE_PARALLEL) app-via-docker-linux-amd64 \
 		app-via-docker-linux-arm \
 		app-via-docker-linux-arm64 \
-		app-via-docker-linux-ppc64le
+		app-via-docker-linux-ppc64le \
+		app-via-docker-linux-s390x
 	$(DOCKER) buildx build \
-		--platform=linux/amd64,linux/arm,linux/arm64,linux/ppc64le \
+		--platform=linux/amd64,linux/arm,linux/arm64,linux/ppc64le,linux/s390x \
 		--build-arg root_image=$(ROOT_IMAGE) \
 		--build-arg BINARY_SUFFIX="" \
 		--label "org.opencontainers.image.source=https://github.com/VictoriaMetrics/VictoriaLogs" \
@@ -82,6 +83,7 @@ publish-via-docker:
 		$(APP_NAME)-linux-arm-prod \
 		$(APP_NAME)-linux-arm64-prod \
 		$(APP_NAME)-linux-ppc64le-prod \
+		$(APP_NAME)-linux-s390x-prod \
 		$(APP_NAME)-linux-386-prod
 
 publish-via-docker-latest:

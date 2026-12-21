@@ -109,7 +109,7 @@
       }
     ]
   },
-  "description": "Overview for single-node VictoriaLogs v1.29.0 or higher",
+  "description": "Overview for single-node VictoriaLogs v1.56.0 or higher",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 0,
@@ -2359,7 +2359,7 @@
         "type": "victoriametrics-metrics-datasource",
         "uid": "$DS_PROMETHEUS"
       },
-      "description": "Helps troubleshoot high CPU usage or throttling:\n\n- waiting: The percentage of time at least one task in the VictoriaLogs process was ready to run (runnable) but couldn't get scheduled on the CPU.\n- stalled: The percentage of time all tasks in the process (except idle ones) were unable to get CPU time — a full CPU stall.\n\nIf there's a CPU burst, it's normal to see waiting or stalled > 1%. It only becomes a concern if it consistently climbs above 5–10% and aligns with latency spikes or GC slowdowns.",
+      "description": "Helps troubleshoot high CPU usage or throttling:\n\n- waiting: The percentage of time at least one task in the VictoriaLogs process was ready to run (runnable) but couldn't get scheduled on the CPU.\n- stalled: The percentage of time all tasks in the process (except idle ones) were unable to get CPU time — a full CPU stall.\n\nIf there's a CPU burst, it's normal to see waiting or stalled > 1%. It only becomes a concern if it consistently climbs above 5–10% and aligns with latency spikes or GC slowdowns.\n\n- throttled: The time per second the container (cgroup) was throttled by the [cgroup CPU controller](https://docs.kernel.org/admin-guide/cgroup-v2.html#cpu-interface-files) because it used up its CPU quota. It is summed over CPUs, so it may exceed 100%. If it stays above zero, consider increasing the CPU limit.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2496,9 +2496,24 @@
           "legendFormat": "{{instance}} - stalled",
           "range": true,
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "victoriametrics-metrics-datasource",
+            "uid": "$DS_PROMETHEUS"
+          },
+          "editorMode": "code",
+          "expr": "max(rate(process_cgroup_cpu_throttled_seconds_total{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])) by (instance)",
+          "format": "time_series",
+          "hide": false,
+          "interval": "",
+          "intervalFactor": 2,
+          "legendFormat": "{{instance}} - throttled",
+          "range": true,
+          "refId": "C"
         }
       ],
-      "title": "CPU pressure",
+      "title": "CPU pressure and throttling",
       "type": "timeseries"
     },
     {
@@ -3720,12 +3735,151 @@
       "type": "timeseries"
     },
     {
+      "datasource": {
+        "type": "victoriametrics-metrics-datasource",
+        "uid": "$DS_PROMETHEUS"
+      },
+      "description": "The number of memory-mapped files and the `vm.max_map_count` limit set in the OS. VictoriaLogs crashes with the `cannot mmap` error when the number of memory-mapped files reaches the limit. A single query over a long time range may map many files at once.\n\nIncrease `/proc/sys/vm/max_map_count` before the number gets close to the limit. The `vm_max_map_count` metric is exposed only on Linux.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "showValues": false,
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "links": [],
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "max"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#C4162A",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 100
+      },
+      "id": 161,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.3.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-metrics-datasource",
+            "uid": "$DS_PROMETHEUS"
+          },
+          "editorMode": "code",
+          "expr": "max_over_time(vm_mmapped_files{job=~\"$job\", instance=~\"$instance\"}[$__rate_interval])",
+          "format": "time_series",
+          "hide": false,
+          "interval": "",
+          "intervalFactor": 2,
+          "legendFormat": "{{instance}}",
+          "range": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "victoriametrics-metrics-datasource",
+            "uid": "$DS_PROMETHEUS"
+          },
+          "editorMode": "code",
+          "expr": "min(vm_max_map_count{job=~\"$job\", instance=~\"$instance\"})",
+          "format": "time_series",
+          "hide": false,
+          "interval": "",
+          "intervalFactor": 2,
+          "legendFormat": "max",
+          "range": true,
+          "refId": "B"
+        }
+      ],
+      "title": "Memory-mapped files ($instance)",
+      "type": "timeseries"
+    },
+    {
       "collapsed": true,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 100
+        "y": 108
       },
       "id": 68,
       "panels": [
@@ -3821,7 +3975,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 157
+            "y": 165
           },
           "id": 62,
           "options": {
@@ -3932,7 +4086,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 157
+            "y": 165
           },
           "id": 26,
           "options": {
@@ -4043,7 +4197,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 189
+            "y": 197
           },
           "id": 149,
           "options": {
@@ -4171,7 +4325,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 189
+            "y": 197
           },
           "id": 71,
           "options": {
@@ -4291,7 +4445,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 197
+            "y": 205
           },
           "id": 159,
           "options": {
@@ -4340,7 +4494,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 101
+        "y": 109
       },
       "id": 82,
       "panels": [
@@ -4373,7 +4527,7 @@
             "h": 8,
             "w": 3,
             "x": 0,
-            "y": 102
+            "y": 110
           },
           "id": 88,
           "maxDataPoints": 100,
@@ -4483,7 +4637,7 @@
             "h": 8,
             "w": 9,
             "x": 3,
-            "y": 102
+            "y": 110
           },
           "id": 84,
           "options": {
@@ -4614,7 +4768,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 102
+            "y": 110
           },
           "id": 147,
           "options": {
@@ -4725,7 +4879,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 110
+            "y": 118
           },
           "id": 112,
           "options": {
@@ -4835,7 +4989,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 110
+            "y": 118
           },
           "id": 86,
           "options": {
@@ -4946,7 +5100,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 118
+            "y": 126
           },
           "id": 109,
           "options": {
@@ -5057,7 +5211,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 118
+            "y": 126
           },
           "id": 148,
           "options": {
@@ -5163,7 +5317,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 126
+            "y": 134
           },
           "id": 150,
           "options": {
@@ -5270,7 +5424,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 126
+            "y": 134
           },
           "id": 160,
           "options": {
@@ -5322,7 +5476,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 102
+        "y": 110
       },
       "id": 83,
       "panels": [
@@ -5432,7 +5586,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 625
+            "y": 633
           },
           "id": 113,
           "options": {
@@ -5578,7 +5732,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 625
+            "y": 633
           },
           "id": 117,
           "options": {
@@ -5608,7 +5762,7 @@
                 "uid": "$DS_PROMETHEUS"
               },
               "editorMode": "code",
-              "expr": "sum(rate(vl_http_requests_total{job=~\"$job\", instance=~\"$instance\",path=~\"^/(internal/)?insert.*\"}[$__rate_interval])) by (path)",
+              "expr": "sum(rate(vl_http_requests_total{job=~\"$job\", instance=~\"$instance\",path=~\"^/(internal/(rpc/)?)?insert.*\"}[$__rate_interval])) by (path)",
               "format": "time_series",
               "interval": "",
               "intervalFactor": 1,
@@ -5710,7 +5864,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 633
+            "y": 641
           },
           "id": 103,
           "options": {
@@ -5740,7 +5894,7 @@
                 "uid": "$DS_PROMETHEUS"
               },
               "editorMode": "code",
-              "expr": "max(vl_http_request_duration_seconds{job=~\"$job\", instance=~\"$instance\", quantile=\"0.99\", path=~\"^/(internal/)?insert.*\"}) by (path)",
+              "expr": "max(vl_http_request_duration_seconds{job=~\"$job\", instance=~\"$instance\", quantile=\"0.99\", path=~\"^/(internal/(rpc/)?)?insert.*\"}) by (path)",
               "format": "time_series",
               "intervalFactor": 1,
               "legendFormat": "{{path}}",
@@ -5842,7 +5996,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 633
+            "y": 641
           },
           "id": 116,
           "options": {
@@ -5872,7 +6026,7 @@
                 "uid": "$DS_PROMETHEUS"
               },
               "editorMode": "code",
-              "expr": "max(vl_http_request_duration_seconds{job=~\"$job\", instance=~\"$instance\", quantile=\"0.99\", path=~\"^/(internal/)?insert.*\"}) by (path)",
+              "expr": "max(vl_http_request_duration_seconds{job=~\"$job\", instance=~\"$instance\", quantile=\"0.99\", path=~\"^/(internal/(rpc/)?)?insert.*\"}) by (path)",
               "format": "time_series",
               "intervalFactor": 1,
               "legendFormat": "{{path}}",
@@ -5954,7 +6108,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 641
+            "y": 649
           },
           "id": 97,
           "options": {
@@ -6078,7 +6232,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 641
+            "y": 649
           },
           "id": 104,
           "options": {
@@ -6210,7 +6364,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 649
+            "y": 657
           },
           "id": 143,
           "options": {
@@ -6340,7 +6494,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 649
+            "y": 657
           },
           "id": 131,
           "options": {
@@ -6470,7 +6624,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 657
+            "y": 665
           },
           "id": 115,
           "options": {
@@ -6521,7 +6675,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 103
+        "y": 111
       },
       "id": 81,
       "panels": [
@@ -6616,7 +6770,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 859
+            "y": 867
           },
           "id": 102,
           "options": {
@@ -6646,7 +6800,7 @@
                 "uid": "$DS_PROMETHEUS"
               },
               "editorMode": "code",
-              "expr": "sum(rate(vl_http_requests_total{job=~\"$job\", instance=~\"$instance\",path=~\"^/(internal/)?select.*\"}[$__rate_interval])) by (path)",
+              "expr": "sum(rate(vl_http_requests_total{job=~\"$job\", instance=~\"$instance\",path=~\"^/(internal/(rpc/)?)?select.*\"}[$__rate_interval])) by (path)",
               "format": "time_series",
               "interval": "",
               "intervalFactor": 1,
@@ -6749,7 +6903,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 859
+            "y": 867
           },
           "id": 108,
           "options": {
@@ -6779,7 +6933,7 @@
                 "uid": "$DS_PROMETHEUS"
               },
               "editorMode": "code",
-              "expr": "max(vl_http_request_duration_seconds{job=~\"$job\", instance=~\"$instance\", quantile=\"0.99\", path=~\"^/(internal/)?select.*\"}) by (path)",
+              "expr": "max(vl_http_request_duration_seconds{job=~\"$job\", instance=~\"$instance\", quantile=\"0.99\", path=~\"^/(internal/(rpc/)?)?select.*\"}) by (path)",
               "format": "time_series",
               "intervalFactor": 1,
               "legendFormat": "{{path}}",
@@ -6875,7 +7029,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 899
+            "y": 907
           },
           "id": 107,
           "options": {
@@ -7020,7 +7174,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 899
+            "y": 907
           },
           "id": 132,
           "options": {
@@ -7064,7 +7218,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 104
+        "y": 112
       },
       "id": 126,
       "panels": [
@@ -7137,7 +7291,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 860
+            "y": 868
           },
           "id": 130,
           "options": {
@@ -7248,7 +7402,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 860
+            "y": 868
           },
           "id": 121,
           "options": {
@@ -7359,7 +7513,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 868
+            "y": 876
           },
           "id": 124,
           "options": {
@@ -7470,7 +7624,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 868
+            "y": 876
           },
           "id": 129,
           "options": {
@@ -7579,7 +7733,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 876
+            "y": 884
           },
           "id": 122,
           "options": {
@@ -7690,7 +7844,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 876
+            "y": 884
           },
           "id": 127,
           "options": {
@@ -7801,7 +7955,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 884
+            "y": 892
           },
           "id": 128,
           "options": {
@@ -7912,7 +8066,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 884
+            "y": 892
           },
           "id": 123,
           "options": {
@@ -8003,6 +8157,7 @@
         "type": "query"
       },
       {
+        "allValue": ".*",
         "current": {},
         "datasource": {
           "type": "victoriametrics-metrics-datasource",
@@ -8060,7 +8215,7 @@
   "timezone": "",
   "title": "VictoriaLogs - single-node (VM)",
   "uid": "OqPIZTX4z_vm",
-  "version": 10,
+  "version": 11,
   "weekStart": "",
   "id": null
 }

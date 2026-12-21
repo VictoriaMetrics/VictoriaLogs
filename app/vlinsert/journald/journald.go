@@ -339,7 +339,7 @@ func readJournaldLogEntry(streamName string, lr *insertutil.LineReader, remoteIP
 		if slices.Contains(cp.TimeFields, name) {
 			t, err := strconv.ParseInt(value, 10, 64)
 			if err != nil {
-				logger.Errorf("%s: cannot parse timestamp from the field %q: %w; using the current timestamp", streamName, name, err)
+				logger.Errorf("%s: cannot parse timestamp from the field %q: %s; using the current timestamp", streamName, name, err)
 				ts = 0
 			} else {
 				// Convert journald microsecond timestamp to nanoseconds

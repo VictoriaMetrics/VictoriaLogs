@@ -142,3 +142,13 @@ func copyFilters(filters []filter, visitFunc func(f filter) bool, copyFunc func(
 	}
 	return filtersNew, nil
 }
+
+// applyFilterToBlockResult sets bm to the rows in br, which match f.
+func applyFilterToBlockResult(f filter, br *blockResult, bm *bitmap) {
+	bm.init(br.rowsLen)
+	bm.setBits()
+	f.applyToBlockResult(br, bm)
+	if bm.bitsLen != br.rowsLen {
+		logger.Panicf("BUG: filter [%s] changed the bitmap length from %d to %d", f, br.rowsLen, bm.bitsLen)
+	}
+}

@@ -34,12 +34,21 @@ The ingested log entries can be queried according to [these docs](https://docs.v
 ## Parsing log message
 
 VictoriaLogs automatically parses JSON string from the log message into [distinct log fields](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model).
-This behavior can be disabled by passing `-loki.disableMessageParsing` command-line flag to VictoriaLogs or by adding `disable_message_parsing=1` query arg
-to the `/insert/loki/api/v1/push` url in the config of log shipper:
+This behavior can be disabled by passing `-loki.disableMessageParsing` command-line flag to VictoriaLogs, by adding `disable_message_parsing=1` query arg
+to the `/insert/loki/api/v1/push` url, or by setting `VL-Loki-Disable-Message-Parsing: 1` HTTP header in the config of log shipper:
 
 ```yaml
 clients:
   - url: "http://localhost:9428/insert/loki/api/v1/push?disable_message_parsing=1"
+```
+
+The same can be done via HTTP header:
+
+```yaml
+clients:
+  - url: "http://localhost:9428/insert/loki/api/v1/push"
+    headers:
+      VL-Loki-Disable-Message-Parsing: "1"
 ```
 
 In this case the JSON with log fields is stored as a string in the [`_msg` field](https://docs.victoriametrics.com/victorialogs/keyconcepts/#message-field),
@@ -48,12 +57,21 @@ JSON parsing at query can be slow and can consume a lot of additional CPU time a
 recommended leaving JSON message parsing enabled during data ingestion.
 
 VictoriaLogs provides the ability to add the given prefix to all the parsed log fields in order to minimize the possibility of their clashing with the log stream labels.
-This can be done via `-loki.messageFieldsPrefix=<some_prefix>` command-line flag at VictoriaLogs or via `message_fields_prefix=<some_prefix>` query arg
-at the `/insert/loki/api/v1/push` url in the config of the log shipper. For example, the following config adds `msg.` prefix to all the parsed log fields:
+This can be done via `-loki.messageFieldsPrefix=<some_prefix>` command-line flag at VictoriaLogs, via `message_fields_prefix=<some_prefix>` query arg
+at the `/insert/loki/api/v1/push` url, or via `VL-Loki-Message-Fields-Prefix: <some_prefix>` HTTP header in the config of the log shipper. For example, the following config adds `msg.` prefix to all the parsed log fields:
 
 ```yaml
 clients:
   - url: "http://localhost:9428/insert/loki/api/v1/push?message_fields_prefix=msg."
+```
+
+The same can be done via HTTP header:
+
+```yaml
+clients:
+  - url: "http://localhost:9428/insert/loki/api/v1/push"
+    headers:
+      VL-Loki-Message-Fields-Prefix: "msg."
 ```
 
 ## Log stream fields
