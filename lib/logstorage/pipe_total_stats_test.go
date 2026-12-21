@@ -30,6 +30,8 @@ func TestParsePipeTotalStatsFailure(t *testing.T) {
 	f(`total_stats by(x) foo`)
 	f(`total_stats by (*) count()`)
 	f(`total_stats by (x*) count()`)
+
+	f(`total_stats count() by (x)`)
 	f(`total_stats count() as *`)
 	f(`total_stats count() as x*`)
 

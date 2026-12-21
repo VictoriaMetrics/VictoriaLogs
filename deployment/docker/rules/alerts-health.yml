@@ -36,6 +36,17 @@ groups:
           description: |-
             Exhausting OS file descriptors limit can cause severe degradation of the process.
             Consider to increase the limit as fast as possible.
+      - alert: ProcessNearMaxMapCount
+        expr: (vm_mmapped_files{job=~".*(victoria-?logs|vlstorage|vlselect|vlinsert|vlagent).*"} / vm_max_map_count{job=~".*(victoria-?logs|vlstorage|vlselect|vlinsert|vlagent).*"}) > 0.6
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: |-
+            "{{ $labels.job }}"("{{ $labels.instance }}") uses more than 60% of vm.max_map_count for the last 5m
+          description: |-
+            VictoriaLogs crashes with the "cannot mmap" error when the number of memory-mapped files reaches the vm.max_map_count limit.
+            A single query over a long time range may map many files at once, so consider to increase /proc/sys/vm/max_map_count before the limit is reached.
       - alert: TooHighMemoryUsage
         expr: (min_over_time(process_resident_memory_anon_bytes{job=~".*(victoria-?logs|vlstorage|vlselect|vlinsert|vlagent).*"}[10m]) / vm_available_memory_bytes{job=~".*(victoria-?logs|vlstorage|vlselect|vlinsert|vlagent).*"}) > 0.8
         for: 5m

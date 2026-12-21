@@ -5,7 +5,7 @@ DOCKER_NAMESPACE ?= victoriametrics
 
 ROOT_IMAGE ?= gcr.io/distroless/static:latest@sha256:47b2d72ff90843eb8a768b5c2f89b40741843b639d065b9b937b07cd59b479c6
 
-GO_BUILDER_IMAGE := golang:1.27.3
+GO_BUILDER_IMAGE := golang:1.27.5
 
 BUILDER_IMAGE := local/builder:2.0.0-$(shell echo $(GO_BUILDER_IMAGE) | tr :/ __)-1
 DOCKER ?= docker
@@ -57,9 +57,10 @@ publish-via-docker:
 	$(MAKE_PARALLEL) app-via-docker-linux-amd64 \
 		app-via-docker-linux-arm \
 		app-via-docker-linux-arm64 \
-		app-via-docker-linux-ppc64le
+		app-via-docker-linux-ppc64le \
+		app-via-docker-linux-s390x
 	$(DOCKER) buildx build \
-		--platform=linux/amd64,linux/arm,linux/arm64,linux/ppc64le \
+		--platform=linux/amd64,linux/arm,linux/arm64,linux/ppc64le,linux/s390x \
 		--build-arg root_image=$(ROOT_IMAGE) \
 		--build-arg BINARY_SUFFIX="" \
 		--label "org.opencontainers.image.source=https://github.com/VictoriaMetrics/VictoriaLogs" \
@@ -82,6 +83,7 @@ publish-via-docker:
 		$(APP_NAME)-linux-arm-prod \
 		$(APP_NAME)-linux-arm64-prod \
 		$(APP_NAME)-linux-ppc64le-prod \
+		$(APP_NAME)-linux-s390x-prod \
 		$(APP_NAME)-linux-386-prod
 
 publish-via-docker-latest:

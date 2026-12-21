@@ -2,7 +2,10 @@ package insertutil
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/VictoriaMetrics/VictoriaLogs/lib/logstorage"
 )
 
 func TestGetCommonParams_RemoveEmptyTokens(t *testing.T) {
@@ -48,6 +51,67 @@ func TestGetCommonParams_RemoveEmptyTokens(t *testing.T) {
 	f(map[string]string{
 		"VL-Extra-Fields": "a=b,, c=d",
 	}, nil, []string{"_time"}, false, 2)
+}
+
+func TestLogMessageProcessorAddRow_Debug(t *testing.T) {
+	f := func(fields []logstorage.Field, debugDroppedExpected uint64) {
+		t.Helper()
+
+		lmp := &logMessageProcessor{
+			cp: &CommonParams{Debug: true},
+			lr: logstorage.GetLogRows(nil, nil, nil, nil, ""),
+		}
+		defer logstorage.PutLogRows(lmp.lr)
+
+		droppedBefore := rowsDroppedTotalDebug.Get()
+		lmp.AddRow(1, fields, -1)
+		if n := lmp.lr.RowsCount(); n != 0 {
+			t.Fatalf("unexpected rows; got %d; want 0", n)
+		}
+		if n := rowsDroppedTotalDebug.Get() - droppedBefore; n != debugDroppedExpected {
+			t.Fatalf("unexpected debug drops; got %d; want %d", n, debugDroppedExpected)
+		}
+	}
+
+	// the row is rejected by LogRows because of too long field name
+	f([]logstorage.Field{{Name: strings.Repeat("x", 129), Value: "value"}}, 0)
+
+	// valid row
+	f([]logstorage.Field{{Name: "_msg", Value: "valid"}}, 1)
+}
+
+func TestLogMessageProcessorAddInsertRow_Debug(t *testing.T) {
+	f := func(fields []logstorage.Field, debugDroppedExpected uint64) {
+		t.Helper()
+
+		lmp := &logMessageProcessor{
+			cp: &CommonParams{Debug: true},
+			lr: logstorage.GetLogRows(nil, nil, nil, nil, ""),
+		}
+		defer logstorage.PutLogRows(lmp.lr)
+
+		st := logstorage.GetStreamTags()
+		streamTagsCanonical := string(st.MarshalCanonical(nil))
+		logstorage.PutStreamTags(st)
+
+		droppedBefore := rowsDroppedTotalDebug.Get()
+		lmp.AddInsertRow(&logstorage.InsertRow{
+			StreamTagsCanonical: streamTagsCanonical,
+			Fields:              fields,
+		})
+		if n := lmp.lr.RowsCount(); n != 0 {
+			t.Fatalf("unexpected rows; got %d; want 0", n)
+		}
+		if n := rowsDroppedTotalDebug.Get() - droppedBefore; n != debugDroppedExpected {
+			t.Fatalf("unexpected debug drops; got %d; want %d", n, debugDroppedExpected)
+		}
+	}
+
+	// the row is rejected by LogRows because of too long field name
+	f([]logstorage.Field{{Name: strings.Repeat("x", 129), Value: "value"}}, 0)
+
+	// valid row
+	f([]logstorage.Field{{Name: "_msg", Value: "valid"}}, 1)
 }
 
 func slicesEqual(a, b []string) bool {

@@ -1,6 +1,6 @@
 # Requirements
 
-Dashboards require VictoriaLogs and vlagent at version 1.29.0 or later.
+The single-node and cluster dashboards require VictoriaLogs v1.56.0 or later. The vlagent dashboard requires vlagent v1.54.0 or later.
 
 You can find the latest version of these dashboards on the [Grafana website](https://grafana.com/orgs/victoriametrics).
 

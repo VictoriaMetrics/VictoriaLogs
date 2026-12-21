@@ -334,12 +334,14 @@ func (rs *rows) skipRowsByDropFilter(dropFilter *partitionSearchOptions, dropFil
 	srcTimestamps := rs.timestamps[offset:]
 	srcRows := rs.rows[offset:]
 
+	cso := dropFilter.cso
+
 	bb := bbPool.Get()
 	for i := range srcTimestamps {
 		srcTimestamp := srcTimestamps[i]
 		srcFields := srcRows[i]
 
-		if srcTimestamp < dropFilter.minTimestamp || srcTimestamp > dropFilter.maxTimestamp {
+		if srcTimestamp < cso.minTimestamp || srcTimestamp > cso.maxTimestamp {
 			// Fast path - keep row outsize the dropFilter time range
 			dstTimestamps = append(dstTimestamps, srcTimestamp)
 			dstRows = append(dstRows, srcFields)

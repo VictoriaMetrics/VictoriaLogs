@@ -1502,7 +1502,8 @@ func (ddb *datadb) mustForceMergeAllParts() {
 
 func (ddb *datadb) deleteRows(pso *partitionSearchOptions, stopCh <-chan struct{}) bool {
 	// Get all the parts and make sure they are kept open.
-	pws, pwsDecRef := ddb.getPartsForTimeRange(pso.minTimestamp, pso.maxTimestamp)
+	cso := pso.cso
+	pws, pwsDecRef := ddb.getPartsForTimeRange(cso.minTimestamp, cso.maxTimestamp)
 	defer pwsDecRef()
 
 	// Search for parts, which contain logs matching pso for the deletion and which aren't in merge at the moment.

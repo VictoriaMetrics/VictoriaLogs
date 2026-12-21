@@ -28,10 +28,10 @@ import (
 	"github.com/VictoriaMetrics/VictoriaLogs/lib/logstorage"
 )
 
-var maxConcurrentRequests = flag.Int("internalselect.maxConcurrentRequests", 8, "The limit on the number of concurrent requests to /internal/select/* endpoints; "+
+var maxConcurrentRequests = flag.Int("internalselect.maxConcurrentRequests", 8, "The limit on the number of concurrent requests to /internal/rpc/select/* endpoints; "+
 	"other requests are put into the wait queue; see https://docs.victoriametrics.com/victorialogs/cluster/")
 
-// RequestHandler processes requests to /internal/select/*
+// RequestHandler processes requests to /internal/rpc/select/* and /internal/rpc/delete/*
 func RequestHandler(ctx context.Context, w http.ResponseWriter, r *http.Request, path string) {
 	if r.Method != "POST" {
 		w.WriteHeader(http.StatusMethodNotAllowed)
@@ -43,6 +43,7 @@ func RequestHandler(ctx context.Context, w http.ResponseWriter, r *http.Request,
 	select {
 	case concurrencyLimitCh <- struct{}{}:
 		waitDuration := time.Since(startTime)
+		executionStartTime := time.Now()
 		if waitDuration > 100*time.Millisecond {
 			// Measure the wait duration for requests, which hit the concurrency limit and waited for more than 100 milliseconds to be executed.
 			concurrentRequestsWaitDuration.Update(waitDuration.Seconds())
@@ -50,13 +51,14 @@ func RequestHandler(ctx context.Context, w http.ResponseWriter, r *http.Request,
 		requestHandler(ctx, w, r, path, startTime)
 		<-concurrencyLimitCh
 
-		// Log slow queries executed by this vlstorage node.
-		if strings.HasPrefix(path, "/internal/select/") && logSlowQueryDuration > 0 {
-			if totalDuration := time.Since(startTime); totalDuration >= logSlowQueryDuration {
+		// Log slow queries executed by this vlstorage node without counting the time spent in the queue.
+		if strings.HasPrefix(path, "/internal/rpc/select/") && logSlowQueryDuration > 0 {
+			d := time.Since(executionStartTime)
+			if d >= logSlowQueryDuration {
 				remoteAddr := httpserver.GetQuotedRemoteAddr(r)
 				requestURI := httpserver.GetRequestURI(r)
-				logger.Warnf("slow query according to -search.logSlowQueryDuration=%s: remoteAddr=%s, totalDuration=%.3f seconds, waitDuration=%.3f seconds; requestURI: %q",
-					logSlowQueryDuration, remoteAddr, totalDuration.Seconds(), waitDuration.Seconds(), requestURI)
+				logger.Warnf("slow query according to -search.logSlowQueryDuration=%s: remoteAddr=%s, duration=%.3f seconds; requestURI: %q",
+					logSlowQueryDuration, remoteAddr, d.Seconds(), requestURI)
 				metrics.GetOrCreateCounter(`vl_slow_queries_total`).Inc()
 			}
 		}
@@ -147,18 +149,18 @@ func parseRequest(r *http.Request) error {
 }
 
 var requestHandlers = map[string]func(ctx context.Context, w http.ResponseWriter, r *http.Request) error{
-	"/internal/select/query":               processQueryRequest,
-	"/internal/select/field_names":         processFieldNamesRequest,
-	"/internal/select/field_values":        processFieldValuesRequest,
-	"/internal/select/stream_field_names":  processStreamFieldNamesRequest,
-	"/internal/select/stream_field_values": processStreamFieldValuesRequest,
-	"/internal/select/streams":             processStreamsRequest,
-	"/internal/select/stream_ids":          processStreamIDsRequest,
-	"/internal/select/tenant_ids":          processTenantIDsRequest,
+	"/internal/rpc/select/query":               processQueryRequest,
+	"/internal/rpc/select/field_names":         processFieldNamesRequest,
+	"/internal/rpc/select/field_values":        processFieldValuesRequest,
+	"/internal/rpc/select/stream_field_names":  processStreamFieldNamesRequest,
+	"/internal/rpc/select/stream_field_values": processStreamFieldValuesRequest,
+	"/internal/rpc/select/streams":             processStreamsRequest,
+	"/internal/rpc/select/stream_ids":          processStreamIDsRequest,
+	"/internal/rpc/select/tenant_ids":          processTenantIDsRequest,
 
-	"/internal/delete/run_task":     processDeleteRunTask,
-	"/internal/delete/stop_task":    processDeleteStopTask,
-	"/internal/delete/active_tasks": processDeleteActiveTasks,
+	"/internal/rpc/delete/run_task":     processDeleteRunTask,
+	"/internal/rpc/delete/stop_task":    processDeleteStopTask,
+	"/internal/rpc/delete/active_tasks": processDeleteActiveTasks,
 }
 
 func processQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Request) error {

@@ -3,13 +3,11 @@ package logstorage
 import (
 	"fmt"
 	"sync"
-	"sync/atomic"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/atomicutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/encoding"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
-	"github.com/VictoriaMetrics/VictoriaMetrics/lib/memory"
 
 	"github.com/VictoriaMetrics/VictoriaLogs/lib/prefixfilter"
 )
@@ -87,21 +85,16 @@ func (pu *pipeUniq) visitSubqueries(_ func(q *Query)) {
 }
 
 func (pu *pipeUniq) newPipeProcessor(concurrency int, stopCh <-chan struct{}, cancel func(), ppNext pipeProcessor) pipeProcessor {
-	maxStateSize := int64(float64(memory.Allowed()) * 0.4)
-
 	pup := &pipeUniqProcessor{
 		pu:     pu,
 		stopCh: stopCh,
 		cancel: cancel,
 		ppNext: ppNext,
-
-		maxStateSize: maxStateSize,
 	}
 	pup.shards.Init = func(shard *pipeUniqProcessorShard) {
 		shard.pu = pu
 		shard.m.init(uint(concurrency), pu.filter, &shard.stateSizeBudget)
 	}
-	pup.stateSizeBudget.Store(maxStateSize)
 
 	return pup
 }
@@ -114,8 +107,7 @@ type pipeUniqProcessor struct {
 
 	shards atomicutil.Slice[pipeUniqProcessorShard]
 
-	maxStateSize    int64
-	stateSizeBudget atomic.Int64
+	mem queryMemoryReservation
 }
 
 type pipeUniqProcessorShard struct {
@@ -244,28 +236,22 @@ func (pup *pipeUniqProcessor) writeBlock(workerID uint, br *blockResult) {
 
 	shard := pup.shards.Get(workerID)
 
-	for shard.stateSizeBudget < 0 {
-		// steal some budget for the state size from the global budget.
-		remaining := pup.stateSizeBudget.Add(-stateSizeBudgetChunk)
-		if remaining < 0 {
-			// The state size is too big. Stop processing data in order to avoid OOM crash.
-			if remaining+stateSizeBudgetChunk >= 0 {
-				// Notify worker goroutines to stop calling writeBlock() in order to save CPU time.
-				pup.cancel()
-			}
-			return
-		}
-		shard.stateSizeBudget += stateSizeBudgetChunk
+	if !shard.writeBlock(br) {
+		pup.cancel()
 	}
 
-	if !shard.writeBlock(br) {
+	if !pup.mem.refill(&shard.stateSizeBudget) {
+		// Stop processing new blocks, so the state doesn't grow further.
+		// flush() will return the query memory limit error.
 		pup.cancel()
 	}
 }
 
 func (pup *pipeUniqProcessor) flush() error {
-	if n := pup.stateSizeBudget.Load(); n <= 0 {
-		return fmt.Errorf("cannot calculate [%s], since it requires more than %dMB of memory", pup.pu.String(), pup.maxStateSize/(1<<20))
+	defer pup.mem.release()
+
+	if pup.mem.failed.Load() {
+		return fmt.Errorf("cannot calculate [%s]: %w", pup.pu.String(), queryMemoryLimitError())
 	}
 
 	// merge state across shards in parallel

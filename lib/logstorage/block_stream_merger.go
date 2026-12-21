@@ -322,7 +322,7 @@ func (bsm *blockStreamMerger) mustUnmarshalRows(bd *blockData) {
 }
 
 func (bsm *blockStreamMerger) needDropRows(sid *streamID, minTimestamp, maxTimestamp int64) bool {
-	return bsm.dropFilter != nil && bsm.dropFilter.matchStreamID(sid) && bsm.dropFilter.matchTimeRange(minTimestamp, maxTimestamp)
+	return bsm.dropFilter != nil && bsm.dropFilter.matchStreamID(sid) && bsm.dropFilter.cso.matchTimeRange(minTimestamp, maxTimestamp)
 }
 
 func (bsm *blockStreamMerger) setStreamID(sid streamID) {

@@ -35,13 +35,11 @@ describe("sortSidebarItems", () => {
     expect(getValues(result)).toEqual(["host-10", "host-2", "database"]);
   });
 
-  it("keeps selected items before unselected items", () => {
-    const result = sortSidebarItems(
-      items,
-      { by: "hits", direction: "desc" },
-      new Set(["host-10"]),
-    );
+  it("sorts without mutating the input", () => {
+    const input = structuredClone(items);
 
-    expect(getValues(result)).toEqual(["host-10", "database", "host-2"]);
+    sortSidebarItems(input, { by: "name", direction: "asc" });
+
+    expect(input).toEqual(items);
   });
 });

@@ -132,9 +132,7 @@ func (pfp *pipeFormatProcessor) writeBlock(workerID uint, br *blockResult) {
 
 	bm := &shard.bm
 	if iff := pf.iff; iff != nil {
-		bm.init(br.rowsLen)
-		bm.setBits()
-		iff.f.applyToBlockResult(br, bm)
+		applyFilterToBlockResult(iff.f, br, bm)
 		if bm.isZero() {
 			pfp.ppNext.writeBlock(workerID, br)
 			return

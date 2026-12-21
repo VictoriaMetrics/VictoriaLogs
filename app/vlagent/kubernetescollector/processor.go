@@ -65,7 +65,8 @@ type logFileProcessor struct {
 	commonFieldsJSONLen int
 
 	// fieldsBuf is used for constructing log fields from commonFields and the actual log line fields before sending them to VictoriaLogs.
-	fieldsBuf []logstorage.Field
+	fieldsBuf     []logstorage.Field
+	prevTimestamp int64
 
 	partialCRIStdout partialCRILineState
 	partialCRIStderr partialCRILineState
@@ -221,6 +222,10 @@ func (lfp *logFileProcessor) joinPartialLinesSlow(state *partialCRILineState, cr
 
 var logLineExceedsMaxLineSizeLogger = logger.WithThrottler("log_line_exceeds_max_line_size", 5*time.Second)
 
+// maxTimestampShiftNsecs is the maximum shift back in time for a log timestamp that is still raised to prevTimestamp+1.
+// Logs shifted back by a bigger value keep their original timestamps.
+const maxTimestampShiftNsecs = 1e6
+
 func (lfp *logFileProcessor) addLineInternal(criTimestamp int64, line []byte, stream stream) {
 	parser := logstorage.GetJSONParser()
 	defer logstorage.PutJSONParser(parser)
@@ -246,6 +251,11 @@ func (lfp *logFileProcessor) addLineInternal(criTimestamp int64, line []byte, st
 		// Timestamp from the log line is missing or invalid, use the timestamp from Container Runtime Interface.
 		timestamp = criTimestamp
 	}
+	if timestamp <= lfp.prevTimestamp && lfp.prevTimestamp-timestamp < maxTimestampShiftNsecs {
+		// Make timestamps unique and increasing, so logs with identical timestamps keep their original order.
+		timestamp = lfp.prevTimestamp + 1
+	}
+	lfp.prevTimestamp = timestamp
 
 	if len(parser.Fields) > 1000 {
 		line := logstorage.MarshalFieldsToJSON(nil, parser.Fields)
