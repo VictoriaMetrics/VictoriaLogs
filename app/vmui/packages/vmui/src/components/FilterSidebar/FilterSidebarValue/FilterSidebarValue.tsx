@@ -69,6 +69,7 @@ const FilterSidebarValue: FC<Props> = ({
     <button
       type="button"
       aria-pressed={hasFilter}
+      aria-label={isExcluded ? `${valueLabel} (${hitsShort}), excluded` : undefined}
       className={classNames({
         "vm-filter-sidebar-value": true,
         "vm-filter-sidebar-value_active": hasFilter,
