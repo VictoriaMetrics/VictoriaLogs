@@ -32,8 +32,8 @@ type kubernetesCollector struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	// excludeFilter specifies criteria for excluding containers from processing, matched against common metadata fields.
-	// See getCommonFields for available fields.
+	// excludeFilter specifies criteria for excluding containers from processing, matched against metadata fields.
+	// See getMetadataFields for available fields.
 	excludeFilter *logstorage.Filter
 
 	// logsPath is the path to the directory containing Kubernetes container logs.
@@ -207,13 +207,13 @@ func (kc *kubernetesCollector) startReadPodLogs(pod pod) {
 			return
 		}
 
-		commonFields := getCommonFields(kc.currentNode, ns, pod, cs)
-		if kc.excludeFilter != nil && kc.excludeFilter.MatchRow(commonFields) {
+		metadataFields := getMetadataFields(kc.currentNode, ns, pod, cs)
+		if kc.excludeFilter != nil && kc.excludeFilter.MatchRow(metadataFields) {
 			// Filter matches - skip this container.
 			return
 		}
 
-		proc := newLogFileProcessor(storage, commonFields)
+		proc := newLogFileProcessor(storage, metadataFields)
 		kc.tailer.StartRead(filePath, proc)
 	}
 
@@ -236,7 +236,7 @@ func (kc *kubernetesCollector) startReadPodLogs(pod pod) {
 	}
 }
 
-func getCommonFields(n node, ns namespace, p pod, cs containerStatus) []logstorage.Field {
+func getMetadataFields(n node, ns namespace, p pod, cs containerStatus) []logstorage.Field {
 	var fs logstorage.Fields
 
 	// Fields should match vector.dev kubernetes_source for easy migration.
