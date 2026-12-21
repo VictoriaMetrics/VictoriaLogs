@@ -1,25 +1,18 @@
-import { FC, useCallback, useEffect, useMemo, useState } from "preact/compat";
-import { LogsFieldValues } from "../../../api/types";
-import { formatNumber, formatNumberShort } from "../../../utils/number";
+import { FC, useEffect, useMemo, useState } from "preact/compat";
+import { Logs, LogsFieldValues } from "../../../api/types";
+import { formatNumberShort } from "../../../utils/number";
 import { ArrowDownIcon, SearchIcon } from "../../Main/Icons";
 import "./style.scss";
 import classNames from "classnames";
-import { useFetchStreamValues } from "../../../pages/OverviewPage/hooks/useFetchStreamValues";
 import LineLoader from "../../Main/LineLoader/LineLoader";
 import { ExtraFilter, ExtraFilterOperator } from "../../ExtraFilters/types";
 import FilterSidebarAlert from "../FilterSidebarAlert/FilterSidebarAlert";
 import FilterSidebarValue from "../FilterSidebarValue/FilterSidebarValue";
 import Tooltip from "../../Main/Tooltip/Tooltip";
-import { buildExtraFilterParams } from "../../ExtraFilters/utils/buildExtraFilterParams";
-import { sortSidebarItems } from "../utils/sortSidebarItems";
-import { filterSidebarItemsBySearch } from "../utils/filterSidebarItems";
-import { isStreamFilter } from "../../ExtraFilters/utils/isStreamFilter";
-import { SIDEBAR_ITEMS_LIMIT, SIDEBAR_SEARCH_THRESHOLD } from "../constants";
 import TextField, { TextFieldKeyboardEvent } from "../../Main/TextField/TextField";
-import { useDebounceCallback } from "../../../hooks/useDebounceCallback";
 import FilterSidebarSort from "../FilterSidebarSort/FilterSidebarSort";
-import { useFilterSidebarSort } from "../hooks/useFilterSidebarSort";
-import { useQueryState } from "../../../state/query/QueryStateContext";
+import { FilterSidebarFieldScope } from "../hooks/useFilterSidebarFields";
+import { useFilterSidebarFieldValues } from "../hooks/useFilterSidebarFieldValues";
 
 const ANY_VALUE_OPTION: LogsFieldValues = {
   value: "",
@@ -29,66 +22,43 @@ const ANY_VALUE_OPTION: LogsFieldValues = {
 const ANY_VALUE_LABEL = "Any value";
 
 type Props = {
+  scope: FilterSidebarFieldScope;
   field: LogsFieldValues;
   query?: string;
+  logs: Logs[];
+  isLocalSource: boolean;
   extraFilters: ExtraFilter[];
   onAddFilter: (filter: ExtraFilter) => void;
-  onRemoveByValue: (field: string, value: string) => void;
+  onRemoveByValue: (field: string, value: string, isStream: boolean) => void;
   onReplaceFiltersByField: (filter: ExtraFilter) => void;
 }
 
 const FilterSidebarField: FC<Props> = ({
+  scope,
   field,
   query,
+  logs,
+  isLocalSource,
   extraFilters,
   onAddFilter,
   onRemoveByValue,
   onReplaceFiltersByField,
 }) => {
-  const { appliedPeriod } = useQueryState();
-  const { fetchStreamValues, streamValues, loading, error, abort } = useFetchStreamValues();
-  const [isServerSearch, setIsServerSearch] = useState(false);
-  const isReady = !loading && !error;
+  const isStreamScope = scope === "stream";
 
   const [isValuesOpen, setValuesOpen] = useState(false);
   const [search, setSearch] = useState("");
 
-  const { sort } = useFilterSidebarSort();
-
-  const extraParams = useMemo(() => {
-    const filtersWithoutCurrentField = extraFilters.filter(f => f.field !== field.value);
-    return buildExtraFilterParams(filtersWithoutCurrentField);
-  }, [field.value, extraFilters]);
-
-  const filtersByName = useMemo(() => {
-    return extraFilters.filter(f => isStreamFilter(f) && (f.field === field.value)); // for field name
-  }, [field.value, extraFilters]);
-
-  const missingSelectedValues: LogsFieldValues[] = useMemo(() => {
-    const missingValues = filtersByName.filter(f => {
-      return f.value !== "" && !streamValues.some(v => v.value === f.value);
-    });
-
-    const uniqMissingValues = [...new Set(missingValues.map(f => f.value))];
-
-    return uniqMissingValues.map(value => ({ value, hits: 0 }));
-  }, [streamValues, filtersByName]);
-
-  const allValues = useMemo(() => {
-    return [...streamValues, ...missingSelectedValues];
-  }, [streamValues, missingSelectedValues]);
-
-  const isLimitExceeded = streamValues.length > SIDEBAR_ITEMS_LIMIT;
-  const showInputSearch = isServerSearch || allValues.length > SIDEBAR_SEARCH_THRESHOLD.value || search.length > 0;
-
-  const values = useMemo(() => {
-    const targetValues = isServerSearch && search.trim() ? streamValues : allValues;
-    const sortedValues = sortSidebarItems(targetValues, sort);
-    return isServerSearch ? sortedValues : filterSidebarItemsBySearch(sortedValues, search);
-  }, [allValues, search, isServerSearch, streamValues, sort]);
-
-  const visibleValues = values.slice(0, SIDEBAR_ITEMS_LIMIT);
-  const isValuesTruncated = visibleValues.length < values.length;
+  const { filtersByName, loading, error, alert, needsSearch, values } = useFilterSidebarFieldValues({
+    scope,
+    fieldName: field.value,
+    query,
+    logs,
+    isLocalSource,
+    extraFilters,
+    isValuesOpen,
+    search,
+  });
 
   const hasFilter = !!filtersByName.length;
   const hitsShort = formatNumberShort(field.hits);
@@ -101,20 +71,13 @@ const FilterSidebarField: FC<Props> = ({
     });
   }, [filtersByName]);
 
-  const isCheckedAll = useMemo(() => {
-    if (isServerSearch || isLimitExceeded || !streamValues.length) return false;
-
-    const checkedValues = filtersByName.map(f => f.value);
-    return streamValues.every(v => checkedValues.includes(v.value));
-  }, [streamValues, filtersByName, isServerSearch, isLimitExceeded]);
-
   const handleToggleValues = () => {
     setValuesOpen(value => !value);
   };
 
   const handleSelectAnyValue = () => {
     if (hasAnyValueFilter) {
-      onRemoveByValue(field.value, "");
+      onRemoveByValue(field.value, "", isStreamScope);
       return;
     }
 
@@ -122,7 +85,7 @@ const FilterSidebarField: FC<Props> = ({
       field: field.value,
       value: "",
       operator: ExtraFilterOperator.NotEquals,
-      isStream: true,
+      isStream: isStreamScope,
     });
   };
 
@@ -141,49 +104,8 @@ const FilterSidebarField: FC<Props> = ({
 
   const badgeTooltip = useMemo(() => {
     if (hasAnyValueFilter) return "Any non-empty value";
-    if (isCheckedAll) return "All listed values";
     return `${filtersByName.length} selected value${filtersByName.length > 1 ? "s" : ""}`;
-  }, [hasAnyValueFilter, isCheckedAll, filtersByName.length]);
-
-  const fetchValues = useCallback(async (filter?: string) => {
-    if (!appliedPeriod) return;
-
-    const data = await fetchStreamValues({
-      query,
-      field: field.value,
-      period: appliedPeriod,
-      extraParams,
-      filter,
-    });
-    if (data === undefined) return;
-    if (!filter?.trim()) setIsServerSearch(data.length > SIDEBAR_ITEMS_LIMIT);
-  }, [fetchStreamValues, query, field.value, appliedPeriod, extraParams.toString()]);
-
-  const debouncedFetchValues = useDebounceCallback(fetchValues, 300);
-  const debouncedSearchValues = useDebounceCallback(fetchValues, 300);
-
-  useEffect(() => {
-    setIsServerSearch(false);
-    if (!isValuesOpen) return;
-
-    debouncedFetchValues();
-
-    return () => {
-      debouncedFetchValues.cancel();
-      abort();
-    };
-  }, [isValuesOpen, fetchValues, abort]);
-
-  useEffect(() => {
-    if (!isValuesOpen || !isServerSearch) return;
-
-    debouncedSearchValues(search.trim());
-
-    return () => {
-      debouncedSearchValues.cancel();
-      abort();
-    };
-  }, [isValuesOpen, search, isServerSearch, abort]);
+  }, [hasAnyValueFilter, filtersByName.length]);
 
   useEffect(() => {
     // Only for the first render.
@@ -202,11 +124,13 @@ const FilterSidebarField: FC<Props> = ({
     >
       {loading && <LineLoader/>}
 
-      <div
+      <button
+        type="button"
         className="vm-filter-sidebar-field-header"
+        aria-expanded={isValuesOpen}
         onClick={handleToggleValues}
       >
-        <div className="vm-filter-sidebar-field-label">
+        <span className="vm-filter-sidebar-field-label">
           <span className="vm-filter-sidebar-field-label__title">{field.value}</span>
           <Tooltip
             placement="top-left"
@@ -214,50 +138,44 @@ const FilterSidebarField: FC<Props> = ({
           >
             <span className="vm-filter-sidebar-field-label__hits">{" "}({hitsShort})</span>
           </Tooltip>
-        </div>
+        </span>
 
         {hasFilter && (
           <Tooltip
             placement="top-center"
             title={badgeTooltip}
           >
-            <div className="vm-filter-sidebar-field__badge">
+            <span className="vm-filter-sidebar-field__badge">
               {hasAnyValueFilter && "Any"}
-              {isCheckedAll && !hasAnyValueFilter && "All"}
-              {!isCheckedAll && !hasAnyValueFilter && filtersByName.length}
-            </div>
+              {!hasAnyValueFilter && filtersByName.length}
+            </span>
           </Tooltip>
         )}
 
-        <div
+        <span
+          aria-hidden="true"
           className={classNames({
             "vm-filter-sidebar-field__arrow": true,
             "vm-filter-sidebar-field__arrow_open": isValuesOpen,
           })}
         >
           <ArrowDownIcon/>
-        </div>
-
-      </div>
+        </span>
+      </button>
 
       {isValuesOpen && (
         <>
           <FilterSidebarAlert
             isVisible={!!error}
             variant="error"
-            title="Failed to load stream values"
+            title={isStreamScope ? "Failed to load stream values" : "Failed to load field values"}
             message={error}
-          />
-
-          <FilterSidebarAlert
-            isVisible={isReady && !isLimitExceeded && !!search.trim() && !values.length}
-            variant="info"
-            title="No values found"
           />
 
           <div className="vm-filter-sidebar-field-values__header">
             <FilterSidebarValue
               isAnyValueFilter
+              scope={scope}
               checked={hasAnyValueFilter}
               fieldName={field.value}
               key="any-value-option"
@@ -271,7 +189,7 @@ const FilterSidebarField: FC<Props> = ({
             <FilterSidebarSort/>
           </div>
 
-          {showInputSearch && (
+          {needsSearch && (
             <div className="vm-filter-sidebar-search vm-filter-sidebar-search_value">
               <TextField
                 type="search"
@@ -284,16 +202,17 @@ const FilterSidebarField: FC<Props> = ({
             </div>
           )}
 
-          <FilterSidebarAlert
-            isVisible={isReady && isValuesTruncated}
-            variant="warning"
-            title={`Showing the first ${formatNumber(SIDEBAR_ITEMS_LIMIT)} of ${values.length} values`}
-            message="Search to narrow the results."
-          />
+          {alert && (
+            <FilterSidebarAlert
+              {...alert}
+              isVisible
+            />
+          )}
 
           <div className="vm-filter-sidebar-field-values">
-            {visibleValues.map((fieldValue) => (
+            {values.map((fieldValue) => (
               <FilterSidebarValue
+                scope={scope}
                 key={fieldValue.value}
                 fieldName={field.value}
                 field={fieldValue}

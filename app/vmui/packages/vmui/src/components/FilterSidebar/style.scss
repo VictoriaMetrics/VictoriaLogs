@@ -5,11 +5,11 @@
   top: 0;
   display: flex;
   flex-direction: column;
-  gap: calc($padding-small / 2);
+  gap: $padding-small;
   width: clamp(300px, 26vw, 380px);
   max-width: 50vw;
   height: 100dvh;
-  padding-block: $padding-small;
+  padding-block: 0 $padding-small;
   border-radius: $border-radius-medium;
   background-color: $color-background-block;
   box-shadow: $box-shadow-popper;
@@ -30,16 +30,45 @@
   }
 
   &-header {
+    display: grid;
+    gap: 0 $padding-small;
     padding-block: 0;
     padding-inline: $padding-global $padding-small;
     margin-inline: $padding-small;
+    color: $color-text-secondary;
+    grid-template-columns: 12px 1fr auto;
+
+    &_main {
+      background-color: transparent;
+      margin-inline: 0;
+      border-bottom: $border-divider;
+      border-radius: 0;
+    }
+
+    &__tip {
+      display: grid;
+      grid-template-columns: 12px auto;
+      gap: calc($padding-small / 2);
+      align-items: center;
+      border-radius: $border-radius-small;
+      border: $border-divider;
+      padding: calc($padding-small / 3) calc($padding-small / 2);
+      font-size: $font-size-extra-small;
+      text-transform: uppercase;
+      font-weight: 600;
+    }
+
+    &__icon {
+      color: inherit;
+      max-width: 14px;
+    }
   }
 
   &-search {
     padding-inline: $padding-small;
 
     label {
-      margin-block: calc($padding-small / 2) 0;
+      margin-block: calc($padding-small / 2);
     }
 
     &_value {
@@ -51,14 +80,38 @@
     }
   }
 
+  &-sections {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: minmax(0, max-content);
+    align-content: start;
+    flex: 1 1 0;
+    min-height: 0;
+    gap: $padding-small;
+  }
+
+  &-section {
+    position: relative;
+    display: flex;
+    gap: calc($padding-small / 2);
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  &:not(:has([data-needs-search="true"])) > &-search {
+    display: none;
+  }
+
   &-list {
     display: grid;
     grid-auto-rows: min-content;
-    overscroll-behavior: none;
-    padding-inline: $padding-small;
-    height: 100%;
-    overflow: auto;
     gap: 2px;
+    padding-left: $padding-small;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    scrollbar-gutter: stable;
+    overscroll-behavior: none;
   }
 
   &-list:empty {

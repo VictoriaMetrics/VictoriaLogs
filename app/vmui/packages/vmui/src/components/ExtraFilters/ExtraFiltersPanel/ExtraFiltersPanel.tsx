@@ -7,7 +7,7 @@ import { isStreamFilter } from "../utils/isStreamFilter";
 
 type Props = {
   extraFilters: ExtraFilter[];
-  onRemove: (field: string, value: string) => void;
+  onRemove: (field: string, value: string, isStream: boolean) => void;
 }
 
 const ExtraFiltersPanel: FC<Props> = ({ extraFilters, onRemove }) => {

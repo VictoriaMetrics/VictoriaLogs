@@ -26,7 +26,7 @@ const QueryPage: FC = () => {
 
   const { queryHasTimeFilter, executeQueryTrigger } = useQueryState();
   const queryDispatch = useQueryDispatch();
- 
+
   const { period, refreshPeriod } = useTimePeriod();
 
   const { step: { value: step } } = useHitsChartConfig();
@@ -48,7 +48,6 @@ const QueryPage: FC = () => {
     addNewFilter,
     replaceFiltersByField,
     removeFilterByValue,
-    removeStreamFilterByValue,
   } = useExtraFilters();
 
   const { isVisible: isVisibleFilterSidebar, setHidden: onCloseFilterSidebar } = useFilterSidebarVisible();
@@ -94,9 +93,10 @@ const QueryPage: FC = () => {
           query={appliedQuery}
           extraFilters={extraFilters}
           extraParams={extraParams}
+          logs={logsRequestState.logs}
           onAddFilter={addNewFilter}
           onReplaceFiltersByField={replaceFiltersByField}
-          onRemoveByValue={removeStreamFilterByValue}
+          onRemoveByValue={removeFilterByValue}
           onClose={onCloseFilterSidebar}
         />
       )}

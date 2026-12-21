@@ -15,7 +15,17 @@ describe("filterToExpr", () => {
       value: "info",
     } satisfies ExtraFilter);
 
-    expect(expr).toBe("level:in(\"info\")");
+    expect(expr).toBe("\"level\":in(\"info\")");
+  });
+
+  it("quotes a field name starting with @ when filtering for an empty value", () => {
+    const expr = filterToExpr({
+      field: "@OrderResult",
+      operator: ExtraFilterOperator.Equals,
+      value: "",
+    } satisfies ExtraFilter);
+
+    expect(expr).toBe("\"@OrderResult\":in(\"\")");
   });
 
   it("formats NotEquals for regular fields as NOT (...:in(...))", () => {
@@ -25,7 +35,7 @@ describe("filterToExpr", () => {
       value: "debug",
     } satisfies ExtraFilter);
 
-    expect(expr).toBe("NOT (level:in(\"debug\"))");
+    expect(expr).toBe("NOT (\"level\":in(\"debug\"))");
   });
 
   it("keeps wildcard * as special any-value filter for regular fields", () => {
@@ -41,8 +51,8 @@ describe("filterToExpr", () => {
       value: "*",
     } satisfies ExtraFilter);
 
-    expect(eq).toBe("status:*");
-    expect(neq).toBe("NOT (status:*)");
+    expect(eq).toBe("\"status\":*");
+    expect(neq).toBe("NOT (\"status\":*)");
   });
 
   it("keeps \"\" as special empty-value filter for regular fields", () => {
@@ -58,8 +68,8 @@ describe("filterToExpr", () => {
       value: "\"\"",
     } satisfies ExtraFilter);
 
-    expect(eq).toBe("msg:\"\"");
-    expect(neq).toBe("NOT (msg:\"\")");
+    expect(eq).toBe("\"msg\":\"\"");
+    expect(neq).toBe("NOT (\"msg\":\"\")");
   });
 
   it("escapes inner double quotes for regular Equals", () => {
@@ -69,7 +79,7 @@ describe("filterToExpr", () => {
       value: "he said \"hi\"",
     } satisfies ExtraFilter);
 
-    expect(expr).toBe("msg:in(\"he said \\\"hi\\\"\")");
+    expect(expr).toBe("\"msg\":in(\"he said \\\"hi\\\"\")");
   });
 
   it("formats Regex for regular fields as grouped OR-regex expression", () => {
@@ -79,7 +89,7 @@ describe("filterToExpr", () => {
       value: "/api/v[0-9]+",
     } satisfies ExtraFilter);
 
-    expect(expr).toBe("(path:~\"/api/v[0-9]+\")");
+    expect(expr).toBe("(\"path\":~\"/api/v[0-9]+\")");
   });
 
   it("formats NotRegex for regular fields as NOT ((...))", () => {
@@ -89,7 +99,7 @@ describe("filterToExpr", () => {
       value: "/admin",
     } satisfies ExtraFilter);
 
-    expect(expr).toBe("NOT ((path:~\"/admin\"))");
+    expect(expr).toBe("NOT ((\"path\":~\"/admin\"))");
   });
 
   it("warns and falls back to special-value semantics for Regex with *", () => {
@@ -101,7 +111,7 @@ describe("filterToExpr", () => {
       value: "*",
     } satisfies ExtraFilter);
 
-    expect(expr).toBe("status:*");
+    expect(expr).toBe("\"status\":*");
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
@@ -114,7 +124,7 @@ describe("filterToExpr", () => {
       value: "\"\"",
     } satisfies ExtraFilter);
 
-    expect(expr).toBe("NOT (status:\"\")");
+    expect(expr).toBe("NOT (\"status\":\"\")");
     expect(warn).toHaveBeenCalledTimes(1);
   });
 

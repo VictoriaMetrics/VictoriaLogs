@@ -1,91 +1,38 @@
-import { FC, useEffect, useMemo, useRef, useCallback, useState } from "preact/compat";
+import { FC, useMemo, useRef, useState } from "preact/compat";
 import { useFilterSidebarSticky } from "./hooks/useFilterSidebarSticky";
-import LineLoader from "../Main/LineLoader/LineLoader";
-import FilterSidebarField from "./FilterSidebarField/FilterSidebarField";
 import "../Table/TableSettings/style.scss";
 import "./style.scss";
 import DragResizeHandle from "../Main/DragResizeHandle/DragResizeHandle";
 import { useFilterSidebarWidth } from "./hooks/useFilterSidebarWidth";
 import { CSSProperties } from "preact";
-import FilterSidebarActions from "./FilterSidebarActions/FilterSidebarActions";
 import classNames from "classnames";
 import { ExtraFilter } from "../ExtraFilters/types";
-import FilterSidebarAlert from "./FilterSidebarAlert/FilterSidebarAlert";
 import useDeviceDetect from "../../hooks/useDeviceDetect";
-import { isStreamFilter } from "../ExtraFilters/utils/isStreamFilter";
-import { useFetchStreamFieldNames } from "../../pages/OverviewPage/hooks/useFetchStreamNames";
-import { useDebounceCallback } from "../../hooks/useDebounceCallback";
-import { LogsFieldValues } from "../../api/types";
-import { sortSidebarItems } from "./utils/sortSidebarItems";
 import TextField, { TextFieldKeyboardEvent } from "../Main/TextField/TextField";
 import { SearchIcon } from "../Main/Icons";
-import { filterSidebarItemsBySearch } from "./utils/filterSidebarItems";
-import { formatNumber } from "../../utils/number";
-import { useQueryState } from "../../state/query/QueryStateContext";
-import {
-  SIDEBAR_ITEMS_LIMIT,
-  SIDEBAR_SEARCH_THRESHOLD,
-  DEFAULT_FILTER_SIDEBAR_SORT,
-} from "./constants";
+import FilterSidebarHeader from "./FilterSidebarHeader";
+import FilterSidebarSection from "./FilterSidebarSection";
+import { Logs } from "../../api/types";
 
-type Props = {
+export type FilterSidebarProps = {
   query: string;
   extraFilters: ExtraFilter[];
   extraParams: URLSearchParams;
+  logs: Logs[]
   onAddFilter: (filter: ExtraFilter) => void;
   onReplaceFiltersByField: (filter: ExtraFilter) => void;
-  onRemoveByValue: (field: string, value: string) => void;
+  onRemoveByValue: (field: string, value: string, isStream: boolean) => void;
   onClose: () => void;
 }
 
-const FilterSidebar: FC<Props> = ({
-  query,
-  extraFilters,
-  extraParams,
-  onAddFilter,
-  onReplaceFiltersByField,
-  onRemoveByValue,
-  onClose,
-}) => {
+const FilterSidebar: FC<FilterSidebarProps> = (props) => {
   const { isMobile } = useDeviceDetect();
-  const { appliedPeriod } = useQueryState();
-
-  const { fetchStreamFieldNames, streamFieldNames, loading, error, abort } = useFetchStreamFieldNames();
-  const [isLoaded, setIsLoaded] = useState(false);
-  const [isServerSearch, setIsServerSearch] = useState(false);
-  const isReady = isLoaded && !loading && !error;
 
   const [search, setSearch] = useState("");
 
   const sidebarRef = useRef<HTMLElement>(null);
   const { height, top } = useFilterSidebarSticky(sidebarRef);
   const { size: parentSize, width, setWidth, clearWidth } = useFilterSidebarWidth(sidebarRef);
-
-  const missingSelectedFields: LogsFieldValues[] = useMemo(() => {
-    const missingFields = extraFilters.filter(f =>
-      isStreamFilter(f) && !streamFieldNames.some(v => v.value === f.field)
-    );
-
-    const uniqMissingFields = [...new Set(missingFields.map(f => f.field))];
-    return uniqMissingFields.map(value => ({ value, hits: 0 }));
-  }, [streamFieldNames, extraFilters]);
-
-  const allFields = useMemo(() => {
-    return [...streamFieldNames, ...missingSelectedFields];
-  }, [streamFieldNames, missingSelectedFields]);
-
-  const isStreamsLimitExceeded = streamFieldNames.length > SIDEBAR_ITEMS_LIMIT;
-  const isSearchRequired = isStreamsLimitExceeded || (isServerSearch && !search.trim());
-  const showInputSearch = isServerSearch || allFields.length > SIDEBAR_SEARCH_THRESHOLD.field || search.length > 0;
-
-  const fields = useMemo(() => {
-    const targetFields = isServerSearch && search.trim() ? streamFieldNames : allFields;
-    const sortedValues = sortSidebarItems(targetFields, DEFAULT_FILTER_SIDEBAR_SORT);
-    return isServerSearch ? sortedValues : filterSidebarItemsBySearch(sortedValues, search);
-  }, [allFields, streamFieldNames, search, isServerSearch]);
-
-  const visibleFields = fields.slice(0, SIDEBAR_ITEMS_LIMIT);
-  const isFieldsTruncated = visibleFields.length < fields.length;
 
   const handleSearchKeyDown = (event: TextFieldKeyboardEvent) => {
     if (event.key === "Escape") setSearch("");
@@ -100,45 +47,6 @@ const FilterSidebar: FC<Props> = ({
     return styles;
   }, [height, top, width, isMobile]);
 
-  const fetchStreams = useCallback(async (filter?: string) => {
-    if (!appliedPeriod) return;
-    const data = await fetchStreamFieldNames({
-      period: appliedPeriod,
-      query,
-      extraParams,
-      filter
-    });
-
-    if (data === undefined) return;
-    setIsLoaded(true);
-    if (!filter?.trim()) setIsServerSearch(data.length > SIDEBAR_ITEMS_LIMIT);
-  }, [fetchStreamFieldNames, appliedPeriod, query, extraParams.toString()]);
-
-  const debouncedFetchStreams = useDebounceCallback(fetchStreams, 300);
-  const debouncedSearchStreams = useDebounceCallback(fetchStreams, 300);
-
-  useEffect(() => {
-    setIsServerSearch(false);
-    debouncedFetchStreams();
-
-    return () => {
-      debouncedFetchStreams.cancel();
-      abort();
-    };
-  }, [fetchStreams, abort]);
-
-  useEffect(() => {
-    const filter = search.trim();
-    if (!isServerSearch) return;
-
-    debouncedSearchStreams(filter);
-
-    return () => {
-      debouncedSearchStreams.cancel();
-      abort();
-    };
-  }, [search, isServerSearch]);
-
   return (
     <section
       className={classNames({
@@ -148,61 +56,38 @@ const FilterSidebar: FC<Props> = ({
       style={sidebarStyles}
       ref={sidebarRef}
     >
-      {loading && <LineLoader/>}
 
-      <div className="vm-filter-sidebar-header vm-table-settings-section-header">
-        <div className="vm-table-settings-section-header__title">Stream fields</div>
-        <FilterSidebarActions
-          onResetWidth={clearWidth}
-          onClose={onClose}
+      <FilterSidebarHeader
+        onResetWidth={clearWidth}
+        onClose={props.onClose}
+      />
+
+      <div
+        className="vm-filter-sidebar-search"
+        data-needs-search={search.length > 0}
+      >
+        <TextField
+          type="search"
+          placeholder="Search field names"
+          startIcon={<SearchIcon/>}
+          value={search}
+          onChange={setSearch}
+          onKeyDown={handleSearchKeyDown}
         />
       </div>
 
-      {showInputSearch && (
-        <div className="vm-filter-sidebar-search">
-          <TextField
-            type="search"
-            placeholder="Search field names"
-            startIcon={<SearchIcon/>}
-            value={search}
-            onChange={setSearch}
-            onKeyDown={handleSearchKeyDown}
-          />
-        </div>
-      )}
+      <div className="vm-filter-sidebar-sections">
+        <FilterSidebarSection
+          {...props}
+          scope="stream"
+          search={search}
+        />
 
-      <FilterSidebarAlert
-        isVisible={!!error}
-        variant="error"
-        title="Failed to load stream fields"
-        message={error}
-      />
-
-      <FilterSidebarAlert
-        isVisible={isReady && !isSearchRequired && !fields.length}
-        variant="info"
-        title="No fields found"
-      />
-
-      <FilterSidebarAlert
-        isVisible={isReady && isFieldsTruncated}
-        variant="warning"
-        title={`Showing the first ${formatNumber(SIDEBAR_ITEMS_LIMIT)} of ${fields.length} fields`}
-        message="Search to narrow the results."
-      />
-
-      <div className="vm-filter-sidebar-list">
-        {visibleFields.map((field) => (
-          <FilterSidebarField
-            key={field.value}
-            query={query}
-            field={field}
-            extraFilters={extraFilters}
-            onAddFilter={onAddFilter}
-            onRemoveByValue={onRemoveByValue}
-            onReplaceFiltersByField={onReplaceFiltersByField}
-          />
-        ))}
+        <FilterSidebarSection
+          {...props}
+          scope="field"
+          search={search}
+        />
       </div>
 
       <DragResizeHandle

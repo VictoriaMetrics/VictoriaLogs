@@ -7,6 +7,10 @@ import { EXTRA_FILTERS_KEY, EXTRA_STREAM_FILTERS_KEY } from "../constants";
 import { buildExtraFilterParams } from "../utils/buildExtraFilterParams";
 import { parseExtraFiltersFromSearchParams } from "../utils/parseExtraFiltersFromSearchParams";
 
+const getExtraFilterKey = (filter: ExtraFilter) => {
+  return JSON.stringify([filter.field, filter.value, Boolean(isStreamFilter(filter))]);
+};
+
 export const useExtraFilters = () => {
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -36,8 +40,10 @@ export const useExtraFilters = () => {
   }, [searchParams, setSearchParams]);
 
   const addNewFilter = useCallback((newFilter: ExtraFilter) => {
-    const index = extraFilters.findIndex(
-      f => f.field === newFilter.field && f.value === newFilter.value
+    const index = extraFilters.findIndex(f =>
+      f.field === newFilter.field &&
+      f.value === newFilter.value &&
+      Boolean(isStreamFilter(f)) === Boolean(isStreamFilter(newFilter))
     );
 
     if (index === -1) {
@@ -59,16 +65,15 @@ export const useExtraFilters = () => {
   const upsertFilters = useCallback((newExtraFilters: ExtraFilter[]) => {
     const byKey = new Map<string, ExtraFilter>();
 
-    for (const f of extraFilters) {
-      byKey.set(`${f.field}\u0000${f.value}`, f);
+    for (const filter of extraFilters) {
+      byKey.set(getExtraFilterKey(filter), filter);
     }
 
-    for (const nf of newExtraFilters) {
-      byKey.set(`${nf.field}\u0000${nf.value}`, nf);
+    for (const filter of newExtraFilters) {
+      byKey.set(getExtraFilterKey(filter), filter);
     }
 
-    const next = Array.from(byKey.values());
-    setNewFilters(next);
+    setNewFilters(Array.from(byKey.values()));
   }, [extraFilters, setNewFilters]);
 
   const replaceFiltersByField = useCallback((newFilter: ExtraFilter) => {
@@ -87,15 +92,9 @@ export const useExtraFilters = () => {
     setNewFilters(next);
   }, [extraFilters, setNewFilters]);
 
-  const removeFilterByValue = useCallback((field: string, value: string) => {
-    const next = extraFilters.filter(f => !(f.field === field && f.value === value));
-    setNewFilters(next);
-  }, [extraFilters, setNewFilters]);
-
-  const removeStreamFilterByValue = useCallback((field: string, value: string) => {
-    const next = extraFilters.filter(filter => {
-      const isSameStreamFilter = isStreamFilter(filter) && filter.field === field && filter.value === value;
-      return !isSameStreamFilter;
+  const removeFilterByValue = useCallback((field: string, value: string, isStream: boolean) => {
+    const next = extraFilters.filter(f => {
+      return !(f.field === field && f.value === value && Boolean(isStreamFilter(f)) === isStream);
     });
 
     setNewFilters(next);
@@ -112,7 +111,6 @@ export const useExtraFilters = () => {
     replaceFiltersByField,
     removeFilter,
     removeFilterByValue,
-    removeStreamFilterByValue,
     clearFilters,
   };
 };

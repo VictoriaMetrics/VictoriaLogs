@@ -12,18 +12,28 @@ interface FetchOptions {
   extraParams?: URLSearchParams;
   skipNoiseFields?: boolean;
   skipStreamFields?: boolean;
+  ignorePipes?: boolean;
+  filter?: string;
   // Whether the result is shown by the field names table and the cardinality card.
   updateLatest?: boolean;
 }
 
-type FieldNamesParamsOptions = Pick<FetchOptions, "period" | "query" | "extraParams">;
+type FieldNamesParamsOptions = Pick<FetchOptions, "period" | "query" | "extraParams" | "filter" | "ignorePipes">;
 
-const getFieldNamesParams = ({ period, query, extraParams }: FieldNamesParamsOptions) => {
+const getFieldNamesParams = ({ period, query, extraParams, filter, ignorePipes }: FieldNamesParamsOptions) => {
   const baseParams = new URLSearchParams({
     start: period.start.toString(),
     end: period.end.toString(),
     query: query || "*"
   });
+
+  if (filter) {
+    baseParams.set("filter", filter.trim());
+  }
+  if (ignorePipes) {
+    baseParams.set("ignore_pipes", "1");
+  }
+
   return new URLSearchParams([...baseParams, ...(extraParams ?? [])]);
 };
 
@@ -56,9 +66,10 @@ export const useFetchFieldNames = () => {
       ? values
       : values.filter(v => !skipFields.includes(v.value));
     setFieldNames(filteredFieldNames);
+    return filteredFieldNames;
   };
 
-  const fetchFieldNames = useCallback(async (options: FetchOptions): Promise<void> => {
+  const fetchFieldNames = useCallback(async (options: FetchOptions): Promise<LogsFieldValues[] | undefined> => {
     abortControllerRef.current.abort();
     abortControllerRef.current = new AbortController();
     const { signal } = abortControllerRef.current;
@@ -84,8 +95,7 @@ export const useFetchFieldNames = () => {
             payload: { rows: cachedFieldNames, key: cacheKey }
           });
         }
-        setterFieldNames(cachedFieldNames, options.skipNoiseFields, options.skipStreamFields);
-        return;
+        return setterFieldNames(cachedFieldNames, options.skipNoiseFields, options.skipStreamFields);
       }
 
       const url = `${serverUrl}/select/logsql/field_names`;
@@ -107,11 +117,11 @@ export const useFetchFieldNames = () => {
 
       const data: { values: LogsFieldValues[] } = await response.json();
       if (!isLatestRequest()) return;
-      setterFieldNames(data.values, options.skipNoiseFields, options.skipStreamFields);
       dispatch({
         type: updateLatest ? "SET_FIELD_NAMES" : "CACHE_FIELD_NAMES",
         payload: { rows: data.values, key: cacheKey }
       });
+      return setterFieldNames(data.values, options.skipNoiseFields, options.skipStreamFields);
     } catch (err) {
       if (signal.aborted || !isLatestRequest()) return;
       console.error(err);
@@ -129,6 +139,7 @@ export const useFetchFieldNames = () => {
     fieldNames,
     loading,
     error,
-    fetchFieldNames
+    fetchFieldNames,
+    abort: useCallback(() => abortControllerRef.current?.abort(), [])
   };
 };

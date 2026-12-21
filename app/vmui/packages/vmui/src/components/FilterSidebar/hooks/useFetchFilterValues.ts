@@ -3,6 +3,8 @@ import { useAppState } from "../../../state/common/StateContext";
 import { LogsFieldValues } from "../../../api/types";
 import { useTenant } from "../../../hooks/useTenant";
 import { TimeParams } from "../../../types";
+import { SIDEBAR_ITEMS_LIMIT } from "../constants";
+import type { FilterSidebarFieldScope } from "./useFilterSidebarFields";
 
 interface FetchOptions {
   period: TimeParams;
@@ -14,19 +16,28 @@ interface FetchOptions {
 
 const MAX_CACHE_SIZE = 10;
 
-export const useFetchStreamValues = () => {
+export const useFetchFilterValues = (scope: FilterSidebarFieldScope) => {
   const { serverUrl } = useAppState();
   const tenant = useTenant();
+  const isStreamScope = scope === "stream";
+  const endpoint = isStreamScope ? "stream_field_values" : "field_values";
+  const url = `${serverUrl}/select/logsql/${endpoint}`;
 
   const cacheRef = useRef<Map<string, LogsFieldValues[]>>(new Map());
 
   const abortRef = useRef<AbortController | null>(null);
 
-  const [streamValues, setStreamValues] = useState<LogsFieldValues[]>([]);
+  const [values, setValues] = useState<LogsFieldValues[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<Error | string>("");
 
-  const fetchStreamValues = useCallback(async (options: FetchOptions): Promise<LogsFieldValues[] | undefined> => {
+  const resetResult = useCallback(() => {
+    setValues([]);
+    setLoading(false);
+    setError("");
+  }, []);
+
+  const fetchValues = useCallback(async (options: FetchOptions): Promise<LogsFieldValues[] | undefined> => {
     abortRef.current?.abort();
     abortRef.current = new AbortController();
     const { signal } = abortRef.current;
@@ -39,6 +50,7 @@ export const useFetchStreamValues = () => {
       ignore_pipes: "1",
       query,
       field: options.field,
+      limit: String(SIDEBAR_ITEMS_LIMIT + 1),
     });
 
     options.extraParams?.forEach((v, k) => params.append(k, v));
@@ -46,13 +58,13 @@ export const useFetchStreamValues = () => {
     if (filter) params.set("filter", filter);
 
     const tenantKey = `tenant=${tenant.AccountID}:${tenant.ProjectID}`;
-    const cacheKey = `${serverUrl}|${params.toString()}|${tenantKey}`;
+    const cacheKey = `${url}|${params.toString()}|${tenantKey}`;
 
     const cacheValue = cacheRef.current.get(cacheKey);
     if (cacheValue !== undefined) {
       cacheRef.current.delete(cacheKey);
       cacheRef.current.set(cacheKey, cacheValue); // LRU cache update
-      setStreamValues(cacheValue);
+      setValues(cacheValue);
       setError("");
       setLoading(false);
       return cacheValue;
@@ -62,7 +74,6 @@ export const useFetchStreamValues = () => {
     setError("");
 
     try {
-      const url = `${serverUrl}/select/logsql/stream_field_values`;
       const response = await fetch(url, {
         method: "POST",
         headers: { ...tenant },
@@ -72,6 +83,7 @@ export const useFetchStreamValues = () => {
 
       if (!response.ok) {
         const errorResponse = await response.text();
+        if (signal.aborted) return;
         const error = `${response.status} ${response.statusText}: ${errorResponse}`;
         console.error(error);
         setError(error);
@@ -80,7 +92,7 @@ export const useFetchStreamValues = () => {
 
       const data: { values: LogsFieldValues[] } = await response.json();
       if (signal.aborted) return;
-      setStreamValues(data.values);
+      setValues(data.values);
 
       cacheRef.current.set(cacheKey, data.values);
       // Ensure cache does not exceed max size
@@ -90,13 +102,13 @@ export const useFetchStreamValues = () => {
       }
       return data.values;
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
+      if (signal.aborted || (err instanceof Error && err.name === "AbortError")) return;
       setError(err instanceof Error ? err.message : String(err));
       console.error(err);
     } finally {
       if (abortRef.current?.signal === signal) setLoading(false);
     }
-  }, [serverUrl, tenant]);
+  }, [url, tenant]);
 
   useEffect(() => {
     return () => abortRef.current?.abort();
@@ -104,9 +116,10 @@ export const useFetchStreamValues = () => {
 
   return {
     abort: useCallback(() => abortRef.current?.abort(), []),
-    streamValues,
+    resetResult,
+    values,
     loading,
     error,
-    fetchStreamValues,
+    fetchValues,
   };
 };

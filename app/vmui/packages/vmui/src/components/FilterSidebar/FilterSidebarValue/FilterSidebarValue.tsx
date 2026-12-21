@@ -9,8 +9,10 @@ import { ExtraFilter, ExtraFilterOperator } from "../../ExtraFilters/types";
 import Checkbox from "../../Main/Checkbox/Checkbox";
 import { useAppState } from "../../../state/common/StateContext";
 import { DisabledIcon } from "../../Main/Icons";
+import { FilterSidebarFieldScope } from "../hooks/useFilterSidebarFields";
 
 type Props = {
+  scope: FilterSidebarFieldScope;
   field: LogsFieldValues;
   fieldName: string;
   extraFilters: ExtraFilter[];
@@ -18,10 +20,11 @@ type Props = {
   checked?: boolean;
   label?: string;
   onAddFilter: (filter: ExtraFilter) => void;
-  onRemoveByValue: (field: string, value: string) => void;
+  onRemoveByValue: (field: string, value: string, isStream: boolean) => void;
 }
 
 const FilterSidebarValue: FC<Props> = ({
+  scope,
   field,
   fieldName,
   isAnyValueFilter,
@@ -32,10 +35,15 @@ const FilterSidebarValue: FC<Props> = ({
   onRemoveByValue,
 }) => {
   const { isDarkTheme } = useAppState();
+  const isStreamScope = scope === "stream";
+  const isEmptyFieldValue = !isStreamScope && field.value === "";
+  const valueLabel = isEmptyFieldValue ? "\"\"" : field.value;
 
   const filtersByValue = useMemo(() => {
-    return extraFilters.filter(f => f.value === field.value);
-  }, [field.value, extraFilters]);
+    return extraFilters.filter(f =>
+      f.value === field.value && !(isEmptyFieldValue && f.operator === ExtraFilterOperator.NotEquals)
+    );
+  }, [field.value, extraFilters, isEmptyFieldValue]);
 
   const hasFilter = isAnyValueFilter ? !!checked : !!filtersByValue.length;
   const isExcluded = !isAnyValueFilter && filtersByValue.some(
@@ -46,19 +54,21 @@ const FilterSidebarValue: FC<Props> = ({
 
   const handleToggleFilter = () => {
     if (hasFilter) {
-      onRemoveByValue(fieldName, field.value);
+      onRemoveByValue(fieldName, field.value, isStreamScope);
     } else {
       onAddFilter({
         field: fieldName,
         value: field.value,
         operator: ExtraFilterOperator.Equals,
-        isStream: true,
+        isStream: isStreamScope,
       });
     }
   };
 
   return (
-    <div
+    <button
+      type="button"
+      aria-pressed={hasFilter}
       className={classNames({
         "vm-filter-sidebar-value": true,
         "vm-filter-sidebar-value_active": hasFilter,
@@ -67,20 +77,23 @@ const FilterSidebarValue: FC<Props> = ({
       })}
       onClick={handleToggleFilter}
     >
-      <div className="vm-filter-sidebar-value__checkbox">
+      <span
+        className="vm-filter-sidebar-value__checkbox"
+        aria-hidden="true"
+      >
         <Checkbox
           size="small"
           checked={hasFilter}
           icon={isExcluded ? <DisabledIcon/> : undefined}
           color={hasFilter ? (isDarkTheme ? "secondary" : "primary") : "gray"}
         />
-      </div>
+      </span>
 
-      <div className="vm-filter-sidebar-value__title">
-        {isAnyValueFilter ? label : field.value}
+      <span className="vm-filter-sidebar-value__title">
+        {isAnyValueFilter ? label : valueLabel}
         {!isAnyValueFilter && <span className="vm-filter-sidebar-value__hits">{" "}({hitsShort})</span>}
-      </div>
-    </div>
+      </span>
+    </button>
   );
 };
 
