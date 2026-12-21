@@ -166,6 +166,9 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 				"see https://docs.victoriametrics.com/victorialogs/#how-to-delete-logs")
 			return true
 		}
+		if !httpserver.CheckCSRF(w, r) {
+			return true
+		}
 		internalselect.RequestHandler(r.Context(), w, r, path)
 		return true
 	}

@@ -33,7 +33,8 @@ var maxConcurrentRequests = flag.Int("internalselect.maxConcurrentRequests", 8, 
 
 // RequestHandler processes requests to /internal/rpc/select/* and /internal/rpc/delete/*
 func RequestHandler(ctx context.Context, w http.ResponseWriter, r *http.Request, path string) {
-	if !httpserver.CheckCSRF(w, r) {
+	if r.Method != "POST" {
+		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
 
