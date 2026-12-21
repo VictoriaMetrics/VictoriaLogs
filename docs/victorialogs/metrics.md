@@ -61,7 +61,7 @@ These metrics follow the Prometheus exposition format and can be used for monito
 - `path`: endpoint path
 - `format`: request format when applicable (e.g. `protobuf`)
 
-**Description:** Time spent processing successful HTTP requests. For `/insert/*` endpoints, it covers reading, parsing and storing the request data, and usually excludes sending the response. For `/select/*` endpoints, it includes the time spent waiting in the queue for `-search.maxConcurrentRequests` and sending the response.
+**Description:** Time spent processing HTTP requests, including the time queries wait in the queue for `-search.maxConcurrentRequests`. Queries that time out in the queue because too many queries are running aren't counted; see [`vl_concurrent_select_limit_timeout_total`](#vl_concurrent_select_limit_timeout_total).
 
 ## Data Ingestion Metrics
 
