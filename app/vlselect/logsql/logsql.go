@@ -1947,7 +1947,7 @@ func (ca *commonArgs) writeResponseHeaders(h http.Header, qctx *logstorage.Query
 	}
 
 	qc := qctx.QueryStats.GetQueryCompleteness()
-	if !qctx.AllowPartialResponse && qc != logstorage.QueryCompletenessPartial {
+	if !qctx.AllowPartialResponse {
 		// The response cannot be partial if partial responses are disabled, since the query fails when some vlstorage node is unavailable.
 		qc = logstorage.QueryCompletenessComplete
 	}
