@@ -42,6 +42,7 @@ according to the following docs:
 * BUGFIX: [`/select/logsql/query`](https://docs.victoriametrics.com/victorialogs/querying/#querying-logs): avoid a crash when a CSV query returns no results. See [#1592](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1592).
 * BUGFIX: [live tailing API](https://docs.victoriametrics.com/victorialogs/querying/#live-tailing): fix silent log loss when multiple log entries share the same `_time`. See [#1459](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1459).
 * BUGFIX: [data ingestion](https://docs.victoriametrics.com/victorialogs/data-ingestion/): stop pausing data ingestion to `vlstorage` nodes for 10 seconds after calling [`/internal/force_flush`](https://docs.victoriametrics.com/victorialogs/#forced-flush) at `vlinsert` when `vlstorage` runs with the `-forceFlushAuthKey` command-line flag. See [#2045](https://github.com/VictoriaMetrics/VictoriaLogs/pull/2045).
+* BUGFIX: [data ingestion](https://docs.victoriametrics.com/victorialogs/data-ingestion/): return `503 Service Unavailable` instead of `429 Too Many Requests` when the storage is in read-only mode because of low free disk space at `-storageDataPath`. Previously, `429` could be mistaken for overload or rate limiting. Log shippers keep retrying `503` in the same way. See [#2019](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2019).
 
 ## [v1.56.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.56.0)
 
