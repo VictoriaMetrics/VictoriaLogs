@@ -1341,6 +1341,11 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 				writeResponseHeadersOnce()
 				return
 			}
+			// The field names query must not mark the main query as complete before it is executed.
+			// Keep Partial and Unknown, since the CSV columns may miss fields in this case.
+			if ca.qs.GetQueryCompleteness() == logstorage.QueryCompletenessComplete {
+				ca.qs.QueryCompleteness = logstorage.QueryCompletenessNotSet
+			}
 			fields = make([]string, len(fieldNames))
 			for i, fieldName := range fieldNames {
 				fields[i] = fieldName.Value

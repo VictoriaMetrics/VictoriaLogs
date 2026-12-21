@@ -76,7 +76,8 @@ func (qs *QueryStats) UpdateAtomic(src *QueryStats) {
 }
 
 // QueryCompleteness indicates whether a query returned a full or partial result set.
-// Partial results are possible only if `-search.allowPartialResponse` or the `allow_partial_response` LogsQL option is set.
+// Partial results are possible only if the `-search.allowPartialResponse` command-line flag, the `allow_partial_response=1` query arg
+// or the `allow_partial_response` LogsQL option is set.
 // See https://docs.victoriametrics.com/victorialogs/querying/#partial-responses
 //
 // When merging, Partial takes precedence over Unknown, Unknown over Complete, and Complete over NotSet.
