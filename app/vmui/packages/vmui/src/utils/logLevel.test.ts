@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LOG_LEVEL_COLORS, LOG_LEVEL_FIELDS, LOG_LEVEL_UNKNOWN } from "../constants/logLevel";
 import type { Logs } from "../api/types";
-import { getLogLevel, getLogLevelColor } from "./logLevel";
+import { detectLogLevel, getLogLevel, getLogLevelColor } from "./logLevel";
 
 type LogLevel = keyof typeof LOG_LEVEL_COLORS;
 
@@ -9,6 +9,11 @@ const log = (fields: Record<string, unknown>): Logs => fields as Logs;
 const logLevels = Object.keys(LOG_LEVEL_COLORS) as LogLevel[];
 
 describe("logLevel utils", () => {
+  it.each(["constructor", "__proto__"])("ignores inherited property %s during level detection", (level) => {
+    expect(detectLogLevel(log({ level }))).toEqual({ level: LOG_LEVEL_UNKNOWN });
+    expect(detectLogLevel(log({ level, severity: "warning" }))).toEqual({ level: "warn", field: "severity" });
+  });
+
   describe("getLogLevel", () => {
     it("returns unknown for empty log", () => {
       expect(getLogLevel(log({}))).toBe(LOG_LEVEL_UNKNOWN);

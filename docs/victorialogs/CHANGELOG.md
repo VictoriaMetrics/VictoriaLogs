@@ -31,6 +31,7 @@ according to the following docs:
 
 ---
 
+* FEATURE: [web UI](https://docs.victoriametrics.com/victorialogs/querying/#web-ui): hide the field used to detect the log level in compact log rows. Expand the row to see the original field. See [#1989](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1989).
 * FEATURE: all VictoriaLogs components: publish [Docker images](https://hub.docker.com/u/victoriametrics) for the `linux/s390x` [IBM Z](https://en.wikipedia.org/wiki/IBM_Z) architecture. See [VictoriaMetrics#12152](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/12152).
 * FEATURE: [alerts](https://github.com/VictoriaMetrics/VictoriaLogs/blob/master/deployment/docker/rules): add the `ProcessNearMaxMapCount` alerting rule, which fires when the number of memory-mapped files gets close to the `vm.max_map_count` limit. VictoriaLogs crashes with the `cannot mmap` error when the limit is reached. See [#1991](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1991).
 * FEATURE: [dashboards/single](https://grafana.com/grafana/dashboards/22084) and [dashboards/cluster](https://grafana.com/grafana/dashboards/23274): add the `Memory-mapped files` panel to the `Resource usage` section. The panel shows the number of memory-mapped files and the `vm.max_map_count` limit. See [#1991](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1991).

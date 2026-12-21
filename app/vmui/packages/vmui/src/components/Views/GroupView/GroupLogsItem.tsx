@@ -19,7 +19,7 @@ import StreamContextButton from "../../../pages/StreamContext/StreamContextButto
 import { useAppState } from "../../../state/common/StateContext";
 import { vmDate } from "../../../utils/time";
 import useDeviceDetect from "../../../hooks/useDeviceDetect";
-import { getLogLevel } from "../../../utils/logLevel";
+import { detectLogLevel } from "../../../utils/logLevel";
 import { LOG_LEVEL_ABBREVIATIONS, LOG_LEVEL_COLORS, LOG_LEVEL_UNKNOWN } from "../../../constants/logLevel";
 import SafeHtml from "../../Main/SafeHtml/SafeHtml";
 
@@ -63,9 +63,10 @@ const GroupLogsItem: FC<Props> = ({
 
   const logLevel = useMemo(() => {
     if (disabledLevelDetection) return null;
-    const level = getLogLevel(log);
+    const { level, field } = detectLogLevel(log);
     const detected = level === LOG_LEVEL_UNKNOWN ? "Detected log level" : `Detected ${level} log level`;
     return {
+      field,
       label: LOG_LEVEL_ABBREVIATIONS[level] ?? level,
       color: LOG_LEVEL_COLORS[level],
       tooltip: `${detected}. Can be disabled in Group view settings.`,
@@ -84,6 +85,7 @@ const GroupLogsItem: FC<Props> = ({
   }, [log._msg, markdownParsing, displayFields]);
 
   const hasFields = Object.keys(log).length > 0;
+  const levelField = logLevel?.field;
 
   const displayMessage = useMemo(() => {
     if (!hasFields) return ["—"];
@@ -94,6 +96,8 @@ const GroupLogsItem: FC<Props> = ({
       const values: (string | ReactNode)[] = [];
 
       fieldsWithValues.forEach((field) => {
+        if (field === levelField) return;
+
         let value: string | ReactNode[] = log[field];
 
         const isMessageField = field === MSG_FIELD;
@@ -122,8 +126,10 @@ const GroupLogsItem: FC<Props> = ({
       return ["—"];
     }
 
-    return Object.entries(log).map(([key, value]) => <>{renderFieldName(key)}{value}</>);
-  }, [log, hasFields, displayFields, ansiParsing, markdownParsing]);
+    return Object.entries(log)
+      .filter(([key]) => key !== levelField)
+      .map(([key, value]) => <>{renderFieldName(key)}{value}</>);
+  }, [log, hasFields, displayFields, ansiParsing, markdownParsing, levelField]);
 
   const [disabledHovers] = useLocalStorageBoolean("LOGS_DISABLED_HOVERS");
 
