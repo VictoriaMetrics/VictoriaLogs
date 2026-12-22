@@ -17,6 +17,7 @@ aliases:
 Benchmarking and Comparisons:
 
 * [Victorialogs vs Loki - Benchmarking Results](https://www.truefoundry.com/blog/victorialogs-vs-loki)
+* [VictoriaLogs vs ClickHouse for Logs](https://logchef.app/comparisons/victorialogs-vs-clickhouse/)
 * [We rebuilt project logging at Zerops on VictoriaLogs](https://zerops.io/articles/we-rebuilt-project-logging-at-zerops-on-victoria-logs)
 * [Rebuilding Licious Logging with Vector and VictoriaLogs](https://www.licious.in/tech-blog/beyond-the-log-line-moving-licious-to-vector-and-victorialogs)
 * [VictoriaLogs in Production: 20x Compression and MCP](https://optymized.net/blog/victorialogs-production-logging-mcp-case-study)

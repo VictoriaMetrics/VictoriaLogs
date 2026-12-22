@@ -239,6 +239,9 @@ func (s *Storage) RunQuery(qctx *QueryContext, writeBlock WriteDataBlockFunc) er
 type runQueryFunc func(qctx *QueryContext, writeBlock writeBlockResultFunc) error
 
 func (s *Storage) runQuery(qctx *QueryContext, writeBlock writeBlockResultFunc) error {
+	// Mark the response as complete, since the local storage always returns full responses.
+	qctx.QueryStats.MergeQueryCompleteness(false)
+
 	var mem queryMemoryReservation
 	defer mem.release()
 
@@ -821,6 +824,22 @@ func (s *Storage) runValuesWithHitsQuery(qctx *QueryContext) ([]ValueWithHits, e
 // initSubqueries reserves the memory for the rows of join and union subqueries via mem,
 // so mem must be released only after the returned query is no longer used.
 func initSubqueries(qctx *QueryContext, runQuery runQueryFunc, eagerExecute bool, mem *queryMemoryReservation) (*Query, error) {
+	// Subqueries share QueryStats with the main query. A complete subquery doesn't mean the main query is complete,
+	// so propagate only Partial and Unknown completeness from subqueries to the main query.
+	runQueryOrig := runQuery
+	runQuery = func(qctxSub *QueryContext, writeBlock writeBlockResultFunc) error {
+		var qs QueryStats
+		qctxLocal := newQueryContext(qctxSub.Context, &qs, qctxSub.TenantIDs, qctxSub.Query, qctxSub.AllowPartialResponse, qctxSub.HiddenFieldsFilters, qctxSub.startTime)
+		err := runQueryOrig(qctxLocal, writeBlock)
+
+		if qs.GetQueryCompleteness() == QueryCompletenessComplete {
+			qs.QueryCompleteness = QueryCompletenessNotSet
+		}
+		qctxSub.QueryStats.UpdateAtomic(&qs)
+
+		return err
+	}
+
 	getFieldValues := func(q *Query, fieldName string) ([]string, error) {
 		qctxLocal := qctx.WithQuery(q)
 		return getFieldValuesGeneric(qctxLocal, runQuery, fieldName)

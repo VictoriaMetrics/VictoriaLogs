@@ -25,6 +25,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/timeutil"
 	"github.com/VictoriaMetrics/metrics"
+	"github.com/cespare/xxhash/v2"
 	"github.com/valyala/fastjson"
 	"github.com/valyala/quicktemplate"
 
@@ -197,7 +198,7 @@ func ProcessFacetsRequest(ctx context.Context, w http.ResponseWriter, r *http.Re
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write response
 	WriteFacetsResponse(w, m)
@@ -308,7 +309,7 @@ func ProcessHitsRequest(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write response
 	WriteHitsSeries(w, m)
@@ -448,7 +449,7 @@ func ProcessFieldNamesRequest(ctx context.Context, w http.ResponseWriter, r *htt
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, fieldNames)
@@ -496,7 +497,7 @@ func ProcessFieldValuesRequest(ctx context.Context, w http.ResponseWriter, r *ht
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, values)
@@ -530,7 +531,7 @@ func ProcessStreamFieldNamesRequest(ctx context.Context, w http.ResponseWriter, 
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, names)
@@ -578,7 +579,7 @@ func ProcessStreamFieldValuesRequest(ctx context.Context, w http.ResponseWriter,
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, values)
@@ -616,7 +617,7 @@ func ProcessStreamIDsRequest(ctx context.Context, w http.ResponseWriter, r *http
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, streamIDs)
@@ -654,7 +655,7 @@ func ProcessStreamsRequest(ctx context.Context, w http.ResponseWriter, r *http.R
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, streams)
@@ -783,6 +784,9 @@ type tailProcessor struct {
 
 	perStreamRows  map[string][]logRow
 	lastTimestamps map[string]int64
+	// lastRowHashes contains xxhash fingerprints of rows already emitted at lastTimestamps[streamID].
+	// Used to dedup rows that share the boundary timestamp but differ in content.
+	lastRowHashes map[string][]uint64
 
 	// rowsCount is the number of rows selected by the current query
 	rowsCount int
@@ -798,6 +802,7 @@ func newTailProcessor(cancel func(), needSortFields bool) *tailProcessor {
 
 		perStreamRows:  make(map[string][]logRow),
 		lastTimestamps: make(map[string]int64),
+		lastRowHashes:  make(map[string][]uint64),
 	}
 }
 
@@ -855,26 +860,83 @@ func (tp *tailProcessor) writeBlock(_ uint, db *logstorage.DataBlock) {
 	}
 }
 
+// hashLogRow returns an xxhash fingerprint of row's non-empty fields,
+// since empty values are equivalent to missing fields.
+func hashLogRow(keyBuf []byte, row *logRow) (uint64, []byte) {
+	keyBuf = keyBuf[:0]
+	for _, f := range row.fields {
+		if f.Value == "" {
+			continue
+		}
+		keyBuf = encoding.MarshalBytes(keyBuf, bytesutil.ToUnsafeBytes(f.Name))
+		keyBuf = encoding.MarshalBytes(keyBuf, bytesutil.ToUnsafeBytes(f.Value))
+	}
+	return xxhash.Sum64(keyBuf), keyBuf
+}
+
 func (tp *tailProcessor) getTailRows() ([][]logstorage.Field, error) {
 	if tp.err != nil {
 		return nil, tp.err
 	}
 
 	var resultRows []logRow
+	var keyBuf []byte
 	for streamID, rows := range tp.perStreamRows {
 		sortLogRows(rows)
 
 		lastTimestamp, ok := tp.lastTimestamps[streamID]
+		lastHashes := tp.lastRowHashes[streamID]
+
 		if ok {
-			// Skip already written rows
-			for len(rows) > 0 && rows[0].timestamp <= lastTimestamp {
-				rows = rows[1:]
+			filtered := rows[:0]
+			for i := range rows {
+				row := &rows[i]
+				// Ignore everything before the boundary timestamp
+				if row.timestamp < lastTimestamp {
+					continue
+				}
+				// Ignore rows with the same boundary timestamp, same content
+				//
+				// TODO: queries returning different fields for the same log on every run, such as `math` pipe with `now()` or `rand()`
+				// and `join` pipe with changing subquery results, make these rows look new, so they are returned again.
+				// This is ignored for now, since such queries are uncommon in live tailing.
+				// Consider rejecting such queries if this becomes a problem in practice.
+				if row.timestamp == lastTimestamp {
+					var h uint64
+					h, keyBuf = hashLogRow(keyBuf, row)
+					if slices.Contains(lastHashes, h) {
+						continue
+					}
+				}
+				filtered = append(filtered, *row)
+			}
+			rows = filtered
+		}
+
+		if len(rows) == 0 {
+			continue
+		}
+
+		resultRows = append(resultRows, rows...)
+
+		newLastTS := rows[len(rows)-1].timestamp
+		tp.lastTimestamps[streamID] = newLastTS
+
+		// Reuse the existing hashes when the boundary timestamp does not advance,
+		// so rows already emitted at this timestamp remain excluded. Otherwise start a new list.
+		hashes := lastHashes
+		if lastTimestamp != newLastTS {
+			hashes = nil
+		}
+		for i := range rows {
+			row := &rows[i]
+			if row.timestamp == newLastTS {
+				var h uint64
+				h, keyBuf = hashLogRow(keyBuf, row)
+				hashes = append(hashes, h)
 			}
 		}
-		if len(rows) > 0 {
-			resultRows = append(resultRows, rows...)
-			tp.lastTimestamps[streamID] = rows[len(rows)-1].timestamp
-		}
+		tp.lastRowHashes[streamID] = hashes
 	}
 	clear(tp.perStreamRows)
 	tp.rowsCount = 0
@@ -1048,7 +1110,7 @@ func ProcessStatsQueryRangeRequest(ctx context.Context, w http.ResponseWriter, r
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write response
 	WriteStatsQueryRangeResponse(w, rows)
@@ -1171,7 +1233,7 @@ func ProcessStatsQueryRequest(ctx context.Context, w http.ResponseWriter, r *htt
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write response
 	WriteStatsQueryResponse(w, rows)
@@ -1242,6 +1304,8 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 	}
 	defer ca.updatePerQueryStatsMetrics()
 
+	qctx := ca.newQueryContext(ctx)
+
 	startTime := time.Now()
 	var csvHeader []byte
 	sw := &syncWriter{
@@ -1256,7 +1320,7 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 		} else {
 			h.Set("Content-Type", "application/stream+json")
 		}
-		ca.writeResponseHeaders(h, startTime)
+		ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 		if format == "csv" {
 			_, _ = sw.Write(csvHeader)
@@ -1276,6 +1340,11 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 			if len(fieldNames) == 0 {
 				writeResponseHeadersOnce()
 				return
+			}
+			// The field names query must not mark the main query as complete before it is executed.
+			// Keep Partial and Unknown, since the CSV columns may miss fields in this case.
+			if ca.qs.GetQueryCompleteness() == logstorage.QueryCompletenessComplete {
+				ca.qs.QueryCompleteness = logstorage.QueryCompletenessNotSet
 			}
 			fields = make([]string, len(fieldNames))
 			for i, fieldName := range fieldNames {
@@ -1327,8 +1396,6 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 			}
 		}
 	}
-
-	qctx := ca.newQueryContext(ctx)
 
 	// Execute the query
 	if err := vlstorage.RunQuery(qctx, writeBlock); err != nil {
@@ -1866,9 +1933,9 @@ func parseStringSlice(argName, s string) ([]string, error) {
 	return a, nil
 }
 
-func (ca *commonArgs) writeResponseHeaders(h http.Header, startTime time.Time) {
+func (ca *commonArgs) writeResponseHeaders(h http.Header, qc logstorage.QueryCompleteness, startTime time.Time) {
 	// Write request duration
-	accessControlExposeHeaders := []string{"VL-Request-Duration-Seconds"}
+	accessControlExposeHeaders := []string{"VL-Request-Duration-Seconds", "VL-Partial-Response"}
 	h.Set("VL-Request-Duration-Seconds", fmt.Sprintf("%.3f", time.Since(startTime).Seconds()))
 
 	if len(ca.tenantIDs) == 1 {
@@ -1879,10 +1946,26 @@ func (ca *commonArgs) writeResponseHeaders(h http.Header, startTime time.Time) {
 		h.Set("ProjectID", fmt.Sprintf("%d", tenantID.ProjectID))
 	}
 
+	h.Set("VL-Partial-Response", getPartialResponseHeaderValue(qc))
+
 	for i, v := range accessControlExposeHeaders {
 		accessControlExposeHeaders[i] = http.CanonicalHeaderKey(v)
 	}
 	h.Set("Access-Control-Expose-Headers", strings.Join(accessControlExposeHeaders, ", "))
+}
+
+func getPartialResponseHeaderValue(qc logstorage.QueryCompleteness) string {
+	switch qc {
+	case logstorage.QueryCompletenessPartial:
+		return "true"
+	case logstorage.QueryCompletenessNotSet, logstorage.QueryCompletenessUnknown:
+		// NotSet means the response headers are written before the query is complete (e.g. for streaming queries).
+		return "unknown"
+	case logstorage.QueryCompletenessComplete:
+		return "false"
+	default:
+		panic(fmt.Errorf("BUG: unexpected QueryCompleteness value %d", qc))
+	}
 }
 
 func parseDuration(r *http.Request, argName, defaultValue string) (int64, error) {

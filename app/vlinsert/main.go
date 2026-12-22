@@ -52,7 +52,7 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 	}
 
 	// Accept requests to the deprecated /internal/insert path,
-	// since cluster components and vlagent still send data to it.
+	// since older vlinsert nodes still send data to it.
 	if path == "/internal/rpc/insert" || path == "/internal/insert" {
 		if *disableInternalInsert || *disableInsert {
 			httpserver.Errorf(w, r, "requests to /internal/rpc/insert are disabled with -internalinsert.disable or -insert.disable command-line flag")

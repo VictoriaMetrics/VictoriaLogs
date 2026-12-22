@@ -44,6 +44,11 @@ type QueryStats struct {
 
 	// BytesProcessedUncompressedValues is the total number of uncompressed values bytes processed during the search.
 	BytesProcessedUncompressedValues uint64
+
+	// QueryCompleteness indicates whether the query returned a full or partial result set.
+	//
+	// It is an internal field, which isn't exposed via query_stats pipe.
+	QueryCompleteness QueryCompleteness
 }
 
 // GetBytesReadTotal returns the total number of bytes read, which is tracked by qs.
@@ -66,6 +71,77 @@ func (qs *QueryStats) UpdateAtomic(src *QueryStats) {
 	atomic.AddUint64(&qs.ValuesRead, src.ValuesRead)
 	atomic.AddUint64(&qs.TimestampsRead, src.TimestampsRead)
 	atomic.AddUint64(&qs.BytesProcessedUncompressedValues, src.BytesProcessedUncompressedValues)
+
+	mergeQueryCompleteness(&qs.QueryCompleteness, &src.QueryCompleteness)
+}
+
+// QueryCompleteness indicates whether a query returned a full or partial result set.
+// Partial results are possible only if the `-search.allowPartialResponse` command-line flag, the `allow_partial_response=1` query arg
+// or the `allow_partial_response` LogsQL option is set.
+// See https://docs.victoriametrics.com/victorialogs/querying/#partial-responses
+//
+// When merging, Partial takes precedence over Unknown, Unknown over Complete, and Complete over NotSet.
+type QueryCompleteness uint32
+
+const (
+	// QueryCompletenessNotSet means that no completeness status has been reported yet.
+	QueryCompletenessNotSet QueryCompleteness = 0
+
+	// QueryCompletenessPartial means that at least one storage failed to process the query.
+	QueryCompletenessPartial QueryCompleteness = 1
+
+	// QueryCompletenessUnknown means that a storage returned query stats without completeness status.
+	QueryCompletenessUnknown QueryCompleteness = 2
+
+	// QueryCompletenessComplete means that all the storages processed the query without errors.
+	QueryCompletenessComplete QueryCompleteness = 3
+)
+
+// GetQueryCompleteness atomically loads and returns qs.QueryCompleteness.
+func (qs *QueryStats) GetQueryCompleteness() QueryCompleteness {
+	return QueryCompleteness(atomic.LoadUint32((*uint32)(&qs.QueryCompleteness)))
+}
+
+// MergeQueryCompleteness atomically merges Partial (if isPartial is true) or Complete (if isPartial is false) into qs.QueryCompleteness.
+func (qs *QueryStats) MergeQueryCompleteness(isPartial bool) {
+	v := QueryCompletenessComplete
+	if isPartial {
+		v = QueryCompletenessPartial
+	}
+	mergeQueryCompleteness(&qs.QueryCompleteness, &v)
+}
+
+func mergeQueryCompleteness(dstPtr, srcPtr *QueryCompleteness) {
+	src := QueryCompleteness(atomic.LoadUint32((*uint32)(srcPtr)))
+	if src == QueryCompletenessNotSet {
+		return
+	}
+	srcPriority := getQueryCompletenessPriority(src)
+
+	for {
+		dst := QueryCompleteness(atomic.LoadUint32((*uint32)(dstPtr)))
+		dstPriority := getQueryCompletenessPriority(dst)
+		if srcPriority <= dstPriority {
+			// src priority is lower, e.g. Partial should not be overridden with Unknown.
+			return
+		}
+		if atomic.CompareAndSwapUint32((*uint32)(dstPtr), uint32(dst), uint32(src)) {
+			return
+		}
+	}
+}
+
+func getQueryCompletenessPriority(qc QueryCompleteness) uint8 {
+	switch qc {
+	case QueryCompletenessPartial:
+		return 3
+	case QueryCompletenessUnknown:
+		return 2
+	case QueryCompletenessComplete:
+		return 1
+	default:
+		return 0
+	}
 }
 
 // UpdateFromDataBlock adds query stats from db to qs.
@@ -103,6 +179,12 @@ func (qs *QueryStats) UpdateFromDataBlock(db *DataBlock) error {
 	qs.TimestampsRead += getUint64Entry("TimestampsRead")
 	qs.BytesProcessedUncompressedValues += getUint64Entry("BytesProcessedUncompressedValues")
 
+	v := QueryCompletenessUnknown
+	if db.GetColumnByName("QueryCompleteness") != nil {
+		v = QueryCompleteness(getUint64Entry("QueryCompleteness"))
+	}
+	mergeQueryCompleteness(&qs.QueryCompleteness, &v)
+
 	return errGlobal
 }
 
@@ -119,7 +201,10 @@ func (qs *QueryStats) CreateDataBlock(queryDurationNsecs int64) *DataBlock {
 		})
 	}
 
-	qs.addEntries(addUint64Entry, queryDurationNsecs)
+	qs.addPublicEntries(addUint64Entry, queryDurationNsecs)
+
+	// An internal field that should not be shown to the user.
+	addUint64Entry("QueryCompleteness", uint64(qs.GetQueryCompleteness()))
 
 	return &DataBlock{
 		columns: cs,
@@ -140,14 +225,14 @@ func (qs *QueryStats) writeToPipeProcessor(pp pipeProcessor, queryDurationNsecs 
 		rc.addValue(v)
 	}
 
-	qs.addEntries(addUint64Entry, queryDurationNsecs)
+	qs.addPublicEntries(addUint64Entry, queryDurationNsecs)
 
 	var br blockResult
 	br.setResultColumns(rcs, 1)
 	pp.writeBlock(0, &br)
 }
 
-func (qs *QueryStats) addEntries(addUint64Entry func(name string, value uint64), queryDurationNsecs int64) {
+func (qs *QueryStats) addPublicEntries(addUint64Entry func(name string, value uint64), queryDurationNsecs int64) {
 	addUint64Entry("BytesReadColumnsHeaders", qs.BytesReadColumnsHeaders)
 	addUint64Entry("BytesReadColumnsHeaderIndexes", qs.BytesReadColumnsHeaderIndexes)
 	addUint64Entry("BytesReadBloomFilters", qs.BytesReadBloomFilters)
