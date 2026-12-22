@@ -13,6 +13,8 @@ import { SearchIcon } from "../Main/Icons";
 import FilterSidebarHeader from "./FilterSidebarHeader";
 import FilterSidebarSection from "./FilterSidebarSection";
 import { Logs } from "../../api/types";
+import { useFilterSidebarFieldsRequest } from "./hooks/useFilterSidebarFieldsRequest";
+import { FilterSidebarFieldScope } from "./hooks/useFilterSidebarFields";
 
 export type FilterSidebarProps = {
   query: string;
@@ -28,7 +30,19 @@ export type FilterSidebarProps = {
 const FilterSidebar: FC<FilterSidebarProps> = (props) => {
   const { isMobile } = useDeviceDetect();
 
+  const [expandedScope, setExpandedScope] = useState<FilterSidebarFieldScope | null>(null);
   const [search, setSearch] = useState("");
+
+  const baseRequestOptions = {
+    search,
+    query: props.query,
+    extraFilters: props.extraFilters,
+    extraParams: props.extraParams,
+    logs: props.logs,
+  };
+
+  const streamRequest = useFilterSidebarFieldsRequest({ ...baseRequestOptions, scope: "stream" });
+  const fieldRequest = useFilterSidebarFieldsRequest({ ...baseRequestOptions, scope: "field" });
 
   const sidebarRef = useRef<HTMLElement>(null);
   const { height, top } = useFilterSidebarSticky(sidebarRef);
@@ -36,6 +50,10 @@ const FilterSidebar: FC<FilterSidebarProps> = (props) => {
 
   const handleSearchKeyDown = (event: TextFieldKeyboardEvent) => {
     if (event.key === "Escape") setSearch("");
+  };
+
+  const toggleSection = (scope: FilterSidebarFieldScope) => {
+    setExpandedScope(current => current === scope ? null : scope);
   };
 
   const sidebarStyles: CSSProperties | undefined = useMemo(() => {
@@ -76,17 +94,29 @@ const FilterSidebar: FC<FilterSidebarProps> = (props) => {
         />
       </div>
 
-      <div className="vm-filter-sidebar-sections">
+      <div
+        className={classNames({
+        "vm-filter-sidebar-sections": true,
+        [`vm-filter-sidebar-sections_expanded-${expandedScope}`]: !!expandedScope,
+      })}
+      >
         <FilterSidebarSection
           {...props}
           scope="stream"
           search={search}
+          request={streamRequest}
+          isExpanded={expandedScope === "stream"}
+          toggleExpanded={toggleSection}
         />
 
         <FilterSidebarSection
           {...props}
           scope="field"
           search={search}
+          request={fieldRequest}
+          excludedFieldNames={streamRequest.serverFields}
+          isExpanded={expandedScope === "field"}
+          toggleExpanded={toggleSection}
         />
       </div>
 

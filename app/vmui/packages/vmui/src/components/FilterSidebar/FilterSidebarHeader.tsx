@@ -17,7 +17,7 @@ const FilterSidebarHeader: FC<Props> = ({
 }) => {
   return (
     <div className="vm-filter-sidebar-header vm-filter-sidebar-header_main vm-table-settings-section-header">
-      <FilterIcon/>
+      <div className="vm-filter-sidebar-header__icon"><FilterIcon/></div>
       <div className="vm-table-settings-section-header__title">Filters</div>
       <FilterSidebarActions
         onResetWidth={onResetWidth}

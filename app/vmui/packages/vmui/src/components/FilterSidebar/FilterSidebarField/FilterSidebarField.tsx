@@ -1,6 +1,5 @@
 import { FC, useEffect, useMemo, useState } from "preact/compat";
 import { Logs, LogsFieldValues } from "../../../api/types";
-import { formatNumberShort } from "../../../utils/number";
 import { ArrowDownIcon, SearchIcon } from "../../Main/Icons";
 import "./style.scss";
 import classNames from "classnames";
@@ -61,7 +60,6 @@ const FilterSidebarField: FC<Props> = ({
   });
 
   const hasFilter = !!filtersByName.length;
-  const hitsShort = formatNumberShort(field.hits);
 
   const hasAnyValueFilter = useMemo(() => {
     return filtersByName.some(f => {
@@ -132,12 +130,6 @@ const FilterSidebarField: FC<Props> = ({
       >
         <span className="vm-filter-sidebar-field-label">
           <span className="vm-filter-sidebar-field-label__title">{field.value}</span>
-          <Tooltip
-            placement="top-left"
-            title="Number of matching logs containing this field"
-          >
-            <span className="vm-filter-sidebar-field-label__hits">{" "}({hitsShort})</span>
-          </Tooltip>
         </span>
 
         {hasFilter && (

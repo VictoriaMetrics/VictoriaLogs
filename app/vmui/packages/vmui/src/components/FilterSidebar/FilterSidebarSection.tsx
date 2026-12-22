@@ -1,18 +1,23 @@
-import { FC, ReactNode } from "preact/compat";
+import { FC, ReactNode, useMemo } from "preact/compat";
 import LineLoader from "../Main/LineLoader/LineLoader";
 import FilterSidebarField from "./FilterSidebarField/FilterSidebarField";
 import "../Table/TableSettings/style.scss";
 import "./style.scss";
 import FilterSidebarAlert from "./FilterSidebarAlert/FilterSidebarAlert";
-
-
 import { FilterSidebarFieldScope, useFilterSidebarFields } from "./hooks/useFilterSidebarFields";
 import { FilterSidebarProps } from "./FilterSidebar";
-import { BoltIcon, FieldIcon, FieldStreamIcon } from "../Main/Icons";
+import { BoltIcon, CollapseIcon, ExpandIcon, FieldIcon, FieldStreamIcon } from "../Main/Icons";
+import { FilterSidebarFieldsRequestState } from "./hooks/useFilterSidebarFieldsRequest";
+import { LogsFieldValues } from "../../api/types";
+import Button from "../Main/Button/Button";
 
 type Props = FilterSidebarProps & {
   scope: FilterSidebarFieldScope;
   search: string;
+  request: FilterSidebarFieldsRequestState;
+  excludedFieldNames?: LogsFieldValues[];
+  isExpanded: boolean;
+  toggleExpanded: (scope: FilterSidebarFieldScope) => void;
 }
 
 type SectionInfo = {
@@ -38,19 +43,26 @@ const FilterSidebarSection: FC<Props> = ({
   query,
   search,
   extraFilters,
-  extraParams,
+  excludedFieldNames,
   logs,
+  request,
+  isExpanded,
+  toggleExpanded,
   onAddFilter,
   onReplaceFiltersByField,
   onRemoveByValue,
 }) => {
+  const excludedFields = useMemo(() => {
+    return excludedFieldNames ? excludedFieldNames.map(f => f.value) : undefined;
+  }, [excludedFieldNames]);
+
   const {
     alerts,
     loading,
     fields,
     needsSearch,
     isLocalFields,
-  } = useFilterSidebarFields({ scope, query, extraFilters, extraParams, search, logs });
+  } = useFilterSidebarFields({ scope, extraFilters, search, logs, request, excludedFields });
 
   const sectionInfo = sectionMap[scope];
 
@@ -61,13 +73,22 @@ const FilterSidebarSection: FC<Props> = ({
     >
       <div className="vm-filter-sidebar-header vm-filter-sidebar-header_section vm-table-settings-section-header">
         <div className="vm-filter-sidebar-header__icon">{sectionInfo.icon}</div>
-        <div className="vm-table-settings-section-header__title">{sectionInfo.title}</div>
+        <div className="vm-filter-sidebar-header__title vm-table-settings-section-header__title">{sectionInfo.title}</div>
         {sectionInfo.tip && (
           <div className="vm-filter-sidebar-header__tip">
             {sectionInfo.tip.icon}
             {sectionInfo.tip.label}
           </div>
         )}
+
+        <Button
+          size="small"
+          variant="text"
+          color="gray"
+          aria-label={isExpanded ? "Collapse section" : "Expand section"}
+          onClick={() => toggleExpanded(scope)}
+          endIcon={isExpanded ? <CollapseIcon/> : <ExpandIcon/>}
+        />
       </div>
 
       {loading && <LineLoader/>}

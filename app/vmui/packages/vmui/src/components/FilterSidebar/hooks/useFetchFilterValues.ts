@@ -50,7 +50,8 @@ export const useFetchFilterValues = (scope: FilterSidebarFieldScope) => {
       ignore_pipes: "1",
       query,
       field: options.field,
-      limit: String(SIDEBAR_ITEMS_LIMIT + 1),
+      // Reserve one slot for a possible empty value and one to detect truncation.
+      limit: String(SIDEBAR_ITEMS_LIMIT + 2),
     });
 
     options.extraParams?.forEach((v, k) => params.append(k, v));
@@ -92,15 +93,16 @@ export const useFetchFilterValues = (scope: FilterSidebarFieldScope) => {
 
       const data: { values: LogsFieldValues[] } = await response.json();
       if (signal.aborted) return;
-      setValues(data.values);
 
-      cacheRef.current.set(cacheKey, data.values);
+      const filteredValues = data.values.filter(v => v.value !== "");
+      setValues(filteredValues);
+      cacheRef.current.set(cacheKey, filteredValues);
       // Ensure cache does not exceed max size
       while (cacheRef.current.size > MAX_CACHE_SIZE) {
         const firstKey = cacheRef.current.keys().next().value;
         if (firstKey !== undefined) cacheRef.current.delete(firstKey);
       }
-      return data.values;
+      return filteredValues;
     } catch (err) {
       if (signal.aborted || (err instanceof Error && err.name === "AbortError")) return;
       setError(err instanceof Error ? err.message : String(err));

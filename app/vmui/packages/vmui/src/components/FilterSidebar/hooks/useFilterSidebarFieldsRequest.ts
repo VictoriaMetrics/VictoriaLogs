@@ -3,8 +3,25 @@ import { useQueryState } from "../../../state/query/QueryStateContext";
 import { SIDEBAR_ITEMS_LIMIT } from "../constants";
 import { useFetchStreamFieldNames } from "../../../pages/OverviewPage/hooks/useFetchStreamNames";
 import { useDebounceCallback } from "../../../hooks/useDebounceCallback";
-import { FilterSidebarFieldsOptions } from "./useFilterSidebarFields";
+import { FilterSidebarFieldScope } from "./useFilterSidebarFields";
 import { useFetchFieldNames } from "../../../pages/OverviewPage/hooks/useFetchFieldNames";
+import { LogsFieldValues } from "../../../api/types";
+
+type FilterSidebarFieldsRerquestOptions = {
+  scope: FilterSidebarFieldScope;
+  query: string;
+  extraParams: URLSearchParams;
+  search: string;
+}
+
+export type FilterSidebarFieldsRequestState = {
+  serverFields: LogsFieldValues[];
+  isServerSearch: boolean;
+  isLoaded: boolean;
+  loading: boolean;
+  error: string | Error;
+  loadAll: () => Promise<void>;
+};
 
 const useFetch = (isScopeStream: boolean) => {
   const streams = useFetchStreamFieldNames();
@@ -25,7 +42,7 @@ export const useFilterSidebarFieldsRequest = ({
   query,
   extraParams,
   search,
-}: FilterSidebarFieldsOptions) => {
+}: FilterSidebarFieldsRerquestOptions): FilterSidebarFieldsRequestState => {
   const { appliedPeriod } = useQueryState();
   const isStreamScope = scope === "stream";
   const extraParamsKey = extraParams.toString();

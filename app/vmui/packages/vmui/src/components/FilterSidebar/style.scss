@@ -30,19 +30,22 @@
   }
 
   &-header {
-    display: grid;
+    display: flex;
     gap: 0 $padding-small;
     padding-block: 0;
     padding-inline: $padding-global $padding-small;
     margin-inline: $padding-small;
     color: $color-text-secondary;
-    grid-template-columns: 12px 1fr auto;
 
     &_main {
       background-color: transparent;
       margin-inline: 0;
       border-bottom: $border-divider;
       border-radius: 0;
+    }
+
+    &__title {
+      flex-grow: 1;
     }
 
     &__tip {
@@ -88,6 +91,19 @@
     flex: 1 1 0;
     min-height: 0;
     gap: $padding-small;
+
+    &_expanded-stream {
+      grid-template-rows: minmax(0, 1fr) auto;
+    }
+
+    &_expanded-field {
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+
+    &_expanded-stream > .vm-filter-sidebar-section:last-child > :not(.vm-filter-sidebar-header_section),
+    &_expanded-field > .vm-filter-sidebar-section:first-child > :not(.vm-filter-sidebar-header_section) {
+      display: none;
+    }
   }
 
   &-section {

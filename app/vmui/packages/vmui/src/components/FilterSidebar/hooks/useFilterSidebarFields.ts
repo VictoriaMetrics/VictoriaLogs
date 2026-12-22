@@ -10,7 +10,7 @@ import { useMemo } from "preact/compat";
 import { isStreamFilter } from "../../ExtraFilters/utils/isStreamFilter";
 import { sortSidebarItems } from "../utils/sortSidebarItems";
 import { filterSidebarItemsBySearch } from "../utils/filterSidebarItems";
-import { useFilterSidebarFieldsRequest } from "./useFilterSidebarFieldsRequest";
+import { FilterSidebarFieldsRequestState } from "./useFilterSidebarFieldsRequest";
 import { getFieldsFromLogs } from "../utils/getFieldsFromLogs";
 import { NOISE_FIELDS, STREAM_FIELDS } from "../../../constants/logFields";
 
@@ -24,13 +24,13 @@ type FilterSidebarFieldsState = {
 
 export type FilterSidebarFieldScope = "stream" | "field";
 
-export type FilterSidebarFieldsOptions = {
+type FilterSidebarFieldsOptions = {
   scope: FilterSidebarFieldScope;
-  query: string;
   extraFilters: ExtraFilter[];
-  extraParams: URLSearchParams;
   logs?: Logs[];
   search: string;
+  request: FilterSidebarFieldsRequestState;
+  excludedFields?: string[];
 }
 
 export const useFilterSidebarFields = (options: FilterSidebarFieldsOptions): FilterSidebarFieldsState => {
@@ -41,16 +41,18 @@ export const useFilterSidebarFields = (options: FilterSidebarFieldsOptions): Fil
     loading,
     error,
     loadAll,
-  } = useFilterSidebarFieldsRequest(options);
+  } = options.request;
 
   const isStreamScope = options.scope === "stream";
   const isLocalFields = !isStreamScope && !isLoaded;
   const isReady = (isLoaded || isLocalFields) && !loading && !error;
 
   const sourceFields = useMemo(() => {
-    const excludedFields = new Set([...NOISE_FIELDS, ...STREAM_FIELDS]);
-    return isLocalFields ? getFieldsFromLogs(options.logs ?? [], excludedFields) : serverFields;
-  }, [isLocalFields, options.logs, serverFields]);
+    const excludedFields = new Set([...NOISE_FIELDS, ...STREAM_FIELDS, ...(options.excludedFields ?? [])]);
+    return isLocalFields
+      ? getFieldsFromLogs(options.logs ?? [], excludedFields)
+      : serverFields.filter(f => !excludedFields.has(f.value));
+  }, [isLocalFields, options.logs, serverFields, options.excludedFields]);
 
   const isSearchRequired = isServerSearch && !options.search.trim();
 

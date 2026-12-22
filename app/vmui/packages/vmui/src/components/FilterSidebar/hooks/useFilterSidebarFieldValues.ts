@@ -38,8 +38,13 @@ export const useFilterSidebarFieldValues = ({
 }: FilterSidebarFieldValuesOptions) => {
   const { appliedPeriod } = useQueryState();
   const { sort } = useFilterSidebarSort();
-  const { fetchValues, values: serverValues, loading: serverLoading, error: serverError, abort, resetResult } =
-    useFetchFilterValues(scope);
+  const {
+    fetchValues,
+    values: serverValues,
+    loading: serverLoading,
+    error: serverError,
+    abort,
+    resetResult } = useFetchFilterValues(scope);
   const [isServerSearch, setIsServerSearch] = useState(false);
   const searchOnServer = !isLocalSource && isServerSearch;
   const loading = !isLocalSource && serverLoading;
