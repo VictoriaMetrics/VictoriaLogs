@@ -85,7 +85,7 @@ const FilterSidebarSection: FC<Props> = ({
           size="small"
           variant="text"
           color="gray"
-          aria-label={isExpanded ? "Collapse section" : "Expand section"}
+          aria-label={`${isExpanded ? "Collapse" : "Expand"} ${sectionInfo.title}`}
           onClick={() => toggleExpanded(scope)}
           endIcon={isExpanded ? <CollapseIcon/> : <ExpandIcon/>}
         />
