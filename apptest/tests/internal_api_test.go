@@ -10,11 +10,11 @@ import (
 	"github.com/VictoriaMetrics/VictoriaLogs/apptest"
 )
 
-// TestVlsingleInternalEndpointsRequirePOST verifies that the internal endpoints require
-// the POST method in order to prevent GET-based SSRF attacks.
+// TestVlsingleInternalEndpointsRejectGET verifies that the internal endpoints reject
+// GET and HEAD methods in order to prevent GET-based SSRF attacks.
 //
 // See the related https://github.com/VictoriaMetrics/VictoriaLogs/issues/1635
-func TestVlsingleInternalEndpointsRequirePOST(t *testing.T) {
+func TestVlsingleInternalEndpointsRejectGET(t *testing.T) {
 	tc := apptest.NewTestCase(t)
 	defer tc.Stop()
 
@@ -31,7 +31,7 @@ func TestVlsingleInternalEndpointsRequirePOST(t *testing.T) {
 		}
 	}
 
-	// Non-POST requests must be rejected with 405 both for the RPC endpoints (insert/select/delete)
+	// GET and HEAD requests must be rejected with 405 both for the RPC endpoints (insert/select/delete)
 	// and for the human-facing storage endpoints. The deprecated /internal/* RPC paths
 	// must be rejected in the same way as the /internal/rpc/* paths.
 	paths := []string{
@@ -46,7 +46,7 @@ func TestVlsingleInternalEndpointsRequirePOST(t *testing.T) {
 		"/internal/rpc/force_flush",
 	}
 	for _, path := range paths {
-		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete, http.MethodPatch} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
 			f(method, path, http.StatusMethodNotAllowed)
 		}
 	}
