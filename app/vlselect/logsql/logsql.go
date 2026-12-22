@@ -25,6 +25,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/timeutil"
 	"github.com/VictoriaMetrics/metrics"
+	"github.com/cespare/xxhash/v2"
 	"github.com/valyala/fastjson"
 	"github.com/valyala/quicktemplate"
 
@@ -40,7 +41,7 @@ var (
 		"from the -storageNode list are unavailable for querying. This flag works only for cluster setup of VictoriaLogs. "+
 		"See https://docs.victoriametrics.com/victorialogs/querying/#partial-responses")
 
-	maxQueryLen = flagutil.NewBytes("search.maxQueryLen", 16*1024, "The maximum query length in bytes, which can be passed to /select/* endpoints")
+	maxQueryLen = flagutil.NewBytes("search.maxQueryLen", 16*1024, "The maximum length in bytes of 'query', 'extra_filters' and 'extra_stream_filters' query args, which can be passed to /select/* endpoints")
 )
 
 // ProcessQueryTimeRangeRequest handles /select/logsql/query_time_range request.
@@ -197,7 +198,7 @@ func ProcessFacetsRequest(ctx context.Context, w http.ResponseWriter, r *http.Re
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write response
 	WriteFacetsResponse(w, m)
@@ -308,7 +309,7 @@ func ProcessHitsRequest(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write response
 	WriteHitsSeries(w, m)
@@ -448,7 +449,7 @@ func ProcessFieldNamesRequest(ctx context.Context, w http.ResponseWriter, r *htt
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, fieldNames)
@@ -496,7 +497,7 @@ func ProcessFieldValuesRequest(ctx context.Context, w http.ResponseWriter, r *ht
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, values)
@@ -530,7 +531,7 @@ func ProcessStreamFieldNamesRequest(ctx context.Context, w http.ResponseWriter, 
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, names)
@@ -578,7 +579,7 @@ func ProcessStreamFieldValuesRequest(ctx context.Context, w http.ResponseWriter,
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, values)
@@ -616,7 +617,7 @@ func ProcessStreamIDsRequest(ctx context.Context, w http.ResponseWriter, r *http
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, streamIDs)
@@ -654,7 +655,7 @@ func ProcessStreamsRequest(ctx context.Context, w http.ResponseWriter, r *http.R
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, streams)
@@ -717,10 +718,11 @@ func ProcessLiveTailRequest(ctx context.Context, w http.ResponseWriter, r *http.
 
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Access-Control-Allow-Origin", "*")
-	flusher.Flush()
 
 	qctx := ca.newQueryContext(ctxWithCancel)
 	defer ca.updatePerQueryStatsMetrics()
+
+	isFirstQuery := true
 
 	q := ca.q
 	qOrig := q
@@ -739,7 +741,11 @@ func ProcessLiveTailRequest(ctx context.Context, w http.ResponseWriter, r *http.
 		if len(resultRows) > 0 {
 			WriteJSONRows(w, resultRows)
 			flusher.Flush()
+		} else if isFirstQuery {
+			// Send the success response headers after the first successful query, even if it has no results.
+			flusher.Flush()
 		}
+		isFirstQuery = false
 
 		select {
 		case <-doneCh:
@@ -754,6 +760,9 @@ func ProcessLiveTailRequest(ctx context.Context, w http.ResponseWriter, r *http.
 var liveTailRequests = metrics.NewCounter(`vl_live_tailing_requests`)
 
 const tailOffsetNsecs = 5e9
+
+// maxRowsPerTailQuery limits the log entries a single live tailing query may select, since they are held in memory before being sent.
+const maxRowsPerTailQuery = 10_000
 
 type logRow struct {
 	timestamp int64
@@ -775,6 +784,12 @@ type tailProcessor struct {
 
 	perStreamRows  map[string][]logRow
 	lastTimestamps map[string]int64
+	// lastRowHashes contains xxhash fingerprints of rows already emitted at lastTimestamps[streamID].
+	// Used to dedup rows that share the boundary timestamp but differ in content.
+	lastRowHashes map[string][]uint64
+
+	// rowsCount is the number of rows selected by the current query
+	rowsCount int
 
 	err error
 }
@@ -787,6 +802,7 @@ func newTailProcessor(cancel func(), needSortFields bool) *tailProcessor {
 
 		perStreamRows:  make(map[string][]logRow),
 		lastTimestamps: make(map[string]int64),
+		lastRowHashes:  make(map[string][]uint64),
 	}
 }
 
@@ -806,6 +822,14 @@ func (tp *tailProcessor) writeBlock(_ uint, db *logstorage.DataBlock) {
 	timestamps, ok := db.GetTimestamps(nil)
 	if !ok {
 		tp.err = fmt.Errorf("missing _time field")
+		tp.cancel()
+		return
+	}
+
+	tp.rowsCount += len(timestamps)
+	if tp.rowsCount > maxRowsPerTailQuery {
+		tp.err = fmt.Errorf("the query matches too many logs (%d+); add more specific filters to the query; "+
+			"see https://docs.victoriametrics.com/victorialogs/querying/#live-tailing", maxRowsPerTailQuery)
 		tp.cancel()
 		return
 	}
@@ -836,28 +860,86 @@ func (tp *tailProcessor) writeBlock(_ uint, db *logstorage.DataBlock) {
 	}
 }
 
+// hashLogRow returns an xxhash fingerprint of row's non-empty fields,
+// since empty values are equivalent to missing fields.
+func hashLogRow(keyBuf []byte, row *logRow) (uint64, []byte) {
+	keyBuf = keyBuf[:0]
+	for _, f := range row.fields {
+		if f.Value == "" {
+			continue
+		}
+		keyBuf = encoding.MarshalBytes(keyBuf, bytesutil.ToUnsafeBytes(f.Name))
+		keyBuf = encoding.MarshalBytes(keyBuf, bytesutil.ToUnsafeBytes(f.Value))
+	}
+	return xxhash.Sum64(keyBuf), keyBuf
+}
+
 func (tp *tailProcessor) getTailRows() ([][]logstorage.Field, error) {
 	if tp.err != nil {
 		return nil, tp.err
 	}
 
 	var resultRows []logRow
+	var keyBuf []byte
 	for streamID, rows := range tp.perStreamRows {
 		sortLogRows(rows)
 
 		lastTimestamp, ok := tp.lastTimestamps[streamID]
+		lastHashes := tp.lastRowHashes[streamID]
+
 		if ok {
-			// Skip already written rows
-			for len(rows) > 0 && rows[0].timestamp <= lastTimestamp {
-				rows = rows[1:]
+			filtered := rows[:0]
+			for i := range rows {
+				row := &rows[i]
+				// Ignore everything before the boundary timestamp
+				if row.timestamp < lastTimestamp {
+					continue
+				}
+				// Ignore rows with the same boundary timestamp, same content
+				//
+				// TODO: queries returning different fields for the same log on every run, such as `math` pipe with `now()` or `rand()`
+				// and `join` pipe with changing subquery results, make these rows look new, so they are returned again.
+				// This is ignored for now, since such queries are uncommon in live tailing.
+				// Consider rejecting such queries if this becomes a problem in practice.
+				if row.timestamp == lastTimestamp {
+					var h uint64
+					h, keyBuf = hashLogRow(keyBuf, row)
+					if slices.Contains(lastHashes, h) {
+						continue
+					}
+				}
+				filtered = append(filtered, *row)
+			}
+			rows = filtered
+		}
+
+		if len(rows) == 0 {
+			continue
+		}
+
+		resultRows = append(resultRows, rows...)
+
+		newLastTS := rows[len(rows)-1].timestamp
+		tp.lastTimestamps[streamID] = newLastTS
+
+		// Reuse the existing hashes when the boundary timestamp does not advance,
+		// so rows already emitted at this timestamp remain excluded. Otherwise start a new list.
+		hashes := lastHashes
+		if lastTimestamp != newLastTS {
+			hashes = nil
+		}
+		for i := range rows {
+			row := &rows[i]
+			if row.timestamp == newLastTS {
+				var h uint64
+				h, keyBuf = hashLogRow(keyBuf, row)
+				hashes = append(hashes, h)
 			}
 		}
-		if len(rows) > 0 {
-			resultRows = append(resultRows, rows...)
-			tp.lastTimestamps[streamID] = rows[len(rows)-1].timestamp
-		}
+		tp.lastRowHashes[streamID] = hashes
 	}
 	clear(tp.perStreamRows)
+	tp.rowsCount = 0
 
 	sortLogRows(resultRows)
 
@@ -875,32 +957,32 @@ func (tp *tailProcessor) getTailRows() ([][]logstorage.Field, error) {
 func ProcessStatsQueryRangeRequest(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	ca, err := parseCommonArgs(r)
 	if err != nil {
-		httpserver.SendPrometheusError(w, r, err)
+		sendPrometheusError(w, r, err)
 		return
 	}
 
 	// Obtain step
 	step, err := parseDuration(r, "step", "")
 	if err != nil {
-		httpserver.SendPrometheusError(w, r, err)
+		sendPrometheusError(w, r, err)
 		return
 	}
 	if step <= 0 {
 		err := fmt.Errorf("'step' must be bigger than zero")
-		httpserver.SendPrometheusError(w, r, err)
+		sendPrometheusError(w, r, err)
 		return
 	}
 
 	// Obtain offset
 	offset, err := parseDuration(r, "offset", "0s")
 	if err != nil {
-		httpserver.SendPrometheusError(w, r, err)
+		sendPrometheusError(w, r, err)
 		return
 	}
 
 	labelFields, err := ca.q.GetStatsLabelsAddGroupingByTime(step, offset)
 	if err != nil {
-		httpserver.SendPrometheusError(w, r, err)
+		sendPrometheusError(w, r, err)
 		return
 	}
 
@@ -1007,7 +1089,7 @@ func ProcessStatsQueryRangeRequest(ctx context.Context, w http.ResponseWriter, r
 	startTime := time.Now()
 	if err := vlstorage.RunQuery(qctx, writeBlock); err != nil {
 		err = fmt.Errorf("cannot execute query [%s]: %w", ca.q, err)
-		httpserver.SendPrometheusError(w, r, err)
+		sendPrometheusError(w, r, err)
 		return
 	}
 
@@ -1028,7 +1110,7 @@ func ProcessStatsQueryRangeRequest(ctx context.Context, w http.ResponseWriter, r
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write response
 	WriteStatsQueryRangeResponse(w, rows)
@@ -1053,13 +1135,13 @@ type statsPoint struct {
 func ProcessStatsQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	ca, err := parseCommonArgs(r)
 	if err != nil {
-		httpserver.SendPrometheusError(w, r, err)
+		sendPrometheusError(w, r, err)
 		return
 	}
 
 	labelFields, err := ca.q.GetStatsLabels()
 	if err != nil {
-		httpserver.SendPrometheusError(w, r, err)
+		sendPrometheusError(w, r, err)
 		return
 	}
 
@@ -1143,7 +1225,7 @@ func ProcessStatsQueryRequest(ctx context.Context, w http.ResponseWriter, r *htt
 	startTime := time.Now()
 	if err := vlstorage.RunQuery(qctx, writeBlock); err != nil {
 		err = fmt.Errorf("cannot execute query [%s]: %w", ca.q, err)
-		httpserver.SendPrometheusError(w, r, err)
+		sendPrometheusError(w, r, err)
 		return
 	}
 
@@ -1151,7 +1233,7 @@ func ProcessStatsQueryRequest(ctx context.Context, w http.ResponseWriter, r *htt
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, startTime)
+	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
 
 	// Write response
 	WriteStatsQueryResponse(w, rows)
@@ -1199,16 +1281,52 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	sortDirection := r.FormValue("sort_direction")
+	if sortDirection != "" {
+		if limit == 0 {
+			httpserver.Errorf(w, r, "sort_direction query arg can be used only together with limit query arg")
+			return
+		}
+		if sortDirection != "asc" && sortDirection != "desc" {
+			httpserver.Errorf(w, r, "unexpected sort_direction=%q; expecting 'asc', 'desc' or ''", sortDirection)
+			return
+		}
+	}
+	isDesc := sortDirection != "asc"
+
 	if limit > 0 {
-		// Add '| sort by (_time) desc | offset <offset> | limit <limit>' to the end of the query.
+		// Add '| sort by (_time) <sort_direction> | offset <offset> | limit <limit>' to the end of the query.
 		// This pattern is automatically optimized during query execution - see https://github.com/VictoriaMetrics/VictoriaLogs/issues/96 .
-		if ca.q.CanReturnLastNResults() {
-			ca.q.AddPipeSortByTimeDesc()
+		if ca.q.CanReturnTimeSortedNResults() {
+			ca.q.AddPipeSortByTime(isDesc)
 		}
 		ca.q.AddPipeOffsetLimit(uint64(offset), uint64(limit))
 	}
+	defer ca.updatePerQueryStatsMetrics()
 
+	qctx := ca.newQueryContext(ctx)
+
+	startTime := time.Now()
 	var csvHeader []byte
+	sw := &syncWriter{
+		w: w,
+	}
+	writeResponseHeadersOnce := sync.OnceFunc(func() {
+		// Write response headers
+		h := w.Header()
+
+		if format == "csv" {
+			h.Set("Content-Type", "text/csv")
+		} else {
+			h.Set("Content-Type", "application/stream+json")
+		}
+		ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
+
+		if format == "csv" {
+			_, _ = sw.Write(csvHeader)
+		}
+	})
+
 	if format == "csv" {
 		fields, ok := ca.q.GetFixedFields()
 		if !ok {
@@ -1218,6 +1336,15 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 			if err != nil {
 				httpserver.Errorf(w, r, "cannot obtain field names for returning query results in csv format: %s", err)
 				return
+			}
+			if len(fieldNames) == 0 {
+				writeResponseHeadersOnce()
+				return
+			}
+			// The field names query must not mark the main query as complete before it is executed.
+			// Keep Partial and Unknown, since the CSV columns may miss fields in this case.
+			if ca.qs.GetQueryCompleteness() == logstorage.QueryCompletenessComplete {
+				ca.qs.QueryCompleteness = logstorage.QueryCompletenessNotSet
 			}
 			fields = make([]string, len(fieldNames))
 			for i, fieldName := range fieldNames {
@@ -1229,10 +1356,6 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 		csvHeader = appendCSVLine(nil, fields)
 	}
 
-	sw := &syncWriter{
-		w: w,
-	}
-
 	var bwShards atomicutil.Slice[bytesutil.ByteBuffer]
 	defer func() {
 		shards := bwShards.All()
@@ -1242,23 +1365,6 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 			}
 		}
 	}()
-
-	startTime := time.Now()
-	writeResponseHeadersOnce := sync.OnceFunc(func() {
-		// Write response headers
-		h := w.Header()
-
-		if format == "csv" {
-			h.Set("Content-Type", "text/csv")
-		} else {
-			h.Set("Content-Type", "application/stream+json")
-		}
-		ca.writeResponseHeaders(h, startTime)
-
-		if format == "csv" {
-			_, _ = sw.Write(csvHeader)
-		}
-	})
 
 	var appendRow func(dst []byte, columns []logstorage.BlockColumn, rowIdx int) []byte
 
@@ -1290,9 +1396,6 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 			}
 		}
 	}
-
-	qctx := ca.newQueryContext(ctx)
-	defer ca.updatePerQueryStatsMetrics()
 
 	// Execute the query
 	if err := vlstorage.RunQuery(qctx, writeBlock); err != nil {
@@ -1660,6 +1763,9 @@ func parseExtraFilters(s string) (*logstorage.Filter, error) {
 	if s == "" {
 		return nil, nil
 	}
+	if len(s) > maxQueryLen.IntN() {
+		return nil, fmt.Errorf("the `extra_filters` arg length cannot exceed -search.maxQueryLen=%d bytes; the current length is %d bytes", maxQueryLen.IntN(), len(s))
+	}
 	if !strings.HasPrefix(s, `{"`) {
 		return logstorage.ParseFilter(s)
 	}
@@ -1689,6 +1795,9 @@ func parseExtraFilters(s string) (*logstorage.Filter, error) {
 func parseExtraStreamFilters(s string) (*logstorage.Filter, error) {
 	if s == "" {
 		return nil, nil
+	}
+	if len(s) > maxQueryLen.IntN() {
+		return nil, fmt.Errorf("the `extra_stream_filters` arg length cannot exceed -search.maxQueryLen=%d bytes; the current length is %d bytes", maxQueryLen.IntN(), len(s))
 	}
 	if !strings.HasPrefix(s, `{"`) {
 		return logstorage.ParseFilter(s)
@@ -1824,9 +1933,9 @@ func parseStringSlice(argName, s string) ([]string, error) {
 	return a, nil
 }
 
-func (ca *commonArgs) writeResponseHeaders(h http.Header, startTime time.Time) {
+func (ca *commonArgs) writeResponseHeaders(h http.Header, qc logstorage.QueryCompleteness, startTime time.Time) {
 	// Write request duration
-	accessControlExposeHeaders := []string{"VL-Request-Duration-Seconds"}
+	accessControlExposeHeaders := []string{"VL-Request-Duration-Seconds", "VL-Partial-Response"}
 	h.Set("VL-Request-Duration-Seconds", fmt.Sprintf("%.3f", time.Since(startTime).Seconds()))
 
 	if len(ca.tenantIDs) == 1 {
@@ -1837,10 +1946,26 @@ func (ca *commonArgs) writeResponseHeaders(h http.Header, startTime time.Time) {
 		h.Set("ProjectID", fmt.Sprintf("%d", tenantID.ProjectID))
 	}
 
+	h.Set("VL-Partial-Response", getPartialResponseHeaderValue(qc))
+
 	for i, v := range accessControlExposeHeaders {
 		accessControlExposeHeaders[i] = http.CanonicalHeaderKey(v)
 	}
 	h.Set("Access-Control-Expose-Headers", strings.Join(accessControlExposeHeaders, ", "))
+}
+
+func getPartialResponseHeaderValue(qc logstorage.QueryCompleteness) string {
+	switch qc {
+	case logstorage.QueryCompletenessPartial:
+		return "true"
+	case logstorage.QueryCompletenessNotSet, logstorage.QueryCompletenessUnknown:
+		// NotSet means the response headers are written before the query is complete (e.g. for streaming queries).
+		return "unknown"
+	case logstorage.QueryCompletenessComplete:
+		return "false"
+	default:
+		panic(fmt.Errorf("BUG: unexpected QueryCompleteness value %d", qc))
+	}
 }
 
 func parseDuration(r *http.Request, argName, defaultValue string) (int64, error) {
@@ -1853,4 +1978,10 @@ func parseDuration(r *http.Request, argName, defaultValue string) (int64, error)
 		return 0, fmt.Errorf("cannot parse duration from the arg '%s=%s'", argName, s)
 	}
 	return nsecs, nil
+}
+
+// sendPrometheusError logs err and sends it to w in Prometheus querying API response format.
+func sendPrometheusError(w http.ResponseWriter, r *http.Request, err error) {
+	httpserver.LogHTTPError(r, err.Error())
+	httpserver.SendPrometheusError(w, r, err)
 }

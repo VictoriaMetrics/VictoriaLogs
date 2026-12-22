@@ -51,7 +51,7 @@ func (pe *pipeExtract) canLiveTail() bool {
 	return true
 }
 
-func (pe *pipeExtract) canReturnLastNResults() bool {
+func (pe *pipeExtract) canReturnTimeSortedNResults() bool {
 	if pe.keepOriginalFields {
 		return true
 	}
@@ -142,9 +142,7 @@ func (pep *pipeExtractProcessor) writeBlock(workerID uint, br *blockResult) {
 
 	bm := &shard.bm
 	if iff := pe.iff; iff != nil {
-		bm.init(br.rowsLen)
-		bm.setBits()
-		iff.f.applyToBlockResult(br, bm)
+		applyFilterToBlockResult(iff.f, br, bm)
 		if bm.isZero() {
 			pep.ppNext.writeBlock(workerID, br)
 			return

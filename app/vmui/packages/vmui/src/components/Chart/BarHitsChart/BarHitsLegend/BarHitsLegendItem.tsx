@@ -1,6 +1,6 @@
 import { FC, useMemo, useRef } from "preact/compat";
 import classNames from "classnames";
-import { Series } from "uplot";
+import uPlot, { Series } from "uplot";
 import { LegendLogHits } from "../../../../api/types";
 import { getStreamPairs } from "../../../../utils/logs";
 import { formatNumberShort } from "../../../../utils/number";
@@ -13,12 +13,13 @@ import Button from "../../../Main/Button/Button";
 import { MoreIcon } from "../../../Main/Icons";
 
 interface Props {
+  uPlotInst: uPlot;
   legend: LegendLogHits;
   series: Series[];
   onRedrawGraph: () => void;
 }
 
-const BarHitsLegendItem: FC<Props> = ({ legend, series, onRedrawGraph }) => {
+const BarHitsLegendItem: FC<Props> = ({ uPlotInst, legend, series, onRedrawGraph }) => {
   const {
     value: openContextMenu,
     toggle: toggleContextMenu,
@@ -37,18 +38,29 @@ const BarHitsLegendItem: FC<Props> = ({ legend, series, onRedrawGraph }) => {
 
   const handleVisibilityToggle = useCallback(() => {
     if (!targetSeries) return;
-    targetSeries.show = !targetSeries.show;
+
+    const seriesIdx = uPlotInst.series.findIndex(s => s === targetSeries);
+    if (seriesIdx === -1) return;
+
+    uPlotInst.setSeries(seriesIdx, { show: !targetSeries.show });
     onRedrawGraph();
     handleCloseContextMenu();
-  }, [targetSeries, onRedrawGraph, handleCloseContextMenu]);
+  }, [uPlotInst, targetSeries, onRedrawGraph, handleCloseContextMenu]);
 
   const handleFocusToggle = useCallback(() => {
-    series.forEach(s => {
-      s.show = isOnlyTargetVisible || (s === targetSeries);
-    });
+    const targetIdx = uPlotInst.series.findIndex(s => s === targetSeries);
+    if (targetIdx < 1) return;
+
+    if (isOnlyTargetVisible) {
+      uPlotInst.setSeries(null, { show: true });
+    } else {
+      uPlotInst.setSeries(null, { show: false }, false);
+      uPlotInst.setSeries(targetIdx, { show: true });
+    }
+
     onRedrawGraph();
     handleCloseContextMenu();
-  }, [series, isOnlyTargetVisible, targetSeries, onRedrawGraph, handleCloseContextMenu]);
+  }, [uPlotInst, isOnlyTargetVisible, targetSeries, onRedrawGraph, handleCloseContextMenu]);
 
   const handleClickMenu = (e: MouseEvent) => {
     e.stopPropagation();

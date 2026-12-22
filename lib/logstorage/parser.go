@@ -415,7 +415,7 @@ type queryOptions struct {
 	// allowPartialResponse allows returning partial responses in VictoriaLogs cluster setup when some of vlstorage nodes are temporarily unavailable.
 	allowPartialResponse *bool
 
-	// timeOffset is the number of nanoseconds to subtracts from all time filters in the query.
+	// timeOffset is the number of nanoseconds to subtract from all time filters in the query.
 	//
 	// The timeOffset is also added to the selected _time field values before being passed to query pipes.
 	timeOffset int64
@@ -636,7 +636,7 @@ func (q *Query) dropPipesUnsafeForHits() {
 }
 
 func isPipeSafeForHits(p pipe) bool {
-	if p.canReturnLastNResults() {
+	if p.canReturnTimeSortedNResults() {
 		return true
 	}
 
@@ -680,112 +680,10 @@ func (q *Query) CloneWithTimeFilter(timestamp, start, end int64) *Query {
 	return qCopy
 }
 
-// GetLastNResultsQuery() returns a query for optimized querying of the last <limit> results with the biggest _time values with an optional <offset>.
-//
-// The returned query is nil if q cannot be used for optimized querying of the last N results.
-func (q *Query) GetLastNResultsQuery() (qOpt *Query, offset uint64, limit uint64) {
-	start, end := q.GetFilterTimeRange()
-	if !CanApplyLastNResultsOptimization(start, end) {
-		// It is faster to execute the query as is on such a small time range.
-		return nil, 0, 0
-	}
-
-	pipes := q.pipes
-
-	// Remember the trailing 'fields' and 'delete' pipes - they are moved in front of `sort` pipe below.
-	tailPipes := func() []pipe {
-		for i := len(pipes) - 1; i >= 0; i-- {
-			switch pipes[i].(type) {
-			case *pipeFields, *pipeDelete:
-				// Skip 'fields' and 'delete' pipes.
-			default:
-				return pipes[i+1:]
-			}
-		}
-		return pipes
-	}()
-	pipes = pipes[:len(pipes)-len(tailPipes)]
-	if len(pipes) == 0 {
-		return nil, 0, 0
-	}
-
-	// The query must end with one of the following pipes in order to be eligible for the optimization:
-	// - 'sort by (_time desc) offset <offset> limit <limit>'
-	// - 'first <limit> by (_time desc)'
-	// - 'last <limit> by (_time)'
-	pLast := pipes[len(pipes)-1]
-	offset, limit, ok := getOffsetLimitFromPipe(pLast)
-	if !ok {
-		return nil, 0, 0
-	}
-
-	// Remove the `| sort ...` pipe from the query, add tailPipes and verify
-	// whether it can reliably return last N results with the biggest _time values.
-	qCopy := q.Clone(q.GetTimestamp())
-	if len(qCopy.pipes) != len(q.pipes) {
-		return nil, 0, 0
-	}
-	qCopy.pipes = qCopy.pipes[:len(pipes)-1]
-	qCopy.pipes = append(qCopy.pipes, tailPipes...)
-	if !qCopy.CanReturnLastNResults() {
-		return nil, 0, 0
-	}
-
-	// The query is eligible for last N results optimization.
-	return qCopy, offset, limit
-}
-
-// CanApplyLastNResultsOptimization returns true if there is sense for applying 'last N' optimization for the query on the time range [start, end]
-func CanApplyLastNResultsOptimization(start, end int64) bool {
-	return end/2-start/2 > nsecsPerSecond
-}
-
-func getOffsetLimitFromPipe(p pipe) (uint64, uint64, bool) {
-	switch t := p.(type) {
-	case *pipeSort:
-		return getOffsetLimitFromPipeSort(t)
-	case *pipeFirst:
-		return getOffsetLimitFromPipeSort(t.ps)
-	case *pipeLast:
-		return getOffsetLimitFromPipeSort(t.ps)
-	default:
-		return 0, 0, false
-	}
-}
-
-func getOffsetLimitFromPipeSort(ps *pipeSort) (uint64, uint64, bool) {
-	if ps.limit <= 0 || ps.limit > 50_000 {
-		return 0, 0, false
-	}
-	if ps.offset > 50_000 {
-		return 0, 0, false
-	}
-	if ps.rankFieldName != "" {
-		return 0, 0, false
-	}
-	if len(ps.partitionByFields) > 0 {
-		return 0, 0, false
-	}
-	if len(ps.byFields) != 1 {
-		return 0, 0, false
-	}
-	if ps.byFields[0].name != "_time" {
-		return 0, 0, false
-	}
-	isDesc := ps.byFields[0].isDesc
-	if ps.isDesc {
-		isDesc = !isDesc
-	}
-	if !isDesc {
-		return 0, 0, false
-	}
-	return ps.offset, ps.limit, true
-}
-
-// CanReturnLastNResults returns true if time range filter at q can be adjusted for returning the last N results with the biggest _time values.
-func (q *Query) CanReturnLastNResults() bool {
+// CanReturnTimeSortedNResults returns true if q can return N results sorted by _time in either direction.
+func (q *Query) CanReturnTimeSortedNResults() bool {
 	for _, p := range q.pipes {
-		if !p.canReturnLastNResults() {
+		if !p.canReturnTimeSortedNResults() {
 			return false
 		}
 	}
@@ -846,7 +744,7 @@ func getFixedFields(pipes []pipe) ([]string, int) {
 	for i := len(pipes) - 1; i >= 0; i-- {
 		p := pipes[i]
 		switch t := p.(type) {
-		case *pipeSort, *pipeLimit, *pipeOffset:
+		case *pipeFilter, *pipeSort, *pipeLimit, *pipeOffset:
 			// these pipes do not change the fixed fields, so they are allowed after `fields` and `stats`
 		case *pipeFields:
 			fields, ok := t.resultFields()
@@ -945,10 +843,15 @@ func (q *Query) AddExtraFilters(extraFilters *Filter) {
 		return
 	}
 
-	filters := []filter{extraFilters.f}
+	// Collect the subqueries before adding extraFilters, so extraFilters aren't added to their own subqueries recursively.
+	var qs []*Query
 	q.visitSubqueries(func(q *Query) {
-		q.addExtraFiltersNoSubqueries(filters)
+		qs = append(qs, q)
 	})
+	filters := []filter{extraFilters.f}
+	for _, sq := range qs {
+		sq.addExtraFiltersNoSubqueries(filters)
+	}
 }
 
 func (q *Query) addExtraFiltersNoSubqueries(filters []filter) {
@@ -963,9 +866,12 @@ func (q *Query) addExtraFiltersNoSubqueries(filters []filter) {
 	q.optimizeNoSubqueries()
 }
 
-// AddPipeSortByTimeDesc adds `| sort (_time) desc` pipe to q.
-func (q *Query) AddPipeSortByTimeDesc() {
-	s := "sort by (_time) desc"
+// AddPipeSortByTime adds `| sort by (_time)` or `| sort by (_time) desc` pipe to q depending on isDesc.
+func (q *Query) AddPipeSortByTime(isDesc bool) {
+	s := "sort by (_time)"
+	if isDesc {
+		s += " desc"
+	}
 	q.mustAppendPipe(s)
 }
 
@@ -1182,7 +1088,7 @@ func (q *Query) GetStatsLabelsAddGroupingByTime(step, offset int64) ([]string, e
 				// Skip `stats` pipe, since it is updated with the grouping by `_time` in the addByTimeFieldToStatsPipes() below.
 				continue
 			}
-			if !p.canReturnLastNResults() {
+			if !p.canReturnTimeSortedNResults() {
 				return nil, fmt.Errorf("the pipe `| %q` cannot be put in front of `| %q`, since it may modify or delete `_time` field", p, ps)
 			}
 		}
@@ -1438,10 +1344,7 @@ func updateFilterWithTimeOffset(f filter, timeOffset int64) filter {
 			return f, nil
 		}
 	}
-	f, err := copyFilter(f, visitFunc, copyFunc)
-	if err != nil {
-		logger.Panicf("BUG: unexpected error: %s", err)
-	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
 	return f
 }
 
@@ -1472,10 +1375,7 @@ func flattenFiltersAnd(f filter) filter {
 		}
 		return newFilterAnd(resultFilters), nil
 	}
-	f, err := copyFilter(f, visitFunc, copyFunc)
-	if err != nil {
-		logger.Panicf("BUG: unexpected error: %s", err)
-	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
 	return f
 }
 
@@ -1506,10 +1406,7 @@ func flattenFiltersOr(f filter) filter {
 		}
 		return newFilterOr(resultFilters), nil
 	}
-	f, err := copyFilter(f, visitFunc, copyFunc)
-	if err != nil {
-		logger.Panicf("BUG: unexpected error: %s", err)
-	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
 	return f
 }
 
@@ -1527,13 +1424,9 @@ func removeStarFilters(f filter) filter {
 		return ok && fp.prefix == ""
 	}
 	copyFunc := func(_ filter) (filter, error) {
-		fn := newFilterNoop()
-		return fn, nil
+		return newFilterNoop(), nil
 	}
-	f, err := copyFilter(f, visitFunc, copyFunc)
-	if err != nil {
-		logger.Panicf("BUG: unexpected error: %s", err)
-	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
 
 	// Replace filterOr with filterNoop if one of its sub-filters are filterNoop
 	visitFunc = func(f filter) bool {
@@ -1549,15 +1442,11 @@ func removeStarFilters(f filter) filter {
 		return false
 	}
 	copyFunc = func(_ filter) (filter, error) {
-		fn := newFilterNoop()
-		return fn, nil
+		return newFilterNoop(), nil
 	}
-	f, err = copyFilter(f, visitFunc, copyFunc)
-	if err != nil {
-		logger.Panicf("BUG: unexpected error: %s", err)
-	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
 
-	// Drop filterNoop inside filterAnd
+	// Remove filterNoop from filterAnd
 	visitFunc = func(f filter) bool {
 		fa, ok := f.(*filterAnd)
 		if !ok {
@@ -1586,10 +1475,84 @@ func removeStarFilters(f filter) filter {
 		}
 		return newFilterAnd(resultFilters), nil
 	}
-	f, err = copyFilter(f, visitFunc, copyFunc)
-	if err != nil {
-		logger.Panicf("BUG: unexpected error: %s", err)
+	f = mustCopyFilter(f, visitFunc, copyFunc)
+
+	// Replace -filterNoop with filterNoMatch
+	visitFunc = func(f filter) bool {
+		fn, ok := f.(*filterNot)
+		if !ok {
+			return false
+		}
+		_, ok = fn.f.(*filterNoop)
+		return ok
 	}
+	copyFunc = func(_ filter) (filter, error) {
+		return newFilterNoMatch(), nil
+	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
+
+	// Replace -filterNoMatch with filterNoop
+	visitFunc = func(f filter) bool {
+		fn, ok := f.(*filterNot)
+		if !ok {
+			return false
+		}
+		_, ok = fn.f.(*filterNoMatch)
+		return ok
+	}
+	copyFunc = func(f filter) (filter, error) {
+		return newFilterNoop(), nil
+	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
+
+	// Replace filterAnd with filterNoMatch if it contains filterNoMatch
+	visitFunc = func(f filter) bool {
+		fa, ok := f.(*filterAnd)
+		if !ok {
+			return false
+		}
+		for _, f := range fa.filters {
+			if _, ok := f.(*filterNoMatch); ok {
+				return true
+			}
+		}
+		return false
+	}
+	copyFunc = func(_ filter) (filter, error) {
+		return newFilterNoMatch(), nil
+	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
+
+	// Remove filterNoMatch from filterOr
+	visitFunc = func(f filter) bool {
+		fo, ok := f.(*filterOr)
+		if !ok {
+			return false
+		}
+		for _, f := range fo.filters {
+			if _, ok := f.(*filterNoMatch); ok {
+				return true
+			}
+		}
+		return false
+	}
+	copyFunc = func(f filter) (filter, error) {
+		fo := f.(*filterOr)
+		var resultFilters []filter
+		for _, f := range fo.filters {
+			if _, ok := f.(*filterNoMatch); !ok {
+				resultFilters = append(resultFilters, f)
+			}
+		}
+		if len(resultFilters) == 0 {
+			return newFilterNoMatch(), nil
+		}
+		if len(resultFilters) == 1 {
+			return resultFilters[0], nil
+		}
+		return newFilterOr(resultFilters), nil
+	}
+	f = mustCopyFilter(f, visitFunc, copyFunc)
 
 	return f
 }
@@ -2209,12 +2172,16 @@ func parseFilterGeneric(lex *lexer, fieldName string) (filter, error) {
 		return parseFilterContainsAll(lex, fieldName)
 	case lex.isKeyword("contains_any"):
 		return parseFilterContainsAny(lex, fieldName)
+	case lex.isKeyword("contains_string"):
+		return parseFilterContainsString(lex, fieldName)
 	case lex.isKeyword("json_array_contains_any"):
 		return parseFilterJSONArrayContainsAny(lex, fieldName)
 	case lex.isKeyword("contains_common_case"):
 		return parseFilterContainsCommonCase(lex, fieldName)
 	case lex.isKeyword("eq_field"):
 		return parseFilterEqField(lex, fieldName)
+	case lex.isKeyword("eq_string"):
+		return parseFilterEqString(lex, fieldName)
 	case lex.isKeyword("equals_common_case"):
 		return parseFilterEqualsCommonCase(lex, fieldName)
 	case lex.isKeyword("exact"):
@@ -2631,6 +2598,32 @@ func parseInValues(lex *lexer, f filter, iv *inValues) (filter, error) {
 	iv.q = q
 	iv.qFieldName = qFieldName
 	return f, nil
+}
+
+func parseFilterEqString(lex *lexer, fieldName string) (filter, error) {
+	return parseFuncArgs(lex, fieldName, func(_ string, args []string) (filter, error) {
+		if len(args) < 2 {
+			return nil, fmt.Errorf("expected at least two args; got %d args", len(args))
+		}
+		if slices.Contains(args[1:], args[0]) {
+			return newFilterNoop(), nil
+		}
+		return newFilterNoMatch(), nil
+	})
+}
+
+func parseFilterContainsString(lex *lexer, fieldName string) (filter, error) {
+	return parseFuncArgs(lex, fieldName, func(_ string, args []string) (filter, error) {
+		if len(args) < 2 {
+			return nil, fmt.Errorf("expected at least two args; got %d args", len(args))
+		}
+		for _, substr := range args[1:] {
+			if strings.Contains(args[0], substr) {
+				return newFilterNoop(), nil
+			}
+		}
+		return newFilterNoMatch(), nil
+	})
 }
 
 func parseFilterSequence(lex *lexer, fieldName string) (filter, error) {
@@ -3962,15 +3955,17 @@ var reservedKeywords = func() map[string]struct{} {
 		// functions
 		"contains_all",
 		"contains_any",
-		"json_array_contains_any",
 		"contains_common_case",
+		"contains_string",
 		"eq_field",
+		"eq_string",
 		"equals_common_case",
 		"exact",
 		"i",
 		"in",
 		"ipv4_range",
 		"ipv6_range",
+		"json_array_contains_any",
 		"le_field",
 		"len_range",
 		"lt_field",

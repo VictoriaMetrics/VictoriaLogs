@@ -41,7 +41,7 @@ func (pu *pipeUnroll) canLiveTail() bool {
 	return true
 }
 
-func (pu *pipeUnroll) canReturnLastNResults() bool {
+func (pu *pipeUnroll) canReturnTimeSortedNResults() bool {
 	return !slices.Contains(pu.fields, "_time")
 }
 
@@ -113,9 +113,7 @@ func (pup *pipeUnrollProcessor) writeBlock(workerID uint, br *blockResult) {
 
 	bm := &shard.bm
 	if iff := pu.iff; iff != nil {
-		bm.init(br.rowsLen)
-		bm.setBits()
-		iff.f.applyToBlockResult(br, bm)
+		applyFilterToBlockResult(iff.f, br, bm)
 		if bm.isZero() {
 			pup.ppNext.writeBlock(workerID, br)
 			return

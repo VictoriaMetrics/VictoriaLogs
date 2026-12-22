@@ -1,6 +1,6 @@
 import { useMemo, useState } from "preact/compat";
 import { getAxes, getMinMaxBuffer, handleDestroy, setSelect } from "../../../../utils/uplot";
-import uPlot, { AlignedData, Band, Options } from "uplot";
+import uPlot, { AlignedData, Band, Options, Series } from "uplot";
 import { useAppState } from "../../../../state/common/StateContext";
 import { MinMax, SetMinMax, TimePeriod } from "../../../../types";
 import { LogHits } from "../../../../api/types";
@@ -36,6 +36,7 @@ interface UseGetBarHitsOptionsArgs {
   containerSize: Size;
   setPlotScale: SetMinMax;
   onReadyChart: (u: uPlot) => void;
+  setSeries: (self: uPlot, seriesIdx: number | null, opts: Series) => void;
   graphOptions: GraphOptions;
   timezone: string;
   setPeriod: (period: TimePeriod) => void;
@@ -82,6 +83,7 @@ const useBarHitsOptions = ({
   containerSize,
   onReadyChart,
   setPlotScale,
+  setSeries,
   graphOptions,
   timezone,
   setPeriod,
@@ -172,6 +174,7 @@ const useBarHitsOptions = ({
       ready: [onReadyChart, barClickHooks.ready],
       setCursor: [setCursor],
       setSelect: [setSelect(setPlotScale)],
+      setSeries: [setSeries],
       destroy: [handleDestroy, barClickHooks.destroy],
     },
     legend: { show: false },

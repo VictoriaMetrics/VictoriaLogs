@@ -7,32 +7,25 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"unsafe"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/atomicutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/encoding"
-	"github.com/VictoriaMetrics/VictoriaMetrics/lib/memory"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/slicesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/stringsutil"
 )
 
 func newPipeTopkProcessor(ps *pipeSort, stopCh <-chan struct{}, cancel func(), ppNext pipeProcessor) pipeProcessor {
-	maxStateSize := int64(float64(memory.Allowed()) * 0.2)
-
 	ptp := &pipeTopkProcessor{
 		ps:     ps,
 		stopCh: stopCh,
 		cancel: cancel,
 		ppNext: ppNext,
-
-		maxStateSize: maxStateSize,
 	}
 	ptp.shards.Init = func(shard *pipeTopkProcessorShard) {
 		shard.ps = ps
 	}
-	ptp.stateSizeBudget.Store(maxStateSize)
 
 	return ptp
 }
@@ -45,8 +38,7 @@ type pipeTopkProcessor struct {
 
 	shards atomicutil.Slice[pipeTopkProcessorShard]
 
-	maxStateSize    int64
-	stateSizeBudget atomic.Int64
+	mem queryMemoryReservation
 }
 
 type pipeTopkProcessorShard struct {
@@ -71,6 +63,9 @@ type pipeTopkProcessorShard struct {
 	byColumns       []string
 	byColumnsIsTime []bool
 	otherColumns    []Field
+
+	// parsedTimestamps is a temporary buffer for the _time values parsed from a string _time column.
+	parsedTimestamps []int64
 
 	// stateSizeBudget is the remaining budget for the whole state size for the shard.
 	// The per-shard budget is provided in chunks from the parent pipeTopkProcessor.
@@ -132,9 +127,21 @@ func (r *pipeTopkRow) init(byColumns []string, byColumnsIsTime []bool, timestamp
 }
 
 func (r *pipeTopkRow) clone() *pipeTopkRow {
+	// Preallocate memory for copied strings in order to reduce memory allocations.
+	n := 0
+	for _, v := range r.byColumns {
+		n += len(v)
+	}
+	for i := range r.otherColumns {
+		f := &r.otherColumns[i]
+		n += len(f.Name) + len(f.Value)
+	}
+	var a arena
+	a.preallocate(n)
+
 	byColumnsCopy := make([]string, len(r.byColumns))
 	for i := range byColumnsCopy {
-		byColumnsCopy[i] = strings.Clone(r.byColumns[i])
+		byColumnsCopy[i] = a.copyString(r.byColumns[i])
 	}
 
 	byColumnsIsTime := append([]bool{}, r.byColumnsIsTime...)
@@ -143,8 +150,8 @@ func (r *pipeTopkRow) clone() *pipeTopkRow {
 	for i := range otherColumnsCopy {
 		src := &r.otherColumns[i]
 		dst := &otherColumnsCopy[i]
-		dst.Name = strings.Clone(src.Name)
-		dst.Value = strings.Clone(src.Value)
+		dst.Name = a.copyString(src.Name)
+		dst.Value = a.copyString(src.Value)
 	}
 
 	return &pipeTopkRow{
@@ -209,7 +216,7 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 			byColumns[0] = bytesutil.ToUnsafeString(bb.B)
 			byColumnsIsTime[0] = false
 
-			shard.addRow(br, byColumns, byColumnsIsTime, cs, rowIdx, 0)
+			shard.addRow(br, byColumns, byColumnsIsTime, cs, rowIdx, 0, nil)
 		}
 		bbPool.Put(bb)
 		shard.byColumns = byColumns
@@ -254,6 +261,22 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 		if slices.Contains(byColumnsIsTime, true) {
 			timestamps = br.getTimestamps()
 		}
+
+		tsnt := shard.ps.timeSortedNThreshold
+		if tsnt != nil && !byColumnsIsTime[0] {
+			// The rows are sorted by the _time field only. The pipes in front of the sort pipe keep _time values,
+			// but they may convert _time to a string column in some blocks (unpack_*, unroll, split, drop_empty_fields).
+			// Parse the values back, so rows from all the blocks are compared by timestamps and update tsnt.
+			var ok bool
+			shard.parsedTimestamps, ok = tryParseTimestamps(shard.parsedTimestamps[:0], byColumnValues[0])
+			if ok {
+				timestamps = shard.parsedTimestamps
+				byColumnsIsTime[0] = true
+			} else {
+				tsnt = nil
+			}
+		}
+
 		for rowIdx := range br.rowsLen {
 			for i, values := range byColumnValues {
 				v := ""
@@ -268,13 +291,14 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 				timestamp = timestamps[rowIdx]
 			}
 
-			shard.addRow(br, byColumns, byColumnsIsTime, csOther, rowIdx, timestamp)
+			shard.addRow(br, byColumns, byColumnsIsTime, csOther, rowIdx, timestamp, tsnt)
 		}
 		shard.byColumns = byColumns
 	}
 }
 
-func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string, byColumnsIsTime []bool, csOther []*blockResultColumn, rowIdx int, timestamp int64) {
+// addRow adds the given row to shard if it is among the best rows.
+func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string, byColumnsIsTime []bool, csOther []*blockResultColumn, rowIdx int, timestamp int64, tsnt *timeSortedNThreshold) {
 	// Construct partition key
 	b := shard.partitionKey[:0]
 	for _, c := range shard.partitionColumns {
@@ -321,6 +345,10 @@ func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string,
 		rs.rows[0] = r
 		heap.Fix(rs, 0)
 	}
+
+	if uint64(len(rs.rows)) == maxRows {
+		tsnt.updateThreshold(rs.rows[0].timestamp)
+	}
 }
 
 func (shard *pipeTopkProcessorShard) getRowsByPartition(partition string) *pipeTopkRows {
@@ -361,26 +389,20 @@ func (ptp *pipeTopkProcessor) writeBlock(workerID uint, br *blockResult) {
 
 	shard := ptp.shards.Get(workerID)
 
-	for shard.stateSizeBudget < 0 {
-		// steal some budget for the state size from the global budget.
-		remaining := ptp.stateSizeBudget.Add(-stateSizeBudgetChunk)
-		if remaining < 0 {
-			// The state size is too big. Stop processing data in order to avoid OOM crash.
-			if remaining+stateSizeBudgetChunk >= 0 {
-				// Notify worker goroutines to stop calling writeBlock() in order to save CPU time.
-				ptp.cancel()
-			}
-			return
-		}
-		shard.stateSizeBudget += stateSizeBudgetChunk
-	}
-
 	shard.writeBlock(br)
+
+	if !ptp.mem.refill(&shard.stateSizeBudget) {
+		// Stop processing new blocks, so the state doesn't grow further.
+		// flush() will return the query memory limit error.
+		ptp.cancel()
+	}
 }
 
 func (ptp *pipeTopkProcessor) flush() error {
-	if n := ptp.stateSizeBudget.Load(); n <= 0 {
-		return fmt.Errorf("cannot calculate [%s], since it requires more than %dMB of memory", ptp.ps.String(), ptp.maxStateSize/(1<<20))
+	defer ptp.mem.release()
+
+	if ptp.mem.failed.Load() {
+		return fmt.Errorf("cannot calculate [%s]: %w", ptp.ps.String(), queryMemoryLimitError())
 	}
 
 	if needStop(ptp.stopCh) {

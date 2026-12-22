@@ -4,8 +4,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/VictoriaMetrics/VictoriaLogs/lib/logstorage"
 )
 
 func TestParseExtraFilters_Success(t *testing.T) {
@@ -55,6 +58,9 @@ func TestParseExtraFilters_Failure(t *testing.T) {
 
 	// excess pipe
 	f(`foo | count()`)
+
+	// The arg length exceeds -search.maxQueryLen.
+	f(strings.Repeat("a", maxQueryLen.IntN()+1))
 }
 
 func TestParseExtraStreamFilters_Success(t *testing.T) {
@@ -104,6 +110,9 @@ func TestParseExtraStreamFilters_Failure(t *testing.T) {
 
 	// excess pipe
 	f(`foo | count()`)
+
+	// The arg length exceeds -search.maxQueryLen.
+	f(strings.Repeat("a", maxQueryLen.IntN()+1))
 }
 
 func TestGetStringSliceFromRequest(t *testing.T) {
@@ -134,4 +143,146 @@ func TestGetStringSliceFromRequest(t *testing.T) {
 	f("hidden_fields_filters=secret", "hidden_fields_filters=", []string{"secret"})
 	f("hidden_fields_filters=secret", "hidden%5Ffields%5Ffilters=", []string{"secret"})
 	f("hidden_fields_filters=secret", "hidden_fields_filters=foo", []string{"foo", "secret"})
+}
+
+func TestTailProcessorWriteBlock_Success(t *testing.T) {
+	// Test that tailProcessor.writeBlock() accumulates rows up to the limit
+	f := func(rowsPerBlock []int) {
+		t.Helper()
+
+		tp := newTailProcessor(func() {}, false)
+		rowsExpected := 0
+		for _, n := range rowsPerBlock {
+			tp.writeBlock(0, newTestDataBlock(n))
+			rowsExpected += n
+		}
+
+		rows, err := tp.getTailRows()
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		if len(rows) != rowsExpected {
+			t.Fatalf("unexpected number of rows; got %d; want %d", len(rows), rowsExpected)
+		}
+	}
+
+	f([]int{1})
+	f([]int{maxRowsPerTailQuery})
+	f([]int{maxRowsPerTailQuery / 2, maxRowsPerTailQuery / 2})
+
+	// Test that the limit is applied per query
+	tp := newTailProcessor(func() {}, false)
+	for range 2 {
+		tp.writeBlock(0, newTestDataBlock(maxRowsPerTailQuery))
+		if _, err := tp.getTailRows(); err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+	}
+}
+
+func TestTailProcessorWriteBlock_Failure(t *testing.T) {
+	// Test that tailProcessor.writeBlock() cancels the query when rows exceed the limit
+	f := func(rowsPerBlock []int) {
+		t.Helper()
+
+		canceled := false
+		tp := newTailProcessor(func() { canceled = true }, false)
+		for _, n := range rowsPerBlock {
+			tp.writeBlock(0, newTestDataBlock(n))
+		}
+
+		if _, err := tp.getTailRows(); err == nil {
+			t.Fatalf("expecting non-nil error")
+		}
+		if !canceled {
+			t.Fatalf("expecting canceled query")
+		}
+	}
+
+	// A single block exceeds the limit
+	f([]int{maxRowsPerTailQuery + 1})
+
+	// Multiple blocks exceed the limit
+	f([]int{maxRowsPerTailQuery, 1})
+}
+
+func newTestDataBlock(rowsCount int) *logstorage.DataBlock {
+	timestamps := make([]string, rowsCount)
+	for i := range timestamps {
+		timestamps[i] = "2025-01-01T00:00:00Z"
+	}
+
+	var db logstorage.DataBlock
+	db.SetColumns([]logstorage.BlockColumn{
+		{
+			Name:   "_time",
+			Values: timestamps,
+		},
+	})
+	return &db
+}
+
+func TestTailProcessorGetTailRows(t *testing.T) {
+	tp := newTailProcessor(func() {}, false)
+
+	const streamA = "test-stream-a"
+	const streamB = "test-stream-b"
+	const ts = int64(1e9)
+
+	row := func(timestamp int64, msg string) logRow {
+		return logRow{
+			timestamp: timestamp,
+			fields:    []logstorage.Field{{Name: "_msg", Value: msg}},
+		}
+	}
+
+	f := func(streamID string, input []logRow, wantMsgs ...string) {
+		t.Helper()
+		tp.perStreamRows[streamID] = input
+		got, err := tp.getTailRows()
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		var gotMsgs []string
+		for _, r := range got {
+			for _, field := range r {
+				if field.Name == "_msg" {
+					gotMsgs = append(gotMsgs, field.Value)
+				}
+			}
+		}
+		if !slices.Equal(gotMsgs, wantMsgs) {
+			t.Fatalf("got msgs %v; want %v", gotMsgs, wantMsgs)
+		}
+	}
+
+	// First time: row A is emitted.
+	f(streamA, []logRow{row(ts, "A")}, "A")
+
+	// Same timestamp, new content: A is deduped, B is emitted.
+	f(streamA, []logRow{row(ts, "A"), row(ts, "B")}, "B")
+
+	// Both seen now: nothing emitted.
+	f(streamA, []logRow{row(ts, "A"), row(ts, "B")})
+
+	// Empty input: nothing emitted.
+	f(streamA, nil)
+
+	// Multiple new timestamps, unsorted input: emitted in chronological order.
+	f(streamA, []logRow{row(ts+2, "D"), row(ts+1, "C")}, "C", "D")
+
+	// Boundary is now ts+2 with D seen: A is dropped (older), D is dropped (duplicate).
+	f(streamA, []logRow{row(ts, "A"), row(ts+2, "D")})
+
+	// D with an extra empty field: dropped (duplicate).
+	f(streamA, []logRow{{
+		timestamp: ts + 2,
+		fields:    []logstorage.Field{{Name: "_msg", Value: "D"}, {Name: "foo", Value: ""}},
+	}})
+
+	// Per-stream state: streamB emits A even though streamA already deduped it.
+	f(streamB, []logRow{row(ts, "A")}, "A")
+
+	// streamA is unaffected by streamB and still drops its boundary row D.
+	f(streamA, []logRow{row(ts+2, "D")})
 }
