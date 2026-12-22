@@ -1193,7 +1193,7 @@ are unavailable in the cluster. This can be done by the following ways:
 
 [HTTP querying APIs](https://docs.victoriametrics.com/victorialogs/querying/#http-api) return the `VL-Partial-Response` response header,
 which is set to `true` if the response is partial, to `false` if the response is complete, and to `unknown` if this cannot be determined,
-e.g. for unbuffered streaming queries.
+e.g. for unbuffered streaming queries. If partial responses are disabled, the header is always set to `false`.
 
 See [high availability docs for VictoriaLogs cluster](https://docs.victoriametrics.com/victorialogs/cluster/#high-availability) for more details.
 

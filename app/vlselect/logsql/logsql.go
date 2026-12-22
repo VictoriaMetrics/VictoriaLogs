@@ -198,7 +198,7 @@ func ProcessFacetsRequest(ctx context.Context, w http.ResponseWriter, r *http.Re
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
+	ca.writeResponseHeaders(h, qctx, startTime)
 
 	// Write response
 	WriteFacetsResponse(w, m)
@@ -309,7 +309,7 @@ func ProcessHitsRequest(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
+	ca.writeResponseHeaders(h, qctx, startTime)
 
 	// Write response
 	WriteHitsSeries(w, m)
@@ -449,7 +449,7 @@ func ProcessFieldNamesRequest(ctx context.Context, w http.ResponseWriter, r *htt
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
+	ca.writeResponseHeaders(h, qctx, startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, fieldNames)
@@ -497,7 +497,7 @@ func ProcessFieldValuesRequest(ctx context.Context, w http.ResponseWriter, r *ht
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
+	ca.writeResponseHeaders(h, qctx, startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, values)
@@ -531,7 +531,7 @@ func ProcessStreamFieldNamesRequest(ctx context.Context, w http.ResponseWriter, 
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
+	ca.writeResponseHeaders(h, qctx, startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, names)
@@ -579,7 +579,7 @@ func ProcessStreamFieldValuesRequest(ctx context.Context, w http.ResponseWriter,
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
+	ca.writeResponseHeaders(h, qctx, startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, values)
@@ -617,7 +617,7 @@ func ProcessStreamIDsRequest(ctx context.Context, w http.ResponseWriter, r *http
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
+	ca.writeResponseHeaders(h, qctx, startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, streamIDs)
@@ -655,7 +655,7 @@ func ProcessStreamsRequest(ctx context.Context, w http.ResponseWriter, r *http.R
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
+	ca.writeResponseHeaders(h, qctx, startTime)
 
 	// Write results
 	WriteValuesWithHitsJSON(w, streams)
@@ -1110,7 +1110,7 @@ func ProcessStatsQueryRangeRequest(ctx context.Context, w http.ResponseWriter, r
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
+	ca.writeResponseHeaders(h, qctx, startTime)
 
 	// Write response
 	WriteStatsQueryRangeResponse(w, rows)
@@ -1233,7 +1233,7 @@ func ProcessStatsQueryRequest(ctx context.Context, w http.ResponseWriter, r *htt
 	h := w.Header()
 
 	h.Set("Content-Type", "application/json")
-	ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
+	ca.writeResponseHeaders(h, qctx, startTime)
 
 	// Write response
 	WriteStatsQueryResponse(w, rows)
@@ -1320,7 +1320,7 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 		} else {
 			h.Set("Content-Type", "application/stream+json")
 		}
-		ca.writeResponseHeaders(h, qctx.QueryStats.GetQueryCompleteness(), startTime)
+		ca.writeResponseHeaders(h, qctx, startTime)
 
 		if format == "csv" {
 			_, _ = sw.Write(csvHeader)
@@ -1933,7 +1933,7 @@ func parseStringSlice(argName, s string) ([]string, error) {
 	return a, nil
 }
 
-func (ca *commonArgs) writeResponseHeaders(h http.Header, qc logstorage.QueryCompleteness, startTime time.Time) {
+func (ca *commonArgs) writeResponseHeaders(h http.Header, qctx *logstorage.QueryContext, startTime time.Time) {
 	// Write request duration
 	accessControlExposeHeaders := []string{"VL-Request-Duration-Seconds", "VL-Partial-Response"}
 	h.Set("VL-Request-Duration-Seconds", fmt.Sprintf("%.3f", time.Since(startTime).Seconds()))
@@ -1946,6 +1946,11 @@ func (ca *commonArgs) writeResponseHeaders(h http.Header, qc logstorage.QueryCom
 		h.Set("ProjectID", fmt.Sprintf("%d", tenantID.ProjectID))
 	}
 
+	qc := qctx.QueryStats.GetQueryCompleteness()
+	if !qctx.AllowPartialResponse {
+		// The response cannot be partial if partial responses are disabled, since the query fails when some vlstorage node is unavailable.
+		qc = logstorage.QueryCompletenessComplete
+	}
 	h.Set("VL-Partial-Response", getPartialResponseHeaderValue(qc))
 
 	for i, v := range accessControlExposeHeaders {
