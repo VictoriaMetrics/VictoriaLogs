@@ -48,24 +48,61 @@ describe("useFetchFieldNames", () => {
 
   it("serves repeated requests from the cache", async () => {
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(jsonResponse(["a"]))
+      .mockResolvedValueOnce(jsonResponse(["_msg", "a"]))
       .mockResolvedValueOnce(jsonResponse(["b"]));
     vi.stubGlobal("fetch", fetchMock);
 
     const { result } = renderHook(() => useFetchFieldNames(), { wrapper });
 
     await act(async () => {
-      await result.current.fetchFieldNames({ period: period(0) });
+      const fieldNames = await result.current.fetchFieldNames({ period: period(0) });
+      expect(fieldNames).toEqual([{ value: "a", hits: 1 }]);
     });
     await act(async () => {
       await result.current.fetchFieldNames({ period: period(100) });
     });
     await act(async () => {
-      await result.current.fetchFieldNames({ period: period(0) });
+      const fieldNames = await result.current.fetchFieldNames({ period: period(0), skipNoiseFields: false });
+      expect(fieldNames).toEqual([{ value: "_msg", hits: 1 }, { value: "a", hits: 1 }]);
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(result.current.fieldNames.map(f => f.value)).toEqual(["a"]);
+    expect(result.current.fieldNames.map(f => f.value)).toEqual(["_msg", "a"]);
+  });
+
+  it("uses a separate cache entry when ignoring pipes", async () => {
+    const fetchMock = vi.fn((_url: string, init: RequestInit) => {
+      const params = init.body as URLSearchParams;
+      return Promise.resolve(jsonResponse(params.get("ignore_pipes") === "1" ? ["collector"] : ["source_name"]));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useFetchFieldNames(), { wrapper });
+    const options = { period: period(0), query: "* | rename collector as source_name" };
+
+    await act(async () => {
+      expect(await result.current.fetchFieldNames(options)).toEqual([{ value: "source_name", hits: 1 }]);
+    });
+    await act(async () => {
+      expect(await result.current.fetchFieldNames({ ...options, ignorePipes: true }))
+        .toEqual([{ value: "collector", hits: 1 }]);
+    });
+    await act(async () => {
+      expect(await result.current.fetchFieldNames(options)).toEqual([{ value: "source_name", hits: 1 }]);
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns an empty array for a successful empty response", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse([])));
+
+    const { result } = renderHook(() => useFetchFieldNames(), { wrapper });
+
+    await act(async () => {
+      const fieldNames = await result.current.fetchFieldNames({ period: period(0) });
+      expect(fieldNames).toEqual([]);
+    });
   });
 
   it("keeps fetchFieldNames stable when the cache changes", async () => {
@@ -87,8 +124,9 @@ describe("useFetchFieldNames", () => {
 
     const { result } = renderHook(() => useFetchFieldNames(), { wrapper });
 
-    let first: Promise<void> = Promise.resolve();
-    let second: Promise<void> = Promise.resolve();
+    type FetchPromise = ReturnType<typeof result.current.fetchFieldNames>;
+    let first: FetchPromise = Promise.resolve(undefined);
+    let second: FetchPromise = Promise.resolve(undefined);
     act(() => {
       first = result.current.fetchFieldNames({ period: period(0) });
     });
@@ -100,14 +138,14 @@ describe("useFetchFieldNames", () => {
     expect(pending[0].signal.aborted).toBe(true);
 
     await act(async () => {
-      await first;
+      expect(await first).toBeUndefined();
     });
     expect(result.current.loading).toBe(true);
     expect(result.current.error).toBe("");
 
     await act(async () => {
       pending[1].resolve(["new"]);
-      await second;
+      expect(await second).toEqual([{ value: "new", hits: 1 }]);
     });
 
     await waitFor(() => expect(result.current.loading).toBe(false));

@@ -11,10 +11,18 @@ $padding-smaller: calc($padding-small / 2);
   gap: $padding-small;
   min-height: 28px;
   border-radius: $border-radius-small;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
 
   &:hover {
     background-color: $color-hover-black;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $color-primary;
+    outline-offset: -2px;
   }
 
   &_any {

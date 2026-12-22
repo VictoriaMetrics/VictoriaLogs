@@ -37,8 +37,15 @@ const FiltersBarPreview: FC = () => {
 
   const handleApplyFilters = (isInclude: boolean) => () => {
     const operator = isInclude ? ExtraFilterOperator.Equals : ExtraFilterOperator.NotEquals;
-    const extraFiltersFields = fieldFilter ? fieldValues.map(v => ({ field: fieldFilter, value: v, operator })) : [];
-    const extraFiltersStreams = streamFieldFilter ? streamValues.map(v => ({ field: streamFieldFilter, value: v, operator })) : [];
+
+    const extraFiltersFields = fieldFilter
+      ? fieldValues.map(v => ({ field: fieldFilter, value: v, operator }))
+      : [];
+
+    const extraFiltersStreams = streamFieldFilter
+      ? streamValues.map(v => ({ field: streamFieldFilter, value: v, operator, isStream: true }))
+      : [];
+
     const newExtraFilters = extraFiltersFields.concat(extraFiltersStreams);
     upsertFilters(newExtraFilters);
     setHasAppliedFilter(true);

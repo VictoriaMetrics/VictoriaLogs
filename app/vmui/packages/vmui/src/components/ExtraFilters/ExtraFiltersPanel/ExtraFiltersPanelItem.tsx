@@ -9,7 +9,7 @@ import { isStreamFilter } from "../utils/isStreamFilter";
 
 type Props = {
   filter: ExtraFilter & { label: string };
-  onRemove: (field: string, value: string) => void;
+  onRemove: (field: string, value: string, isStream: boolean) => void;
 }
 
 const ExtraFiltersPanelItem: FC<Props> = ({ filter, onRemove }) => {
@@ -19,7 +19,7 @@ const ExtraFiltersPanelItem: FC<Props> = ({ filter, onRemove }) => {
   const isStream = isStreamFilter(filter);
 
   const handleRemove = useCallback(() => {
-    onRemove(filter.field, filter.value);
+    onRemove(filter.field, filter.value, !!isStream);
   }, [filter, onRemove]);
 
   useEffect(() => {

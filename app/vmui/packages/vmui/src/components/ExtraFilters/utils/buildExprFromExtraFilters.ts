@@ -33,16 +33,17 @@ const buildFilterExpr: ExprBuilder = ({ field, operator, filters }: BuildExprOpt
 
   const isRegexOp = operator === ExtraFilterOperator.Regex || operator === ExtraFilterOperator.NotRegex;
   const isNegationOp = operator === ExtraFilterOperator.NotEquals || operator === ExtraFilterOperator.NotRegex;
+  const quotedField = JSON.stringify(field);
 
   let expr = "";
 
   if (normalValues.length) {
     if (isRegexOp) {
       // (field:~"v1" OR field:~"v2")
-      expr = `(${normalValues.map(v => `${field}:~${v}`).join(" OR ")})`;
+      expr = `(${normalValues.map(v => `${quotedField}:~${v}`).join(" OR ")})`;
     } else {
       // field:in("v1","v2")
-      expr = `${field}:in(${normalValues.join(", ")})`;
+      expr = `${quotedField}:in(${normalValues.join(", ")})`;
     }
   }
 
@@ -51,7 +52,7 @@ const buildFilterExpr: ExprBuilder = ({ field, operator, filters }: BuildExprOpt
       console.warn(`${operator} operator is not supported for ${specialValues.join(" and ")} values.`);
     }
 
-    const specialExpr = specialValues.map(v => `${field}:${v}`).join(" OR ");
+    const specialExpr = specialValues.map(v => `${quotedField}:${v}`).join(" OR ");
     expr = (expr ? `${expr} OR ` : "") + specialExpr;
   }
 

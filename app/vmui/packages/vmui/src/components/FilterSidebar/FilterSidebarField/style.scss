@@ -29,13 +29,22 @@ $icon-width: 14px;
     display: flex;
     align-items: center;
     justify-content: center;
+    width: 100%;
     min-height: 28px;
     padding-inline: $padding-global $padding-small;
+    color: inherit;
+    font: inherit;
+    text-align: left;
     cursor: pointer;
     transition: background-color 200ms ease-in;
 
     &:hover {
       background-color: $color-hover-black;
+    }
+
+    &:focus-visible {
+      outline: 2px solid $color-primary;
+      outline-offset: -2px;
     }
   }
 
@@ -48,10 +57,6 @@ $icon-width: 14px;
     &__title {
       line-height: 2;
       font-weight: 600;
-    }
-
-    &__hits {
-      color: $color-text-secondary;
     }
   }
 
