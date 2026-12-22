@@ -147,7 +147,7 @@ so they would be stored twice.
 Instead, delete all the logs for the missing time range in cluster `A`, and then copy them from cluster `B`:
 
 1. Stop sending queries to cluster `A`, for example, by routing all the queries to cluster `B` in [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/).
-   Otherwise, queries to cluster `A` return incomplete results until the recovery is finished.
+   Otherwise, queries to cluster `A` fail or return incomplete results until the recovery is finished.
 1. Replace the broken disk and restore the `vlstorage` node from the latest backup. If there is no backup, then start the node with an empty disk.
 1. Find the time range of the lost logs. It starts at the time of the last backup and ends when the node stopped accepting logs.
    After that, `vlinsert` sends new logs to the remaining `vlstorage` nodes, so these logs aren't lost.
@@ -182,15 +182,16 @@ Instead, delete all the logs for the missing time range in cluster `A`, and then
    or copy the logs in smaller time ranges, for example, hour by hour.
    If `-maxBackfillAge` is set at `vlstorage` nodes in cluster `A`, then make sure it covers the whole range, otherwise the copied logs are dropped.
    Send the logs directly to `vlinsert` in cluster `A`, not via `vlagent`, since `vlagent` would also send them to cluster `B`.
-   If the copy is interrupted, then start again from the deletion step for the same time range.
+   If the copy is interrupted or `curl` prints an error, then some logs may be missing, so start again from the deletion step for the same time range.
 1. Make sure both clusters have the same number of logs for this time range.
    Wait for a few seconds after the copy before checking, since newly ingested logs become visible for querying with a small delay:
 
    ```sh
-   curl http://vlselect-a:9471/select/logsql/query --data-urlencode 'query=_time:[2026-10-27T10:00:00Z, 2026-10-27T14:00:00Z) | stats count()'
-   curl http://vlselect-b:9471/select/logsql/query --data-urlencode 'query=_time:[2026-10-27T10:00:00Z, 2026-10-27T14:00:00Z) | stats count()'
+   curl http://vlselect-a:9471/select/logsql/query --data-urlencode 'query=_time:[2026-10-27T10:00:00Z, 2026-10-27T14:00:00Z) -_msg:"" | stats count()'
+   curl http://vlselect-b:9471/select/logsql/query --data-urlencode 'query=_time:[2026-10-27T10:00:00Z, 2026-10-27T14:00:00Z) -_msg:"" | stats count()'
    ```
 
+   The `-_msg:""` filter skips empty logs, which [may remain after the deletion](https://docs.victoriametrics.com/victorialogs/#how-to-delete-logs).
    If the numbers differ, then repeat the steps starting from the deletion for this time range.
 
 1. Send queries to cluster `A` again.
