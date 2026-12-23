@@ -1,6 +1,6 @@
 import { FC, useEffect } from "preact/compat";
 import Header from "../Header/Header";
-import { matchPath, Outlet, useLocation } from "react-router-dom";
+import { matchPath, Navigate, Outlet, useLocation } from "react-router-dom";
 import "./style.scss";
 import { getAppModeEnable } from "../../utils/app-mode";
 import classNames from "classnames";
@@ -14,13 +14,18 @@ import { useAppState } from "../../state/common/StateContext";
 import {
   useBrowserTabSync
 } from "../../components/Configurators/GlobalSettings/BrowserTabController/hooks/useBrowserTabSync";
+import {
+  getTenantModeRedirectSearch
+} from "../../components/Configurators/GlobalSettings/TenantsConfiguration/hooks/useTenantMode";
 
 const LogsLayout: FC = () => {
   const appModeEnable = getAppModeEnable();
   const { isMobile } = useDeviceDetect();
-  const { pathname } = useLocation();
+  const { pathname, search, hash, state } = useLocation();
   const { isDarkTheme } = useAppState();
   useBrowserTabSync();
+
+  const nextSearch = getTenantModeRedirectSearch(search);
 
   const setDocumentTitle = () => {
     const matchedEntry = Object.entries(routerOptions).find(([path]) => {
@@ -40,6 +45,17 @@ const LogsLayout: FC = () => {
       console.info(migrateStorage);
     }
   }, []);
+
+  // Set tenant_mode before mounting the page so time range initialization preserves it.
+  if (nextSearch !== undefined) {
+    return (
+      <Navigate
+        to={{ pathname, search: nextSearch, hash }}
+        state={state}
+        replace
+      />
+    );
+  }
 
   return <section
     className={classNames({

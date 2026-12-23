@@ -1,8 +1,6 @@
 import { useSearchParams } from "react-router-dom";
 import { getFromStorage, saveToStorage } from "../../../../../utils/storage";
-import { useState, useCallback, useRef } from "preact/compat";
-import useEventListener from "../../../../../hooks/useEventListener";
-import { toPrefixedKey } from "../../../../../utils/storage/utils";
+import { useCallback, useRef } from "preact/compat";
 import { useTenants } from "../../../../../hooks/useTenants";
 
 export type TenantMode = "single" | "multitenant";
@@ -20,9 +18,16 @@ const getStoredTenantMode = (): TenantMode => {
   return isValidTenantMode(mode) ? mode : DEFAULT_TENANT_MODE;
 };
 
+export const getTenantModeRedirectSearch = (search: string): string | undefined => {
+  const params = new URLSearchParams(search);
+  if (isValidTenantMode(params.get(URL_KEY))) return undefined;
+
+  params.set(URL_KEY, getStoredTenantMode());
+  return `?${params.toString()}`;
+};
+
 export const useTenantMode = (availableTenants?: string[]) => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [storedMode, setStoredMode] = useState(getStoredTenantMode);
 
   const { tenants } = useTenants();
   const selectedTenantsRef = useRef(tenants);
@@ -32,7 +37,7 @@ export const useTenantMode = (availableTenants?: string[]) => {
   availableTenantsRef.current = availableTenants;
 
   const fromUrl = searchParams.get(URL_KEY);
-  const tenantMode = isValidTenantMode(fromUrl) ? fromUrl : storedMode;
+  const tenantMode = isValidTenantMode(fromUrl) ? fromUrl : getStoredTenantMode();
 
   const setTenantMode = useCallback((mode: TenantMode): void => {
     if (mode === tenantMode) return;
@@ -49,13 +54,6 @@ export const useTenantMode = (availableTenants?: string[]) => {
 
     setSearchParams(nextSearchParams, { replace: true });
   }, [searchParams, setSearchParams, tenantMode]);
-
-  const handleUpdateStorage = (event: StorageEvent) => {
-    if (event.key !== toPrefixedKey(STORAGE_KEY)) return;
-    setStoredMode(getStoredTenantMode());
-  };
-
-  useEventListener("storage", handleUpdateStorage);
 
   return {
     tenantMode,
