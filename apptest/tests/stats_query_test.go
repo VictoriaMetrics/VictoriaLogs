@@ -13,11 +13,27 @@ func TestVlsingleStatsQuery_Success(t *testing.T) {
 
 	sut := tc.MustStartDefaultVlsingle()
 
+	testStatsQuery_Success(t, sut)
+}
+
+func TestVlclusterStatsQuery_Success(t *testing.T) {
+	tc := apptest.NewTestCase(t)
+	defer tc.Stop()
+
+	sut := tc.MustStartDefaultVlcluster()
+
+	testStatsQuery_Success(t, sut)
+}
+
+func testStatsQuery_Success(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+	// The {app="a"} and {app="b"} streams are stored at distinct storage nodes in cluster.
 	records := []string{
-		`{"_msg":"a","_time":"2025-01-01T00:00:00Z","x":"1"}`,
-		`{"_msg":"b","_time":"2025-01-01T00:00:01Z","x":"5"}`,
+		`{"_msg":"a","_time":"2025-01-01T00:00:00Z","app":"a","x":"1"}`,
+		`{"_msg":"b","_time":"2025-01-01T00:00:01Z","app":"b","x":"5"}`,
 	}
-	sut.JSONLineWrite(t, records, apptest.IngestOpts{})
+	sut.JSONLineWrite(t, records, apptest.IngestOpts{
+		StreamFields: "app",
+	})
 	sut.ForceFlush(t)
 
 	f := func(query, resultExpected string) {
@@ -65,12 +81,25 @@ func TestVlsingleStatsQuery_Success(t *testing.T) {
 	f(`* | delete _time | stats count() q `, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"q"},"value":[1735689900,"2"]}]}}`)
 }
 
+func TestVlsingleStatsQueryRateWithTimeBucket(t *testing.T) {
+	tc := apptest.NewTestCase(t)
+	defer tc.Stop()
+
+	sut := tc.MustStartDefaultVlsingle()
+
+	testStatsQueryRateWithTimeBucket(t, sut)
+}
+
 func TestVlclusterStatsQueryRateWithTimeBucket(t *testing.T) {
 	tc := apptest.NewTestCase(t)
 	defer tc.Stop()
 
 	sut := tc.MustStartDefaultVlcluster()
 
+	testStatsQueryRateWithTimeBucket(t, sut)
+}
+
+func testStatsQueryRateWithTimeBucket(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
 	records := []string{
 		`{"_msg":"a","_time":"2025-01-01T00:00:00Z","status":"400","bytes":400}`,
 		`{"_msg":"b","_time":"2025-01-01T00:00:01Z","status":"400","bytes":400}`,
@@ -100,6 +129,19 @@ func TestVlsingleStatsQuery_Failure(t *testing.T) {
 
 	sut := tc.MustStartDefaultVlsingle()
 
+	testStatsQuery_Failure(t, sut)
+}
+
+func TestVlclusterStatsQuery_Failure(t *testing.T) {
+	tc := apptest.NewTestCase(t)
+	defer tc.Stop()
+
+	sut := tc.MustStartDefaultVlcluster()
+
+	testStatsQuery_Failure(t, sut)
+}
+
+func testStatsQuery_Failure(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
 	records := []string{
 		`{"_msg":"a","_time":"2025-01-01T00:00:00Z","x":"1"}`,
 		`{"_msg":"b","_time":"2025-01-01T00:00:01Z","x":"5"}`,
@@ -124,20 +166,36 @@ func TestVlsingleStatsQuery_Failure(t *testing.T) {
 	f(`* | last 1`)
 }
 
-func TestStatsQueryHistogram(t *testing.T) {
+func TestVlsingleStatsQueryHistogram(t *testing.T) {
 	tc := apptest.NewTestCase(t)
 	defer tc.Stop()
 
 	sut := tc.MustStartDefaultVlsingle()
 
+	testStatsQueryHistogram(t, sut)
+}
+
+func TestVlclusterStatsQueryHistogram(t *testing.T) {
+	tc := apptest.NewTestCase(t)
+	defer tc.Stop()
+
+	sut := tc.MustStartDefaultVlcluster()
+
+	testStatsQueryHistogram(t, sut)
+}
+
+func testStatsQueryHistogram(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+	// The {app="a"} and {app="b"} streams are stored at distinct storage nodes in cluster.
 	records := []string{
-		`{"_time":"2025-01-01T00:00:01Z","size":1,"x":"a"}`,
-		`{"_time":"2025-01-01T00:00:02Z","size":2,"x":"b"}`,
-		`{"_time":"2025-01-01T00:00:03Z","size":3,"x":"a"}`,
-		`{"_time":"2025-01-01T00:00:04Z","size":4,"x":"b"}`,
-		`{"_time":"2025-01-01T00:00:05Z","size":5,"x":"b"}`,
+		`{"_time":"2025-01-01T00:00:01Z","size":1,"x":"a","app":"a"}`,
+		`{"_time":"2025-01-01T00:00:02Z","size":2,"x":"b","app":"b"}`,
+		`{"_time":"2025-01-01T00:00:03Z","size":3,"x":"a","app":"a"}`,
+		`{"_time":"2025-01-01T00:00:04Z","size":4,"x":"b","app":"b"}`,
+		`{"_time":"2025-01-01T00:00:05Z","size":5,"x":"b","app":"a"}`,
 	}
-	sut.JSONLineWrite(t, records, apptest.IngestOpts{})
+	sut.JSONLineWrite(t, records, apptest.IngestOpts{
+		StreamFields: "app",
+	})
 	sut.ForceFlush(t)
 
 	// check histogram without by (...)
@@ -171,12 +229,25 @@ func TestStatsQueryHistogram(t *testing.T) {
 	}
 }
 
-func TestStatsQueryRelativeTime(t *testing.T) {
+func TestVlsingleStatsQueryRelativeTime(t *testing.T) {
 	tc := apptest.NewTestCase(t)
 	defer tc.Stop()
 
 	sut := tc.MustStartDefaultVlsingle()
 
+	testStatsQueryRelativeTime(t, sut)
+}
+
+func TestVlclusterStatsQueryRelativeTime(t *testing.T) {
+	tc := apptest.NewTestCase(t)
+	defer tc.Stop()
+
+	sut := tc.MustStartDefaultVlcluster()
+
+	testStatsQueryRelativeTime(t, sut)
+}
+
+func testStatsQueryRelativeTime(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
 	records := []string{
 		`{"app":"foo","ts":"2026-03-27T11:54:59.999999999Z","msg":"11:54:59.999999999"}`,
 		`{"app":"foo","ts":"2026-03-27T11:55:00.000000000Z","msg":"11:55:00.000000000"}`,

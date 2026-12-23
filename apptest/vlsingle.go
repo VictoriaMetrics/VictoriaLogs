@@ -160,6 +160,19 @@ func (app *Vlsingle) LogsQLQueryRaw(t *testing.T, query string, opts QueryOpts) 
 	return app.node.cli.PostFormWithTenant(t, opts.AccountID, opts.ProjectID, url, values)
 }
 
+// Facets sends HTTP POST request to /select/logsql/facets endpoint and returns the plain response.
+//
+// See https://docs.victoriametrics.com/victorialogs/querying/#querying-facets
+func (app *Vlsingle) Facets(t *testing.T, query string, opts FacetsOpts) string {
+	t.Helper()
+
+	values := opts.asURLValues()
+	values.Add("query", query)
+
+	url := fmt.Sprintf("http://%s/select/logsql/facets", app.node.httpListenAddr)
+	return app.node.cli.PostFormSuccess(t, url, values)
+}
+
 // FieldNames sends HTTP POST request to /select/logsql/field_names endpoint and returns the plain response.
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#querying-field-names

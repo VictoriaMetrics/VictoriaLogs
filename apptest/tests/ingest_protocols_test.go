@@ -10,7 +10,22 @@ import (
 func TestVlsingleIngestionProtocols(t *testing.T) {
 	tc := apptest.NewTestCase(t)
 	defer tc.Stop()
+
 	sut := tc.MustStartDefaultVlsingle()
+
+	testIngestionProtocols(t, sut)
+}
+
+func TestVlclusterIngestionProtocols(t *testing.T) {
+	tc := apptest.NewTestCase(t)
+	defer tc.Stop()
+
+	sut := tc.MustStartDefaultVlcluster()
+
+	testIngestionProtocols(t, sut)
+}
+
+func testIngestionProtocols(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
 	type opts struct {
 		query        string
 		wantLogLines []string

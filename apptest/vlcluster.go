@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/VictoriaMetrics/VictoriaLogs/app/vlstorage/netinsert"
+	"github.com/VictoriaMetrics/VictoriaLogs/lib/logstorage"
 )
 
 // Vlcluster holds the state of a VictoriaLogs cluster.
@@ -97,6 +100,27 @@ func (app *Vlcluster) JSONLineWrite(t *testing.T, records []string, opts IngestO
 	_, statusCode := app.insertNode.cli.PostWithTenant(t, opts.AccountID, opts.ProjectID, url, "text/plain", data)
 	if statusCode != http.StatusOK {
 		t.Fatalf("unexpected status code when sending data to %s: got %d, want %d", url, statusCode, http.StatusOK)
+	}
+}
+
+// NativeWrite is a test helper function that sends a collection of records
+// to /insert/native API.
+//
+// See https://github.com/VictoriaMetrics/VictoriaLogs/blob/master/app/vlinsert/nativeinsert/nativeinsert.go
+func (app *Vlcluster) NativeWrite(t *testing.T, records []logstorage.InsertRow, opts QueryOpts) {
+	t.Helper()
+	var data []byte
+	for _, record := range records {
+		data = record.Marshal(data)
+	}
+	dstURL := fmt.Sprintf("http://%s/insert/native", app.insertNode.httpListenAddr)
+	uv := opts.asURLValues()
+	uv.Add("version", netinsert.ProtocolVersion)
+	dstURL += "?" + uv.Encode()
+
+	_, statusCode := app.insertNode.cli.PostWithTenant(t, opts.AccountID, opts.ProjectID, dstURL, "application/octet-stream", data)
+	if statusCode != http.StatusOK {
+		t.Fatalf("unexpected status code when sending data to %s: got %d, want %d", dstURL, statusCode, http.StatusOK)
 	}
 }
 
