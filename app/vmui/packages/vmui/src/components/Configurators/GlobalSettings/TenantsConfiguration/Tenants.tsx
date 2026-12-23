@@ -26,7 +26,7 @@ const MAX_TENANTS_DISPLAY = 1000;
 const TENANT_SEARCH_THRESHOLD = 9;
 
 const Tenants: FC = () => {
-  const { tenants, fetchTenants, cancelFetchAccountIds, isLoading, error } = useFetchTenants();
+  const { tenants, fetchTenants, cancelFetchTenants, isLoading, error } = useFetchTenants();
   const isReadyTenants = !error && !isLoading;
   const { tenants: selectedTenants, setTenants: setSelectedTenants } = useTenants();
   const { tenantMode, setTenantMode } = useTenantMode(tenants);
@@ -101,11 +101,11 @@ const Tenants: FC = () => {
       void fetchTenants();
     } else {
       setSearch("");
-      cancelFetchAccountIds();
+      cancelFetchTenants();
     }
-  }, [openPopup, fetchTenants, cancelFetchAccountIds]);
+  }, [openPopup, fetchTenants, cancelFetchTenants]);
 
-  useEffect(() => cancelFetchAccountIds, []);
+  useEffect(() => cancelFetchTenants, []);
 
   return (
     <div className="vm-tenant-input">

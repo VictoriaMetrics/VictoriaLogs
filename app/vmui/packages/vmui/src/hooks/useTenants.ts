@@ -2,11 +2,6 @@ import { useMemo } from "preact/compat";
 import { useSearchParams } from "react-router-dom";
 import { TenantMode } from "../components/Configurators/GlobalSettings/TenantsConfiguration/hooks/useTenantMode";
 
-export type TenantUrlType = {
-  AccountID: string
-  ProjectID: string
-}
-
 // Supports legacy accountID/projectID URLs used before tenant multi-select was introduced in November 2026.
 export const getLegacyTenantSearchParams = (source: URLSearchParams): URLSearchParams => {
   const params = new URLSearchParams();

@@ -31,12 +31,6 @@
     }
   }
 
-  &__fields {
-    display: grid;
-    gap: calc($padding-small / 2);
-    padding: $padding-global;
-  }
-
   &-list {
     min-width: 280px;
     max-height: 300px;
@@ -72,14 +66,6 @@
         text-align: right;
       }
     }
-  }
-
-  &__buttons {
-    display: flex;
-    justify-content: space-between;
-    gap: $padding-small;
-    padding: $padding-small;
-    border-top: $border-divider;
   }
 
   &-header {

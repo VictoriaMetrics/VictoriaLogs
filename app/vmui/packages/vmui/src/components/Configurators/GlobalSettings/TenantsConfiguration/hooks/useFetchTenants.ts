@@ -63,7 +63,7 @@ export const useFetchTenants = () => {
     }
   }, [fetchUrl]);
 
-  const cancelFetchAccountIds = useCallback(() => {
+  const cancelFetchTenants = useCallback(() => {
     abortControllerRef.current?.abort();
     abortControllerRef.current = undefined;
     setIsLoading(false);
@@ -74,5 +74,6 @@ export const useFetchTenants = () => {
     fetchTenants,
     isLoading,
     error,
-    cancelFetchAccountIds };
+    cancelFetchTenants,
+  };
 };

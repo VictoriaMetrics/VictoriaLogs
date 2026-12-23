@@ -65,33 +65,6 @@ export const InfoIcon = () => (
   </svg>
 );
 
-export const InfoOutlineIcon = () => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-  >
-    <circle
-      cx="12"
-      cy="12"
-      r="10"
-      strokeWidth="2"
-      stroke="currentColor"
-    />
-    <path
-      d="M12 17V11"
-      strokeWidth="2"
-      strokeLinecap="round"
-      stroke="currentColor"
-    />
-    <circle
-      cx="12"
-      cy="8"
-      r="1"
-      fill="currentColor"
-    />
-  </svg>
-);
-
 export const WarningIcon = () => (
   <svg
     viewBox="0 0 24 24"
@@ -107,17 +80,6 @@ export const ErrorIcon = () => (
     fill="currentColor"
   >
     <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"></path>
-  </svg>
-);
-
-export const RefreshIcon = () => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="currentColor"
-  >
-    <path
-      d="M12 6v3l4-4-4-4v3c-4.42 0-8 3.58-8 8 0 1.57.46 3.03 1.24 4.26L6.7 14.8c-.45-.83-.7-1.79-.7-2.8 0-3.31 2.69-6 6-6zm6.76 1.74L17.3 9.2c.44.84.7 1.79.7 2.8 0 3.31-2.69 6-6 6v-3l-4 4 4 4v-3c4.42 0 8-3.58 8-8 0-1.57-.46-3.03-1.24-4.26z"
-    ></path>
   </svg>
 );
 
@@ -635,17 +597,6 @@ export const AutocompleteIcon = () => (
     <path
       d="m20 7 .94-2.06L23 4l-2.06-.94L20 1l-.94 2.06L17 4l2.06.94zM8.5 7l.94-2.06L11.5 4l-2.06-.94L8.5 1l-.94 2.06L5.5 4l2.06.94zM20 12.5l-.94 2.06-2.06.94 2.06.94.94 2.06.94-2.06L23 15.5l-2.06-.94zm-2.29-3.38-2.83-2.83c-.2-.19-.45-.29-.71-.29s-.51.1-.71.29L2.29 17.46c-.39.39-.39 1.02 0 1.41l2.83 2.83c.2.2.45.3.71.3s.51-.1.71-.29l11.17-11.17c.39-.39.39-1.03 0-1.42m-3.54-.7 1.41 1.41L14.41 11 13 9.59zM5.83 19.59l-1.41-1.41L11.59 11 13 12.41z"
     ></path>
-  </svg>
-);
-
-export const MinusIcon = () => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="currentColor"
-  >
-    <path
-      d="M2.62207 11C2.62207 10.4477 3.06979 10 3.62207 10H20.3784C20.9306 10 21.3784 10.4477 21.3784 11V13C21.3784 13.5523 20.9306 14 20.3784 14H3.62207C3.06979 14 2.62207 13.5523 2.62207 13V11Z"
-    />
   </svg>
 );
 

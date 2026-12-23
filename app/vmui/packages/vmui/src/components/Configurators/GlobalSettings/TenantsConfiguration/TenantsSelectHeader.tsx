@@ -17,12 +17,12 @@ const modes = [
   {
     value: "single" as TenantMode,
     docs: `${LOGS_DOCS_URL}/#multitenancy`,
-    hits: "Select one tenant to query its logs",
+    hint: "Select one tenant to query its logs",
   },
   {
     value: "multitenant" as TenantMode,
     docs: `${LOGS_DOCS_URL}/#multitenant-querying`,
-    hits: "Select multiple tenants to query their logs",
+    hint: "Select multiple tenants to query their logs",
   },
 ];
 
@@ -51,7 +51,7 @@ const TenantsSelectHeader: FC<Props> = ({ tenantMode, onChange }) => {
                 <div className="vm-tenant-input-header-mode-option">
                   <span className="vm-tenant-input-header-mode-option__label">{v}</span>
                   <span className="vm-tenant-input-header-mode-option__info">
-                    {modes.find(m => v === m.value)?.hits}
+                    {modes.find(m => v === m.value)?.hint}
                   </span>
                 </div>
               )
