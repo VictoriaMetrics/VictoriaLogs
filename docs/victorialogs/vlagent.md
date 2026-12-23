@@ -488,6 +488,7 @@ Until it does, it keeps writing to the renamed file, which `vlagent` continues t
 
 The `copytruncate` strategy is also supported, but some log lines may be lost: lines written between copying
 and truncating the file, or not yet read by `vlagent` before truncation, are not collected.
+New lines may also be lost if the file grows back to its previous size or larger before `vlagent` detects the truncation.
 Use `create` or `nocreate` when possible. Compressed rotated files (for example, `.gz`) are not read.
 
 > Note: if you are collecting logs from a well-known application such as nginx, Apache, or PostgreSQL,
