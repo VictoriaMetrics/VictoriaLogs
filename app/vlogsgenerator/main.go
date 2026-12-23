@@ -22,7 +22,7 @@ import (
 )
 
 var (
-	addr    = flag.String("addr", "stdout", "HTTP address to push the generated logs to; if it is set to stdout, then logs are generated to stdout")
+	addr    = flag.String("addr", "stdout", "HTTP address to push the generated logs to; if it is set to stdout, then logs are generated to stdout; if it starts with s3:// or fs://, then logs are generated into a temporary storage and uploaded to the object storage as per-day partitions; see -clone.days and -clone.partCopies")
 	workers = flag.Int("workers", 1, "The number of workers to use to push logs to -addr")
 
 	start         = newTimeFlag("start", "-1d", "Generated logs start from this time; see https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#timestamp-formats")
@@ -66,8 +66,12 @@ func main() {
 	buildinfo.Init()
 	logger.Init()
 
+	if start.nsec >= end.nsec {
+		logger.Fatalf("-start=%s must be smaller than -end=%s", start, end)
+	}
+
 	var remoteWriteURL *url.URL
-	if *addr != "stdout" {
+	if *addr != "stdout" && !isObjectStorageAddr(*addr) {
 		urlParsed, err := url.Parse(*addr)
 		if err != nil {
 			logger.Fatalf("cannot parse -addr=%q: %s", *addr, err)
@@ -81,9 +85,6 @@ func main() {
 		remoteWriteURL = urlParsed
 	}
 
-	if start.nsec >= end.nsec {
-		logger.Fatalf("-start=%s must be smaller than -end=%s", start, end)
-	}
 	if *activeStreams <= 0 {
 		logger.Fatalf("-activeStreams must be bigger than 0; got %d", *activeStreams)
 	}
@@ -109,6 +110,11 @@ func main() {
 	}
 	cfg.activeStreams /= *workers
 	cfg.totalStreams /= *workers
+
+	if isObjectStorageAddr(*addr) {
+		runDirect(cfg)
+		return
+	}
 
 	logger.Infof("start -workers=%d workers for ingesting -logsPerStream=%d log entries per each -totalStreams=%d (-activeStreams=%d) on a time range -start=%s, -end=%s to -addr=%s",
 		*workers, *logsPerStream, *totalStreams, *activeStreams, toRFC3339(start.nsec), toRFC3339(end.nsec), *addr)

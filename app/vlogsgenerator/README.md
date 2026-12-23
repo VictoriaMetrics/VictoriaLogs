@@ -87,6 +87,45 @@ to `-addr` command-line flag. For example, the following command writes the gene
 bin/vlogsgenerator -addr=http://localhost:9428/insert/jsonline
 ```
 
+### How to write logs to object storage?
+
+If `-addr` starts with `s3://` or `fs://`, `vlogsgenerator` writes the generated logs to the object storage instead of sending them to VictoriaLogs over HTTP.
+It generates the logs into a temporary local storage and then uploads the resulting per-day partitions to `-addr`.
+The uploaded data can be used as `-offload.destination` at VictoriaLogs. This simplifies preparing big datasets for testing the search performance over offloaded data.
+For example, the following command generates a day of logs and uploads it to S3:
+
+```
+bin/vlogsgenerator \
+  -addr=s3://bucket/path \
+  -start=2024-01-01 -end=2024-01-02 \
+  -activeStreams=100 -logsPerStream=10_000 \
+  -s3.endpoint=http://localhost:9000 \
+  -s3.accessKeyFile=/path/to/access_key -s3.secretKeyFile=/path/to/secret_key
+```
+
+The following optional command-line flags help generating bigger datasets faster:
+
+* `-forceMerge` - merge the parts of every generated partition into bigger parts before uploading. By default the parts are uploaded as is.
+* `-clone.days` - the total number of consecutive daily partitions to create, starting from the first generated day. The generated partitions are cloned into the remaining days in a round-robin manner,
+  so the first generated days contain the original data, while the other days contain copies of it. This allows creating many partitions without generating a lot of logs.
+  Generate logs for multiple days in order to get different data in the cloned partitions. The value must be bigger than or equal to the number of generated days.
+  Cloned partitions keep the timestamps of the logs they were cloned from, so queries limited to a specific time range match only the original days.
+* `-clone.partCopies` - the number of copies of every `datadb` part to upload into every partition. This allows creating many files per partition without generating a lot of logs.
+
+For example, the following command generates logs for 7 days and creates 3 years of daily partitions with 20 copies of every part in each partition:
+
+```
+bin/vlogsgenerator \
+  -addr=s3://bucket/path \
+  -start=2023-06-15 -end=2023-06-22 \
+  -activeStreams=20 -logsPerStream=700 \
+  -forceMerge -clone.days=1095 -clone.partCopies=20 \
+  -s3.endpoint=http://localhost:9000 \
+  -s3.accessKeyFile=/path/to/access_key -s3.secretKeyFile=/path/to/secret_key
+```
+
+Partitions that already exist in the object storage are skipped, so it is safe to run the same command again after an interrupted upload.
+
 ### Configuration
 
 `vlogsgenerator` accepts various command-line flags, which can be used for configuring the number and the shape of the generated logs.
