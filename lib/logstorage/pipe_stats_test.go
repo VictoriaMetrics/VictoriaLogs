@@ -572,3 +572,28 @@ func TestPipeStatsUpdateNeededFields(t *testing.T) {
 	f("stats by (b1,b2) count(f1,f2) r1", "r1,r2", "", "b1,b2,f1,f2", "")
 	f("stats by (b1,b2) count(f1,f2) r1, count(f1,f3) r2", "r1,r3", "", "b1,b2,f1,f2", "")
 }
+
+func TestPipeStatsInitFilterInValues(t *testing.T) {
+	f := func(pipeStr, resultExpected string) {
+		t.Helper()
+
+		p := mustParsePipe(pipeStr, 0)
+		getFieldValues := func(_ *Query, _ string) ([]string, error) {
+			return []string{"a", "b"}, nil
+		}
+		pNew, err := p.initFilterInValues(&inValuesCache{}, getFieldValues)
+		if err != nil {
+			t.Fatalf("unexpected error: %s", err)
+		}
+		result := pNew.String()
+		if result != resultExpected {
+			t.Fatalf("unexpected result\ngot\n%s\nwant\n%s", result, resultExpected)
+		}
+		mustParsePipe(result, 0)
+	}
+
+	f(`stats count() if (x:in(foo | keep x)) c`, `stats count(*) if (x:in(a,b)) as c`)
+	f(`stats count() if (x:contains_any(foo | keep x)) c`, `stats count(*) if (x:contains_any(a,b)) as c`)
+	f(`stats count() switch(case (x:in(foo | keep x)) as c1, default as c2)`, `stats count(*) if (x:in(a,b)) as c1, count(*) if (!(x:in(a,b))) as c2`)
+	f(`stats count() switch(case (x:foo) as c1, default as c2)`, `stats count(*) switch(case (x:foo) as c1, default as c2)`)
+}
