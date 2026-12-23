@@ -115,17 +115,15 @@ const QueryPageBody: FC<Props> = ({ data, queryParams, period, isLoading, isPend
           })}
         >
           <div ref={settingsRef}/>
-          {!isPreview && (
-            <DownloadLogsModal queryParams={queryParams}>
-              <Tooltip title="Download Logs">
-                <Button
-                  variant="text"
-                  startIcon={<DownloadIcon/>}
-                  aria-label="Download Logs"
-                />
-              </Tooltip>
-            </DownloadLogsModal>
-          )}
+          <DownloadLogsModal queryParams={queryParams}>
+            <Tooltip title="Download Logs">
+              <Button
+                variant="text"
+                startIcon={<DownloadIcon/>}
+                aria-label="Download Logs"
+              />
+            </Tooltip>
+          </DownloadLogsModal>
           <Tooltip title={hideLogs ? "Show Logs" : "Hide Logs"}>
             <Button
               variant="text"

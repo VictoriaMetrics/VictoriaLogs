@@ -36,7 +36,7 @@ const OverviewLogs: FC<Props> = ({ period }) => {
   const [searchParams] = useSearchParams();
 
   const { relativeTime, getUrlParams } = useTimePeriod();
-  const { logs, isLoading, error, fetchLogs, abort, queryParams } = useFetchLogs();
+  const { logs, isLoading, error, fetchLogs, abort } = useFetchLogs();
   const { extraParams } = useExtraFilters();
   const { fieldFilter, fieldValueFilters } = useFieldFilter();
   const { streamFieldFilter, streamFieldValueFilters } = useStreamFieldFilter();
@@ -159,7 +159,6 @@ const OverviewLogs: FC<Props> = ({ period }) => {
           <QueryPageBody
             isPreview
             data={logs}
-            queryParams={queryParams}
             period={period}
             isLoading={isLoading}
           />
