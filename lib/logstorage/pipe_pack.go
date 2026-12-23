@@ -88,6 +88,7 @@ func (ppp *pipePackProcessor) writeBlock(workerID uint, br *blockResult) {
 		v := bytesutil.ToUnsafeString(buf[bufLen:])
 		shard.rc.addValue(v)
 	}
+	shard.buf = buf
 	shard.fields = fields
 
 	br.addResultColumn(shard.rc)
