@@ -16,11 +16,12 @@ aliases:
 
 Benchmarking and Comparisons:
 
-* [Victorialogs vs Loki - Benchmarking Results](https://www.truefoundry.com/blog/victorialogs-vs-loki)
-* [VictoriaLogs vs ClickHouse for Logs](https://logchef.app/comparisons/victorialogs-vs-clickhouse/)
+* [Victorialogs vs Loki - Benchmarking Results by TrueFoundry](https://www.truefoundry.com/blog/victorialogs-vs-loki)
+* [VictoriaLogs vs Loki on 24 Million Log Lines: Storage Size, Memory and Search Speed by OPTiM](https://tech-blog.optim.co.jp/entry/2026/12/24/100000)
+* [VictoriaLogs vs ClickHouse for Logs by Logchef](https://logchef.app/comparisons/victorialogs-vs-clickhouse/)
 * [We rebuilt project logging at Zerops on VictoriaLogs](https://zerops.io/articles/we-rebuilt-project-logging-at-zerops-on-victoria-logs)
 * [Rebuilding Licious Logging with Vector and VictoriaLogs](https://www.licious.in/tech-blog/beyond-the-log-line-moving-licious-to-vector-and-victorialogs)
-* [VictoriaLogs in Production: 20x Compression and MCP](https://optymized.net/blog/victorialogs-production-logging-mcp-case-study)
+* [VictoriaLogs in Production: 20x Compression and MCP by Optymized](https://optymized.net/blog/victorialogs-production-logging-mcp-case-study)
 * [Building HA VictoriaLogs at Hepsiburada: Architecture Decisions, Setup, and Lessons Learned](https://medium.com/@m.emirhanaydin/victorialogs-ile-ha-log-altyap%C4%B1s%C4%B1-kurdum-mimari-kararlar-kurulum-ve-yolda-kar%C5%9F%C4%B1la%C5%9Ft%C4%B1%C4%9F%C4%B1m-sorunlar-34b142497e3f)
 * [VictoriaLogs: The Space-Efficient Alternative to Elasticsearch for Log Management](https://medium.com/@kienlt.qn/victorialogs-the-space-efficient-alternative-to-elasticsearch-for-log-management-b9948f4ef05c)
 * [Grafana vs. VictoriaLogs vs. Datadog: Real Engineers Weigh In on Observability Stacks](https://medium.com/@PlanB./grafana-vs-victorialogs-vs-datadog-real-engineers-weigh-in-on-observability-stacks-1699558e62c6)
@@ -38,10 +39,10 @@ Kubernetes Deployment and Production:
 
 Integration and Data Collection:
 
-* [GDPR-compliant website analytics with nginx, VictoriaLogs and Grafana](https://ayedo.de/posts/dsgvo-konforme-website-analytics-mit-nginx-victorialogs-und-grafana/)
+* [GDPR-compliant website analytics with nginx, VictoriaLogs and Grafana by ayedo](https://ayedo.de/posts/dsgvo-konforme-website-analytics-mit-nginx-victorialogs-und-grafana/)
 * [Vector.dev: introduction, AWS S3 logs, and integration with VictoriaLogs](https://itnext.io/vector-dev-introduction-aws-s3-logs-and-integration-with-victorialogs-d3585d7d9218)
 * [Using Vector and VictoriaLogs for Collect Switch Syslog](https://blog.vitalvas.com/post/2024/12/02/using-vector-and-victorialogs-for-collect-switch-syslog/)
-* [Using pebble to ship application logs to VictoriaLogs](https://blog.nndi.cloud/posts/using-pebble-to-send-logs-to-loki/)
+* [Using pebble to ship application logs to VictoriaLogs by NNDI](https://blog.nndi.cloud/posts/using-pebble-to-send-logs-to-loki/)
 * [How to Extend Percona Monitoring and Management to Add Logging Functionality](https://www.percona.com/blog/how-to-extend-percona-monitoring-and-management-to-add-logging-functionality/)
 * [Getting Victoria Logs running on FreeBSD](https://dan.langille.org/2026/06/14/getting-victoria-logs-running-on-freebsd/)
 * [Getting Nginx logs into Victoria-Logs](https://dan.langille.org/2026/06/17/getting-nginx-logs-into-victoria-logs/)
