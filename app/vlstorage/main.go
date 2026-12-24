@@ -279,8 +279,7 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 
-	if strings.HasPrefix(path, "/internal/") && r.Method != "POST" {
-		http.Error(w, fmt.Sprintf("Only POST method is allowed; got %s.", r.Method), http.StatusMethodNotAllowed)
+	if strings.HasPrefix(path, "/internal/") && !httpserver.CheckCSRF(w, r) {
 		return true
 	}
 
@@ -537,7 +536,7 @@ func (*Storage) CanWriteData() error {
 		return &httpserver.ErrorWithStatusCode{
 			Err: fmt.Errorf("cannot add rows into storage in read-only mode; the storage can be in read-only mode "+
 				"because of lack of free disk space at -storageDataPath=%s", *storageDataPath),
-			StatusCode: http.StatusTooManyRequests,
+			StatusCode: http.StatusServiceUnavailable,
 		}
 	}
 	return nil

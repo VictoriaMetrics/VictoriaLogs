@@ -155,7 +155,7 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 
 	// The internal RPC endpoints are served at /internal/rpc/* paths.
 	// Accept requests to the deprecated /internal/select/* and /internal/delete/* paths,
-	// since cluster components still send requests to them.
+	// since older vlselect nodes still send requests to them.
 	if strings.HasPrefix(path, "/internal/select/") || strings.HasPrefix(path, "/internal/delete/") {
 		path = "/internal/rpc/" + strings.TrimPrefix(path, "/internal/")
 	}
@@ -164,6 +164,9 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 		if !*enableInternalDelete {
 			httpserver.Errorf(w, r, "requests to /internal/rpc/delete/* are disabled; pass -internaldelete.enable command-line flag for enabling them; "+
 				"see https://docs.victoriametrics.com/victorialogs/#how-to-delete-logs")
+			return true
+		}
+		if !httpserver.CheckCSRF(w, r) {
 			return true
 		}
 		internalselect.RequestHandler(r.Context(), w, r, path)
@@ -446,8 +449,7 @@ func deleteHandler(w http.ResponseWriter, r *http.Request, path string) {
 }
 
 func processDeleteRunTaskRequest(ctx context.Context, w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, fmt.Sprintf("Only POST method is allowed; got %s.", r.Method), http.StatusMethodNotAllowed)
+	if !httpserver.CheckCSRF(w, r) {
 		return
 	}
 
@@ -479,6 +481,10 @@ func processDeleteRunTaskRequest(ctx context.Context, w http.ResponseWriter, r *
 }
 
 func processDeleteStopTaskRequest(ctx context.Context, w http.ResponseWriter, r *http.Request) {
+	if !httpserver.CheckCSRF(w, r) {
+		return
+	}
+
 	taskID := r.FormValue("task_id")
 	if taskID == "" {
 		httpserver.Errorf(w, r, "missing task_id arg")

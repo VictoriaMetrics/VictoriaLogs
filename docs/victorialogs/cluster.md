@@ -78,8 +78,8 @@ All the VictoriaLogs cluster components are horizontally scalable and can be dep
 
 Communication between `vlinsert` / `vlselect` and `vlstorage` is done via HTTP over the port specified by the `-httpListenAddr` flag (`9428` by default):
 
-- `vlinsert` sends data to the `/internal/insert` HTTP endpoint at `vlstorage`.
-- `vlselect` sends queries to `/internal/select/*` HTTP endpoints at `vlstorage`.
+- `vlinsert` sends data to the `/internal/rpc/insert` HTTP endpoint at `vlstorage`.
+- `vlselect` sends queries to `/internal/rpc/select/*` HTTP endpoints at `vlstorage`.
 
 This HTTP-based communication model allows using reverse proxies for authorization, routing, and encryption between components.
 
@@ -136,6 +136,70 @@ There is no magic coordination logic or consensus algorithms in this scheme. Thi
 
 See also [replication](https://docs.victoriametrics.com/victorialogs/cluster/#replication).
 
+### How to recover a broken vlstorage node in HA setup
+
+Suppose the HA setup has two clusters, `A` and `B`, and the disk of a `vlstorage` node in cluster `A` breaks.
+The node can be restored from the [backup](https://docs.victoriametrics.com/victorialogs/#backup-and-restore), but the logs stored on it after the last backup are lost.
+Cluster `B` has these logs, but they can't be copied for the broken node only, since logs are spread among `vlstorage` nodes differently in different clusters.
+Copying all the logs for this time range from cluster `B` doesn't work either, since the remaining nodes in cluster `A` still have their share of these logs,
+so they would be stored twice.
+
+Instead, delete all the logs for the missing time range in cluster `A`, and then copy them from cluster `B`:
+
+1. Stop sending queries to cluster `A`, for example, by routing all the queries to cluster `B` in [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/).
+   Otherwise, queries to cluster `A` fail or return incomplete results until the recovery is finished.
+1. Replace the broken disk and restore the `vlstorage` node from the latest backup. If there is no backup, then start the node with an empty disk.
+1. Find the time range of the lost logs. It starts at the time of the last backup and ends when the node stopped accepting logs.
+   After that, `vlinsert` sends new logs to the remaining `vlstorage` nodes, so these logs aren't lost.
+   Some logs arrive with a delay, so start the range a bit earlier, for example, an hour before the last backup.
+   This is safe, since the logs for the whole range are deleted and copied again.
+   If there is no backup, then the range covers all the stored logs. In this case, copy them day by day.
+1. Delete the logs for this time range in cluster `A` via [the delete API](https://docs.victoriametrics.com/victorialogs/#how-to-delete-logs).
+   The delete API must be enabled with `-delete.enable` command-line flag at `vlselect` and `-internaldelete.enable` command-line flag at `vlstorage` nodes in cluster `A`.
+   For example, the following command deletes logs from `2026-10-27T10:00:00Z` to `2026-10-27T14:00:00Z`:
+
+   ```sh
+   curl -X POST http://vlselect-a:9471/delete/run_task --data-urlencode 'filter=_time:[2026-10-27T10:00:00Z, 2026-10-27T14:00:00Z)'
+   ```
+
+1. Wait until the deletion task is finished, by checking that the task returned at the previous step is no longer listed at `/delete/active_tasks`:
+
+   ```sh
+   curl http://vlselect-a:9471/delete/active_tasks
+   ```
+
+   The deletion may take hours if the time range contains a lot of logs. Don't skip this step, otherwise the running deletion task may delete some of the logs copied at the next step.
+1. Copy the logs for the same time range from cluster `B` to cluster `A`:
+
+   ```sh
+   curl -sS --fail http://vlselect-b:9471/select/logsql/query --data-urlencode 'query=_time:[2026-10-27T10:00:00Z, 2026-10-27T14:00:00Z)' \
+     | curl -sS --fail -X POST -H 'Content-Type: application/stream+json' --data-binary @- http://vlinsert-a:9481/insert/jsonline
+   ```
+
+   The query returns every log with its `_stream` field, and `/insert/jsonline` uses this field for restoring the original [log streams](https://docs.victoriametrics.com/victorialogs/keyconcepts/#stream-fields),
+   so don't pass the `_stream_fields` query arg there.
+   The query may take longer than `-search.maxQueryDuration` (30s by default), so increase this flag at `vlselect` in cluster `B`,
+   or copy the logs in smaller time ranges, for example, hour by hour.
+   If `-maxBackfillAge` is set at `vlstorage` nodes in cluster `A`, then make sure it covers the whole range, otherwise the copied logs are dropped.
+   Send the logs directly to `vlinsert` in cluster `A`, not via `vlagent`, since `vlagent` would also send them to cluster `B`.
+   If the copy is interrupted or `curl` prints an error, then some logs may be missing, so start again from the deletion step for the same time range.
+1. Make sure both clusters have the same number of logs for this time range.
+   Wait for a few seconds after the copy before checking, since newly ingested logs become visible for querying with a small delay:
+
+   ```sh
+   curl http://vlselect-a:9471/select/logsql/query --data-urlencode 'query=_time:[2026-10-27T10:00:00Z, 2026-10-27T14:00:00Z) -_msg:"" | stats count()'
+   curl http://vlselect-b:9471/select/logsql/query --data-urlencode 'query=_time:[2026-10-27T10:00:00Z, 2026-10-27T14:00:00Z) -_msg:"" | stats count()'
+   ```
+
+   The `-_msg:""` filter skips empty logs, which [may remain after the deletion](https://docs.victoriametrics.com/victorialogs/#how-to-delete-logs).
+   If the numbers differ, then repeat the steps starting from the deletion for this time range.
+
+1. Send queries to cluster `A` again.
+
+If [multitenancy](https://docs.victoriametrics.com/victorialogs/#multitenancy) is used, then repeat the deletion, copying and checking steps for every tenant,
+by passing `AccountID` and `ProjectID` HTTP headers to every request above.
+The list of tenants with logs on the given time range can be retrieved via [`/select/tenant_ids`](https://docs.victoriametrics.com/victorialogs/querying/#querying-tenants) at `vlselect` in cluster `B`.
+
 ## Replication
 
 `vlinsert` doesn't replicate incoming logs among `vlstorage` nodes in [VictoriaLogs cluster](https://docs.victoriametrics.com/victorialogs/cluster/#architecture).
@@ -159,9 +223,9 @@ so there is little practical sense in relying on automatic data recovery from th
 A single-node VictoriaLogs instance can be used as `vlstorage` node in [VictoriaLogs cluster setup](https://docs.victoriametrics.com/victorialogs/cluster/#architecture).
 See [single-node vs cluster](https://victoriametrics.com/blog/victorialogs-architecture-basics/#single-node-vs-cluster) for the big picture on when to choose each:
 
-- It accepts data ingestion requests from `vlinsert` via `/internal/insert` HTTP endpoint at the TCP port specified via `-httpListenAddr` command-line flag.
+- It accepts data ingestion requests from `vlinsert` via `/internal/rpc/insert` HTTP endpoint at the TCP port specified via `-httpListenAddr` command-line flag.
   This endpoint can be disabled via `-internalinsert.disable` command-line flag. See [security docs](https://docs.victoriametrics.com/victorialogs/cluster/#security) for details.
-- It accepts queries from `vlselect` via `/internal/select/*` HTTP endpoints at the TCP port specified via `-httpListenAddr` command-line flag.
+- It accepts queries from `vlselect` via `/internal/rpc/select/*` HTTP endpoints at the TCP port specified via `-httpListenAddr` command-line flag.
   These endpoints can be disabled via `-internalselect.disable` command-line flag. See [security docs](https://docs.victoriametrics.com/victorialogs/cluster/#security) for details.
 
 Every `vlstorage` node can be used as a single-node VictoriaLogs instance:
@@ -190,14 +254,14 @@ without direct access from the Internet. HTTP authorization proxies such as [vma
 must be used in front of `vlinsert` and `vlselect` for authorizing access to these components from the Internet.
 See [these docs](https://docs.victoriametrics.com/victorialogs/security-and-lb/) for details.
 
-It is possible to disallow access to `/internal/insert` endpoint and `/internal/select/*` endpoints by running VictoriaLogs with `-internalinsert.disable`
+It is possible to disallow access to `/internal/rpc/insert` endpoint and `/internal/rpc/select/*` endpoints by running VictoriaLogs with `-internalinsert.disable`
 and `-internalselect.disable` command-line flags.
 
 It is possible to disallow access to [HTTP insert APIs](https://docs.victoriametrics.com/victorialogs/data-ingestion/#http-apis) via `-insert.disable` command-line flag.
-This flag also disables access to `/internal/insert/*` endpoints.
+This flag also disables access to `/internal/rpc/insert` endpoint.
 
 It is possible to disally access to [HTTP query APIs](https://docs.victoriametrics.com/victorialogs/querying/#http-api) via `-select.disable` command-line flag.
-This flag also disables access to `/internal/select/*` endpoints.
+This flag also disables access to `/internal/rpc/select/*` endpoints.
 
 By default, all the VictoriaLogs cluster components (`vlinsert`, `vlselect`, `vlstorage`) support all the HTTP endpoints including `/insert/*` and `/select/*`.
 It is recommended disabling select endpoints on dedicated `vlinsert` nodes and insert endpoints on dedicated `vlselect` nodes:

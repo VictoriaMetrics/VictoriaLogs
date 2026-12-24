@@ -393,7 +393,7 @@ The following HTTP endpoints are exposed at `http://victoria-logs:9428/` in this
   rewrites all the stored logs. That's why it isn't recommended to delete logs on a frequent basis - it is intended for rare exceptional cases
   such as GDPR compliance or removal of accidentally written security-sensitive data.
 
-- `/delete/stop_task?task_id=<id>` - cancels the deletion task with the given `<id>`. If the canceled task was already running,
+- `POST /delete/stop_task?task_id=<id>` - cancels the deletion task with the given `<id>`. If the canceled task was already running,
   then it doesn't restore already deleted data.
 
 - `/delete/active_tasks` - returns a JSON array with the following information about active deletion tasks:
@@ -451,6 +451,9 @@ Here are the working examples of HA configuration for VictoriaLogs using Docker 
 - [Fluent Bit](https://github.com/VictoriaMetrics/VictoriaLogs/tree/master/deployment/docker/victorialogs/fluentbit/)
 - [Logstash](https://github.com/VictoriaMetrics/VictoriaLogs/tree/master/deployment/docker/victorialogs/logstash/)
 - [Vector](https://github.com/VictoriaMetrics/VictoriaLogs/tree/master/deployment/docker/victorialogs/vector/)
+
+If the disk of one of the instances breaks, then see [how to recover the lost logs from another instance](https://docs.victoriametrics.com/victorialogs/cluster/#how-to-recover-a-broken-vlstorage-node-in-ha-setup).
+The same steps apply to single-node instances - just use the address of the instance instead of `vlselect` and `vlinsert` addresses, and enable only the `-delete.enable` command-line flag.
 
 ## Backup and restore
 
