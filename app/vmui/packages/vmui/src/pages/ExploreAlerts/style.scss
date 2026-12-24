@@ -1,0 +1,72 @@
+@use "src/styles/variables" as *;
+
+.vm-alerts {
+  position: relative;
+  display: grid;
+  // Allow long queries to shrink and scroll instead of stretching the page.
+  grid-template-columns: minmax(0, 1fr);
+  gap: $padding-medium;
+  font-size: $font-size;
+
+  .vm-accordion-header {
+    // Reserve space for the arrow.
+    padding: $padding-small 40px $padding-small $padding-global;
+
+    &:hover {
+      background-color: $color-hover-black;
+    }
+  }
+}
+
+.vm-alerts-group {
+  overflow: hidden;
+
+  &__title {
+    padding: $padding-global;
+    font-weight: 500;
+  }
+}
+
+.vm-alerts-rule {
+  margin: 0 0 $padding-small $padding-global;
+  border-left: 4px solid $color-success;
+
+  &_firing,
+  &_unhealthy {
+    border-left-color: $color-error;
+  }
+
+  &_pending {
+    border-left-color: $color-warning;
+  }
+}
+
+.vm-alerts-target {
+  display: grid;
+  gap: $padding-small;
+  padding: $padding-small $padding-global;
+}
+
+.vm-alerts-query {
+  display: grid;
+  justify-items: start;
+  gap: $padding-small;
+
+  .vm-code-example {
+    width: 100%;
+  }
+}
+
+.vm-alerts-modal {
+  .vm-modal-content {
+    width: min(1000px, 90vw);
+  }
+
+  .vm-modal-content-header__title {
+    max-width: none;
+  }
+
+  &.vm-modal_mobile .vm-modal-content {
+    width: 100vw;
+  }
+}

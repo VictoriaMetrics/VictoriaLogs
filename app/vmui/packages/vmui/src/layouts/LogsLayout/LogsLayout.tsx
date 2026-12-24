@@ -11,6 +11,7 @@ import { footerLinksToLogs } from "../../constants/footerLinks";
 import WebStorageCheck from "../../components/WebStorageCheck/WebStorageCheck";
 import { migrateStorageToPrefixedKeys } from "../../utils/storage";
 import { useAppState } from "../../state/common/StateContext";
+import useFetchAppConfig from "../../hooks/useFetchAppConfig";
 import {
   useBrowserTabSync
 } from "../../components/Configurators/GlobalSettings/BrowserTabController/hooks/useBrowserTabSync";
@@ -21,6 +22,7 @@ const LogsLayout: FC = () => {
   const { pathname } = useLocation();
   const { isDarkTheme } = useAppState();
   useBrowserTabSync();
+  useFetchAppConfig();
 
   const setDocumentTitle = () => {
     const matchedEntry = Object.entries(routerOptions).find(([path]) => {

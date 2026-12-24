@@ -2,6 +2,8 @@ const router = {
   home: "/",
   overview: "/overview",
   icons: "/icons",
+  rules: "/rules",
+  notifiers: "/notifiers",
 };
 
 export interface RouterOptionsHeader {
@@ -31,6 +33,14 @@ export const routerOptions: { [key: string]: RouterOptions } = {
   },
   [router.icons]: {
     title: "Icons",
+    header: {}
+  },
+  [router.rules]: {
+    title: "Rules",
+    header: {}
+  },
+  [router.notifiers]: {
+    title: "Notifiers",
     header: {}
   },
 };

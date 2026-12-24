@@ -8,7 +8,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import useEventListener from "../../../hooks/useEventListener";
 
 interface ModalProps {
-  title?: string
+  title?: ReactNode
   children: ReactNode
   footer?: ReactNode
   onClose: () => void
