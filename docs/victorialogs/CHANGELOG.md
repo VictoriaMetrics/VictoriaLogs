@@ -27,7 +27,7 @@ according to the following docs:
 
 - If you use a version older than v1.56.0, then upgrade all the cluster components, including the lower-level clusters in [multi-level cluster setups](https://docs.victoriametrics.com/victorialogs/cluster/#multi-level-cluster-setup), to v1.56.0 before upgrading any of them to this release to avoid any downtime.
 - If a proxy such as [vmauth](https://docs.victoriametrics.com/victoriametrics/vmauth/) between the VictoriaLogs cluster components allows or routes requests by path, then before upgrading configure it to handle the new `/internal/rpc/insert`, `/internal/rpc/force_flush`, `/internal/rpc/select/*` and `/internal/rpc/delete/*` paths in the same way as the corresponding old paths. Keep the old paths until all the components are upgraded.
-- If the lower-level clusters in a [multi-level cluster setup](https://docs.victoriametrics.com/victorialogs/cluster/#multi-level-cluster-setup) are managed by [VictoriaMetrics operator](https://docs.victoriametrics.com/operator/) with `spec.requestsLoadBalancer` enabled at `VLCluster`, then upgrade this operator to v0.77.0 or newer before upgrading VictoriaLogs.
+- If a lower-level cluster in a [multi-level cluster setup](https://docs.victoriametrics.com/victorialogs/cluster/#multi-level-cluster-setup) is managed by [VictoriaMetrics operator](https://docs.victoriametrics.com/operator/) with `spec.requestsLoadBalancer.enabled: true` at `VLCluster`, then wait for the operator v0.77.0 release and upgrade the operator to it before upgrading `vlinsert` in the upper-level cluster.
 
 **Update note 2:** [log deletion](https://docs.victoriametrics.com/victorialogs/#how-to-delete-logs): `/delete/stop_task` no longer accepts `GET` requests. Use `POST` instead.
 
