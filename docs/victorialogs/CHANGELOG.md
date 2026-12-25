@@ -23,6 +23,10 @@ according to the following docs:
 
 ## tip
 
+## [v1.57.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.57.0)
+
+Released at 2026-12-25
+
 **Update note 1:** [VictoriaLogs cluster](https://docs.victoriametrics.com/victorialogs/cluster/): `vlinsert` and `vlselect` now send requests to other cluster components at the `/internal/rpc/*` paths instead of the old `/internal/*` paths. The new paths are accepted starting from the previous release [v1.56.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.56.0). See [#2045](https://github.com/VictoriaMetrics/VictoriaLogs/pull/2045).
 
 - If you use a version older than v1.56.0, then upgrade all the cluster components, including the lower-level clusters in [multi-level cluster setups](https://docs.victoriametrics.com/victorialogs/cluster/#multi-level-cluster-setup), to v1.56.0 before upgrading any of them to this release to avoid any downtime.
