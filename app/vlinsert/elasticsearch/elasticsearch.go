@@ -11,6 +11,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bufferedwriter"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/httpserver"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/protoparser/protoparserutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/timeutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/writeconcurrencylimiter"
@@ -135,6 +136,7 @@ func RequestHandler(path string, w http.ResponseWriter, r *http.Request) bool {
 
 var (
 	bulkRequestsTotal   = metrics.NewCounter(`vl_http_requests_total{path="/insert/elasticsearch/_bulk"}`)
+	bulkErrorsTotal     = metrics.NewCounter(`vl_http_errors_total{path="/insert/elasticsearch/_bulk"}`)
 	bulkRequestDuration = metrics.NewSummary(`vl_http_request_duration_seconds{path="/insert/elasticsearch/_bulk"}`)
 )
 
@@ -157,13 +159,35 @@ func readBulkRequest(streamName string, r io.Reader, encoding string, timeFields
 	defer insertutil.PutLineReader(lr)
 
 	n := 0
+	errors := 0
+	var lastError error
 	for {
 		hasMoreLines, err := readBulkLine(lr, timeFields, msgFields, preserveKeys, lmp)
-		if err != nil || !hasMoreLines {
+		if err != nil {
+			lastError = err
+			if hasMoreLines {
+				errors++
+				logger.Warnf("elasticsearch: cannot decode log message #%d in /_bulk request: %s", n+errors, err)
+				continue
+			}
+			bulkErrorsTotal.Add(errors)
+			if n == 0 && errors > 0 {
+				return 0, lastError
+			}
 			return n, err
+		}
+		if !hasMoreLines {
+			break
 		}
 		n++
 	}
+	bulkErrorsTotal.Add(errors)
+
+	if errors > 0 && n == 0 {
+		return 0, lastError
+	}
+
+	return n, nil
 }
 
 func readBulkLine(lr *insertutil.LineReader, timeFields, msgFields, preserveKeys []string, lmp insertutil.LogMessageProcessor) (bool, error) {
@@ -205,12 +229,12 @@ func readBulkLine(lr *insertutil.LineReader, timeFields, msgFields, preserveKeys
 		if len(lineTail) > tailBytes {
 			lineTail = lineTail[len(lineTail)-tailBytes:]
 		}
-		return false, fmt.Errorf("cannot parse json-encoded log entry: %w; last %d bytes: %q", err, len(lineTail), lineTail)
+		return true, fmt.Errorf("cannot parse json-encoded log entry: %w; last %d bytes: %q", err, len(lineTail), lineTail)
 	}
 
 	ts, err := extractTimestampFromFields(timeFields, p.Fields)
 	if err != nil {
-		return false, fmt.Errorf("cannot parse timestamp: %w", err)
+		return true, fmt.Errorf("cannot parse timestamp: %w", err)
 	}
 	if ts == 0 {
 		ts = time.Now().UnixNano()

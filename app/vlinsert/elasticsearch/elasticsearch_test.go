@@ -14,6 +14,35 @@ import (
 	"github.com/VictoriaMetrics/VictoriaLogs/app/vlinsert/insertutil"
 )
 
+func TestReadBulkRequest_SkipInvalidDocumentsLikeJsonline(t *testing.T) {
+	// See https://github.com/VictoriaMetrics/VictoriaLogs/issues/2040
+	data := `{"create":{}}
+{"message":"a","_time":"1686026893"}
+{"create":{}}
+{"message":"b",}
+{"create":{}}
+{"message":"c","_time":"1686026894"}
+`
+	timeFields := []string{"_time"}
+	msgFields := []string{"message"}
+	tlp := &insertutil.TestLogMessageProcessor{}
+
+	r := bytes.NewBufferString(data)
+	rows, err := readBulkRequest("test", r, "", timeFields, msgFields, nil, tlp)
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	if rows != 2 {
+		t.Fatalf("unexpected rows read; got %d; want %d", rows, 2)
+	}
+	timestampsExpected := []int64{1686026893000000000, 1686026894000000000}
+	resultExpected := `{"_msg":"a"}
+{"_msg":"c"}`
+	if err := tlp.Verify(timestampsExpected, resultExpected); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestReadBulkRequest_Failure(t *testing.T) {
 	f := func(data string) {
 		t.Helper()
