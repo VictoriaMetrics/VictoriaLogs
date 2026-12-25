@@ -192,6 +192,24 @@ Released at 2026-10-01
 * BUGFIX: [File Collector](https://docs.victoriametrics.com/victorialogs/vlagent/#collect-logs-from-files): incomplete last log lines are no longer joined with the first line of the rotated file. They are dropped with a warning instead. This matches the behavior of other log collectors. See [#1819](https://github.com/VictoriaMetrics/VictoriaLogs/pull/1819).
 * BUGFIX: [File Collector](https://docs.victoriametrics.com/victorialogs/vlagent/#collect-logs-from-files): drop the incomplete last log line with a warning when the log file is deleted. Previously, `vlagent` treated this case as a bug and panicked. See [#1552](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1552).
 
+## [v1.52.5](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.52.5)
+
+Released at 2026-12-25
+
+**v1.52.x is a line of [LTS releases](https://docs.victoriametrics.com/victorialogs/lts-releases/). It contains important up-to-date bugfixes for [VictoriaLogs enterprise](https://docs.victoriametrics.com/victoriametrics/enterprise/).
+All these fixes are also included in [the latest community release](https://github.com/VictoriaMetrics/VictoriaLogs/releases/latest).
+The v1.52.x line will be supported for at least 12 months since [v1.52.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.52.0) release**
+
+**Update note:** [log deletion](https://docs.victoriametrics.com/victorialogs/#how-to-delete-logs): `/delete/stop_task` no longer accepts `GET` requests. Use `POST` instead.
+
+* SECURITY: reject cross-origin browser requests at state-changing HTTP endpoints: `/delete/run_task`, `/delete/stop_task`, `/internal/force_merge`, `/internal/force_flush`, `/internal/log_new_streams` and `/internal/partition/*`, and reject `GET` requests at `/delete/stop_task`. Previously, a malicious web page could trigger these endpoints through the browser of a user logged in via [vmauth SSO](https://docs.victoriametrics.com/victoriametrics/vmauth/#single-sign-on-sso) or another cookie-based authenticating proxy. Non-browser clients such as `curl` don't send `Origin` and `Sec-Fetch-Site` headers, so the cross-origin check doesn't affect them. See [GHSA-xf94-7395-3395](https://github.com/VictoriaMetrics/VictoriaMetrics/security/advisories/GHSA-xf94-7395-3395).
+
+* BUGFIX: [querying](https://docs.victoriametrics.com/victorialogs/querying/): include the time spent waiting in the queue for `-search.maxConcurrentRequests` in the `vl_http_request_duration_seconds` metric for `/select/*` endpoints, like VictoriaMetrics does. The metric now shows the full duration of executed queries as seen by clients, so it may become bigger on overloaded servers. Queries that time out in the queue because too many queries are running aren't counted; see `vl_concurrent_select_limit_timeout_total`. See [#65](https://github.com/VictoriaMetrics/VictoriaLogs/issues/65#issuecomment-7575731915).
+* BUGFIX: [`/select/logsql/query`](https://docs.victoriametrics.com/victorialogs/querying/#querying-logs): avoid a crash when a CSV query returns no results. See [#1592](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1592).
+* BUGFIX: [live tailing API](https://docs.victoriametrics.com/victorialogs/querying/#live-tailing): fix silent log loss when multiple log entries share the same `_time`. See [#1459](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1459).
+* BUGFIX: [data ingestion](https://docs.victoriametrics.com/victorialogs/data-ingestion/): prevent a rare data ingestion stall under high ingestion rate. Previously, background merges of in-memory parts in the index could block each other, which could stop data ingestion. See [VictoriaMetrics#11989](https://github.com/VictoriaMetrics/VictoriaMetrics/issues/11989).
+* BUGFIX: [data ingestion](https://docs.victoriametrics.com/victorialogs/data-ingestion/): return `503 Service Unavailable` instead of `429 Too Many Requests` when the storage is in read-only mode because of low free disk space at `-storageDataPath`. Previously, `429` could be mistaken for overload or rate limiting. Log shippers keep retrying `503` in the same way. See [#2019](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2019).
+
 ## [v1.52.4](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.52.4)
 
 Released at 2026-12-11
