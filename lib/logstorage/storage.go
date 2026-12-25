@@ -1126,11 +1126,11 @@ func (s *Storage) MustClose() {
 //
 // Partitions are merged sequentially in order to reduce load on the system.
 func (s *Storage) MustForceMerge(partitionPrefix string) {
-	ptws := s.getPartitions()
-	defer s.putPartitions(ptws)
-
 	s.wg.Add(1)
 	defer s.wg.Done()
+
+	ptws := s.getPartitions()
+	defer s.putPartitions(ptws)
 
 	for _, ptw := range ptws {
 		if !strings.HasPrefix(ptw.pt.name, partitionPrefix) {

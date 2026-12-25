@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/cgroup"
@@ -101,6 +102,7 @@ var (
 
 var localStorage *logstorage.Storage
 var localStorageMetrics *metrics.Set
+var forceMergeWG sync.WaitGroup
 
 var netstorageInsert *netinsert.Storage
 
@@ -229,6 +231,8 @@ func newAuthConfigForStorageNode(argIdx int) *promauth.Config {
 // Stop stops vlstorage.
 func Stop() {
 	if localStorage != nil {
+		forceMergeWG.Wait()
+
 		metrics.UnregisterSet(localStorageMetrics, true)
 		localStorageMetrics = nil
 
@@ -328,21 +332,22 @@ func processLogNewStreams(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func processForceMerge(w http.ResponseWriter, r *http.Request) bool {
-	if localStorage == nil {
+	ls := localStorage
+	if ls == nil {
 		// Force merge isn't supported by non-local storage
 		return false
 	}
 
 	// Run force merge in background
 	partitionPrefix := r.FormValue("partition_prefix")
-	go func() {
+	forceMergeWG.Go(func() {
 		activeForceMerges.Inc()
 		defer activeForceMerges.Dec()
 		logger.Infof("forced merge for partition_prefix=%q has been started", partitionPrefix)
 		startTime := time.Now()
-		localStorage.MustForceMerge(partitionPrefix)
+		ls.MustForceMerge(partitionPrefix)
 		logger.Infof("forced merge for partition_prefix=%q has been successfully finished in %.3f seconds", partitionPrefix, time.Since(startTime).Seconds())
-	}()
+	})
 	return true
 }
 

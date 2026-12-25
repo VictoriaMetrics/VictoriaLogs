@@ -3,6 +3,7 @@ package logstorage
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -653,4 +654,194 @@ func TestStorageDropStalePartitions(t *testing.T) {
 	s.dropStalePartitions()
 	expectPartitionsNumber(0)
 	s.MustClose()
+}
+
+func TestStorageMustForceMergeDuringMustClose(t *testing.T) {
+	t.Parallel()
+
+	type expectedRow struct {
+		timestamp int64
+		stream    string
+		msg       string
+	}
+
+	cfg := &StorageConfig{
+		Retention: 7 * 24 * time.Hour,
+	}
+
+	populate := func(s *Storage) map[expectedRow]int {
+		now := time.Now().UTC().Truncate(time.Hour)
+		want := make(map[expectedRow]int)
+		for _, dayOffset := range []int{-1, 0} {
+			baseTS := now.Add(time.Duration(dayOffset) * 24 * time.Hour).UnixNano()
+			for batch := range 5 {
+				lr := GetLogRows([]string{"stream"}, nil, nil, nil, "")
+				for i := range 150 {
+					ts := baseTS + int64(batch*150+i)
+					stream := fmt.Sprintf("s%d", i%5)
+					msg := fmt.Sprintf("day=%d batch=%d row=%d", dayOffset, batch, i)
+					lr.MustAdd(TenantID{}, ts, []Field{
+						{Name: "stream", Value: stream},
+						{Name: "_msg", Value: msg},
+					}, -1)
+					want[expectedRow{timestamp: ts, stream: stream, msg: msg}]++
+				}
+				s.MustAddRows(lr)
+				PutLogRows(lr)
+				if batch < 4 {
+					s.DebugFlush()
+				}
+			}
+		}
+		return want
+	}
+
+	verifyReopen := func(path string, want map[expectedRow]int) {
+		t.Helper()
+
+		s := MustOpenStorage(path, cfg)
+		defer s.MustClose()
+
+		var ss StorageStats
+		s.UpdateStats(&ss)
+		if ss.PartitionsCount != 2 {
+			t.Fatalf("unexpected partitions count after reopen; got %d; want 2", ss.PartitionsCount)
+		}
+		if got := ss.RowsCount(); got != uint64(len(want)) {
+			t.Fatalf("unexpected rows count in stats after reopen; got %d; want %d", got, len(want))
+		}
+
+		q, err := ParseQuery("* | fields _time, stream, _msg")
+		if err != nil {
+			t.Fatalf("cannot parse query: %s", err)
+		}
+		var qs QueryStats
+		qctx := NewQueryContext(t.Context(), &qs, []TenantID{{}}, q, false, nil)
+
+		var mu sync.Mutex
+		got := make(map[expectedRow]int, len(want))
+		var callbackErr error
+		err = s.RunQuery(qctx, func(_ uint, db *DataBlock) {
+			timestamps, ok := db.GetTimestamps(nil)
+			if !ok {
+				mu.Lock()
+				if callbackErr == nil {
+					callbackErr = fmt.Errorf("missing or invalid _time column in result block")
+				}
+				mu.Unlock()
+				return
+			}
+			streamCol := db.GetColumnByName("stream")
+			msgCol := db.GetColumnByName("_msg")
+			if streamCol == nil || msgCol == nil {
+				mu.Lock()
+				if callbackErr == nil {
+					callbackErr = fmt.Errorf("missing stream or _msg column in result block")
+				}
+				mu.Unlock()
+				return
+			}
+
+			mu.Lock()
+			for i, ts := range timestamps {
+				got[expectedRow{
+					timestamp: ts,
+					stream:    strings.Clone(streamCol.Values[i]),
+					msg:       strings.Clone(msgCol.Values[i]),
+				}]++
+			}
+			mu.Unlock()
+		})
+		if err != nil {
+			t.Fatalf("RunQuery failed after reopen: %s", err)
+		}
+		if callbackErr != nil {
+			t.Fatalf("RunQuery block check failed after reopen: %s", callbackErr)
+		}
+		if len(got) != len(want) {
+			t.Fatalf("unexpected distinct rows count from RunQuery after reopen; got %d; want %d", len(got), len(want))
+		}
+		for row, wantCount := range want {
+			if gotCount := got[row]; gotCount != wantCount {
+				t.Fatalf("row mismatch after reopen for %+v; got count %d; want %d", row, gotCount, wantCount)
+			}
+		}
+	}
+
+	overlapped := 0
+	for range 10 {
+		path := t.TempDir()
+		s := MustOpenStorage(path, cfg)
+		wantRows := populate(s)
+
+		s.partitionsLock.Lock()
+		pt0, pt1 := s.partitions[0], s.partitions[1]
+		pt0Name := pt0.pt.name
+		s.partitionsLock.Unlock()
+
+		mergeDone := make(chan struct{})
+		go func() {
+			defer close(mergeDone)
+			s.MustForceMerge("")
+		}()
+
+		for pt1.refCount.Load() <= 1 {
+			select {
+			case <-mergeDone:
+				goto closeDirectly
+			default:
+				runtime.Gosched()
+			}
+		}
+
+		{
+			// Detach pt0 while MustForceMerge holds references to [pt0, pt1].
+			// When MustForceMerge finishes, pt0.decRef() closes pt0 on disk before
+			// pt1.decRef() runs; if defer s.wg.Done() runs before defer s.putPartitions(),
+			// MustClose() unblocks while MustForceMerge still holds pt1 and panics.
+			detachErrCh := make(chan error, 1)
+			go func() {
+				detachErrCh <- s.PartitionDetach(pt0Name)
+			}()
+
+			for len(s.PartitionList()) > 1 || pt0.refCount.Load() > 1 {
+				select {
+				case <-mergeDone:
+					if err := <-detachErrCh; err != nil {
+						t.Fatalf("PartitionDetach(%q) failed: %s", pt0Name, err)
+					}
+					goto closeDirectly
+				default:
+					runtime.Gosched()
+				}
+			}
+
+			select {
+			case <-mergeDone:
+				if err := <-detachErrCh; err != nil {
+					t.Fatalf("PartitionDetach(%q) failed: %s", pt0Name, err)
+				}
+				goto closeDirectly
+			default:
+				overlapped++
+			}
+
+			s.MustClose()
+			<-mergeDone
+			if err := <-detachErrCh; err != nil {
+				t.Fatalf("PartitionDetach(%q) failed: %s", pt0Name, err)
+			}
+			verifyReopen(path, wantRows)
+			continue
+		}
+
+	closeDirectly:
+		s.MustClose()
+		<-mergeDone
+		verifyReopen(path, wantRows)
+	}
+
+	if overlapped == 0 {
+		t.Fatalf("MustForceMerge never overlapped PartitionDetach and MustClose")
+	}
 }
