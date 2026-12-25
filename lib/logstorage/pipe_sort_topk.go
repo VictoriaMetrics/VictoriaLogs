@@ -280,13 +280,14 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 			}
 		}
 
-		var threshold int64
-		if tsnt != nil {
-			threshold = tsnt.threshold.Load()
-		}
 		keptTimestamps := shard.keptTimestamps[:0]
 		for rowIdx := range br.rowsLen {
-			if tsnt != nil && isWorseInt64(timestamps[rowIdx], threshold, tsnt.isDesc) {
+			timestamp := int64(0)
+			if timestamps != nil {
+				timestamp = timestamps[rowIdx]
+			}
+
+			if tsnt.isWorseTimestamp(timestamp) {
 				// Fast path - the row cannot be returned, since the pipe has already seen enough better rows.
 				continue
 			}
@@ -297,11 +298,6 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 					v = values[rowIdx]
 				}
 				byColumns[i] = v
-			}
-
-			timestamp := int64(0)
-			if timestamps != nil {
-				timestamp = timestamps[rowIdx]
 			}
 
 			if shard.addRow(br, byColumns, byColumnsIsTime, csOther, rowIdx, timestamp) && tsnt != nil {
