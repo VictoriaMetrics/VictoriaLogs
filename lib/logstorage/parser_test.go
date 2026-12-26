@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/cgroup"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/timeutil"
 
 	"github.com/VictoriaMetrics/VictoriaLogs/lib/prefixfilter"
@@ -5391,12 +5392,28 @@ func TestFilterMatchRow(t *testing.T) {
 	f(`_time:week_range[Mon, Fri]`, `_time=2026-04-06T10:20:30`, true)
 }
 
-func TestQuery_GetConcurrency_Overflow(t *testing.T) {
-	q, err := ParseQuery("options(concurrency=9223372036854775808) * | uniq by (_stream)")
-	if err != nil {
-		t.Fatalf("unexpected error: %s", err)
+func TestQueryGetConcurrencyAndParallelReaders(t *testing.T) {
+	cpus := cgroup.AvailableCPUs()
+
+	f := func(qStr string, concurrencyExpected, parallelReadersExpected int) {
+		t.Helper()
+
+		q, err := ParseQuery(qStr)
+		if err != nil {
+			t.Fatalf("unexpected error when parsing %q: %s", qStr, err)
+		}
+		if n := q.GetConcurrency(); n != concurrencyExpected {
+			t.Fatalf("unexpected GetConcurrency() for %q; got %d; want %d", qStr, n, concurrencyExpected)
+		}
+		if n := q.GetParallelReaders(7); n != parallelReadersExpected {
+			t.Fatalf("unexpected GetParallelReaders() for %q; got %d; want %d", qStr, n, parallelReadersExpected)
+		}
 	}
-	if n := q.GetConcurrency(); n <= 0 {
-		t.Fatalf("GetConcurrency() must return positive value; got %d", n)
-	}
+
+	f("*", cpus, 7)
+	f("options(concurrency=1) *", 1, 1)
+	f("options(concurrency=9223372036854775807) *", cpus, maxParallelReaders)
+	f("options(concurrency=9223372036854775808) *", cpus, maxParallelReaders)
+	f("options(concurrency=18446744073709551615) *", cpus, maxParallelReaders)
+	f("options(parallel_readers=18446744073709551615) *", cpus, maxParallelReaders)
 }

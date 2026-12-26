@@ -474,11 +474,19 @@ func (q *Query) String() string {
 	return s
 }
 
+// capToMaxParallelReaders converts n to int without overflow, limiting it by maxParallelReaders.
+func capToMaxParallelReaders(n uint) int {
+	if n > uint(maxParallelReaders) {
+		return maxParallelReaders
+	}
+	return int(n)
+}
+
 // GetParallelReaders returns the number of parallel readers to use for executing the given query.
 func (q *Query) GetParallelReaders(defaultParallelReaders int) int {
-	n := int(q.opts.parallelReaders)
+	n := capToMaxParallelReaders(q.opts.parallelReaders)
 	if n <= 0 {
-		n = int(q.opts.concurrency)
+		n = capToMaxParallelReaders(q.opts.concurrency)
 	}
 	if n <= 0 {
 		n = defaultParallelReaders
