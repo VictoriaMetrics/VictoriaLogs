@@ -77,6 +77,10 @@ func (ppp *pipePackProcessor) writeBlock(workerID uint, br *blockResult) {
 		fields = fields[:0]
 		for _, c := range cs {
 			v := c.getValueAtRow(br, rowIdx)
+			if v == "" {
+				// Skip fields without values
+				continue
+			}
 			fields = append(fields, Field{
 				Name:  c.name,
 				Value: v,
