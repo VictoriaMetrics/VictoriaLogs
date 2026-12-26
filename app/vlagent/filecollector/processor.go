@@ -75,7 +75,7 @@ func newProcessor(argIdx int, filePath string, storage insertutil.LogRowsStorage
 		sfs = defaultStreamFields
 	}
 
-	logRows := logstorage.GetLogRows(sfs, *ignoreFields, *decolorizeFields, efs, *insertutil.DefaultMsgValue)
+	logRows := logstorage.GetLogRows(sfs, *ignoreFields, *decolorizeFields, efs, *insertutil.DefaultMsgValue, "")
 
 	return &processor{
 		storage:            storage,

@@ -73,8 +73,16 @@ func (pm *pipeMath) String() string {
 	return s
 }
 
-func (pm *pipeMath) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pm, nil
+func (pm *pipeMath) getResultFields() []string {
+	resultFields := make([]string, len(pm.entries))
+	for i, e := range pm.entries {
+		resultFields[i] = e.resultField
+	}
+	return resultFields
+}
+
+func (pm *pipeMath) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pm, nil, cf.withoutFields(pm.getResultFields()...)
 }
 
 func (pm *pipeMath) canLiveTail() bool {
@@ -88,6 +96,10 @@ func (pm *pipeMath) canReturnTimeSortedNResults() bool {
 		}
 	}
 	return true
+}
+
+func (pm *pipeMath) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pm *pipeMath) isFixedOutputFieldsOrder() bool {

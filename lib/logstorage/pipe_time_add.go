@@ -27,8 +27,8 @@ func (pa *pipeTimeAdd) String() string {
 	return s
 }
 
-func (pa *pipeTimeAdd) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pa, nil
+func (pa *pipeTimeAdd) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pa, nil, cf.withoutFields(pa.field)
 }
 
 func (pa *pipeTimeAdd) canLiveTail() bool {
@@ -38,6 +38,10 @@ func (pa *pipeTimeAdd) canLiveTail() bool {
 func (pa *pipeTimeAdd) canReturnTimeSortedNResults() bool {
 	// Return false because the _time field is converted to string representation here,
 	// and this complicates the implementation of optimized sorting by time.
+	return false
+}
+
+func (pa *pipeTimeAdd) isRowOrderDiscarded() bool {
 	return false
 }
 

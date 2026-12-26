@@ -37,8 +37,8 @@ func (pu *pipeUnpackWords) String() string {
 	return s
 }
 
-func (pu *pipeUnpackWords) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pu, nil
+func (pu *pipeUnpackWords) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pu, nil, cf.withoutFields(pu.dstField)
 }
 
 func (pu *pipeUnpackWords) canLiveTail() bool {
@@ -47,6 +47,10 @@ func (pu *pipeUnpackWords) canLiveTail() bool {
 
 func (pu *pipeUnpackWords) canReturnTimeSortedNResults() bool {
 	return pu.dstField != "_time"
+}
+
+func (pu *pipeUnpackWords) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pu *pipeUnpackWords) isFixedOutputFieldsOrder() bool {

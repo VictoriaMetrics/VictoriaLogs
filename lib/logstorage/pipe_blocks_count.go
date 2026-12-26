@@ -25,13 +25,13 @@ func (pc *pipeBlocksCount) String() string {
 	return s
 }
 
-func (pc *pipeBlocksCount) splitToRemoteAndLocal(timestamp int64) (pipe, []pipe) {
+func (pc *pipeBlocksCount) splitToRemoteAndLocal(timestamp int64, _ *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
 	resultNameQuoted := quoteTokenIfNeeded(pc.resultName)
 
 	pStr := fmt.Sprintf("stats sum(%s) as %s", resultNameQuoted, resultNameQuoted)
 	pLocal := mustParsePipe(pStr, timestamp)
 
-	return pc, []pipe{pLocal}
+	return pc, []pipe{pLocal}, nil
 }
 
 func (pc *pipeBlocksCount) canLiveTail() bool {
@@ -40,6 +40,10 @@ func (pc *pipeBlocksCount) canLiveTail() bool {
 
 func (pc *pipeBlocksCount) canReturnTimeSortedNResults() bool {
 	return false
+}
+
+func (pc *pipeBlocksCount) isRowOrderDiscarded() bool {
+	return true
 }
 
 func (pc *pipeBlocksCount) isFixedOutputFieldsOrder() bool {

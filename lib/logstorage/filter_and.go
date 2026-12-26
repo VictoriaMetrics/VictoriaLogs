@@ -77,6 +77,13 @@ func (fa *filterAnd) applyToBlockSearch(bs *blockSearch, bm *bitmap) {
 		return
 	}
 
+	for _, f := range fa.filters {
+		if !mayMatchBlockByPlacement(f, bs) {
+			bm.resetBits()
+			return
+		}
+	}
+
 	// Slow path - verify every filter separately.
 	for _, f := range fa.filters {
 		f.applyToBlockSearch(bs, bm)

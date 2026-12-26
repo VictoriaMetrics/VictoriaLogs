@@ -44,15 +44,27 @@ func (pu *pipeUniq) String() string {
 	return s
 }
 
-func (pu *pipeUniq) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
+func (pu *pipeUniq) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	if cf.hasAnyField(pu.byFields) {
+		if pu.limit == 0 {
+			return pu, nil, cf.onlyFields(pu.byFields)
+		}
+		if pu.hitsFieldName == "" {
+			pLocal := &pipeLimit{
+				limit: pu.limit,
+			}
+			return pu, []pipe{pLocal}, nil
+		}
+	}
+
 	if pu.hitsFieldName == "" {
-		return pu, []pipe{pu}
+		return pu, []pipe{pu}, nil
 	}
 
 	pLocal := &pipeUniqLocal{
 		pu: pu,
 	}
-	return pu, []pipe{pLocal}
+	return pu, []pipe{pLocal}, nil
 }
 
 func (pu *pipeUniq) canLiveTail() bool {
@@ -61,6 +73,10 @@ func (pu *pipeUniq) canLiveTail() bool {
 
 func (pu *pipeUniq) canReturnTimeSortedNResults() bool {
 	return false
+}
+
+func (pu *pipeUniq) isRowOrderDiscarded() bool {
+	return true
 }
 
 func (pu *pipeUniq) isFixedOutputFieldsOrder() bool {

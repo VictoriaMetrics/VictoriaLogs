@@ -54,6 +54,9 @@ type LogRows struct {
 
 	// defaultMsgValue contains default value for missing _msg field
 	defaultMsgValue string
+
+	// placement describes how the rows were spread among storage nodes before reaching the current node.
+	placement string
 }
 
 type logRows struct {
@@ -267,6 +270,13 @@ func (lr *LogRows) Reset() {
 	lr.extraStreamFields = lr.extraStreamFields[:0]
 
 	lr.defaultMsgValue = ""
+
+	lr.placement = ""
+}
+
+// GetPlacement returns the placement for the rows in lr.
+func (lr *LogRows) GetPlacement() string {
+	return lr.placement
 }
 
 // RowsCount returns current log rows count
@@ -627,8 +637,10 @@ func (lr *LogRows) GetRowString(idx int) string {
 //
 // defaultMsgValue is the default value to store in non-existing or empty _msg.
 //
+// placement describes how the logs were spread among storage nodes before reaching the current node. See AppendPlacementElement.
+//
 // Return back it to the pool with PutLogRows() when it is no longer needed.
-func GetLogRows(streamFields, ignoreFields, decolorizeFields []string, extraFields []Field, defaultMsgValue string) *LogRows {
+func GetLogRows(streamFields, ignoreFields, decolorizeFields []string, extraFields []Field, defaultMsgValue, placement string) *LogRows {
 	v := logRowsPool.Get()
 	if v == nil {
 		v = &LogRows{}
@@ -672,6 +684,7 @@ func GetLogRows(streamFields, ignoreFields, decolorizeFields []string, extraFiel
 
 	lr.extraFields = extraFields
 	lr.defaultMsgValue = defaultMsgValue
+	lr.placement = placement
 
 	return lr
 }

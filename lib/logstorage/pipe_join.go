@@ -66,8 +66,34 @@ func (pj *pipeJoin) String() string {
 	return string(dst)
 }
 
-func (pj *pipeJoin) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return nil, []pipe{pj}
+func (pj *pipeJoin) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	if !pj.canExecuteAtStorageNodes(cf) {
+		return nil, []pipe{pj}, nil
+	}
+	if pj.prefix != "" {
+		return pj, nil, cf.withoutPrefixedFieldFilters(pj.prefix, nil)
+	}
+	return pj, nil, cf.onlyFields(pj.byFields)
+}
+
+func (pj *pipeJoin) canExecuteAtStorageNodes(cf *colocatedFields) bool {
+	if pj.q == nil || cf == nil {
+		return false
+	}
+	cfOutput, ok := cf.stored().getQueryOutputAtStorageNodes(pj.q)
+	if !ok {
+		return false
+	}
+	for _, fieldName := range pj.byFields {
+		id, ok := cf.getGroupID(fieldName)
+		if !ok {
+			continue
+		}
+		if qID, ok := cfOutput.getGroupID(fieldName); ok && qID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func (pj *pipeJoin) canLiveTail() bool {
@@ -75,6 +101,10 @@ func (pj *pipeJoin) canLiveTail() bool {
 }
 
 func (pj *pipeJoin) canReturnTimeSortedNResults() bool {
+	return false
+}
+
+func (pj *pipeJoin) isRowOrderDiscarded() bool {
 	return false
 }
 

@@ -20,8 +20,8 @@ func (pf *pipeFilter) String() string {
 	return "filter " + pf.f.String()
 }
 
-func (pf *pipeFilter) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pf, nil
+func (pf *pipeFilter) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pf, nil, cf
 }
 
 func (pf *pipeFilter) canLiveTail() bool {
@@ -30,6 +30,10 @@ func (pf *pipeFilter) canLiveTail() bool {
 
 func (pf *pipeFilter) canReturnTimeSortedNResults() bool {
 	return true
+}
+
+func (pf *pipeFilter) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pf *pipeFilter) isFixedOutputFieldsOrder() bool {

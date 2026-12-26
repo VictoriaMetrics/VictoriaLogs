@@ -35,6 +35,9 @@ type CommonParams struct {
 	// The TimeFields has default value `_time`. It's not empty even if the IsTimeFieldSet is false.
 	IsTimeFieldSet bool
 
+	// Placement describes how the logs were routed to the current node.
+	Placement string
+
 	Debug           bool
 	DebugRequestURI string
 	DebugRemoteAddr string
@@ -355,7 +358,7 @@ func (lmp *logMessageProcessor) MustClose() {
 //
 // MustClose() must be called on the returned LogMessageProcessor when it is no longer needed.
 func (cp *CommonParams) NewLogMessageProcessor(protocolName string, isStreamMode bool) LogMessageProcessor {
-	lr := logstorage.GetLogRows(cp.StreamFields, cp.IgnoreFields, cp.DecolorizeFields, cp.ExtraFields, *DefaultMsgValue)
+	lr := logstorage.GetLogRows(cp.StreamFields, cp.IgnoreFields, cp.DecolorizeFields, cp.ExtraFields, *DefaultMsgValue, cp.Placement)
 
 	rowsIngestedTotal := metrics.GetOrCreateCounter(fmt.Sprintf("vl_rows_ingested_total{type=%q}", protocolName))
 	bytesIngestedTotal := metrics.GetOrCreateCounter(fmt.Sprintf("vl_bytes_ingested_total{type=%q}", protocolName))

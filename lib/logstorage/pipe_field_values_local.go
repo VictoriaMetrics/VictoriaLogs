@@ -25,9 +25,9 @@ func (pf *pipeFieldValuesLocal) String() string {
 	return s
 }
 
-func (pf *pipeFieldValuesLocal) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
+func (pf *pipeFieldValuesLocal) splitToRemoteAndLocal(_ int64, _ *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
 	logger.Panicf("BUG: unexpected call for %T", pf)
-	return nil, nil
+	return nil, nil, nil
 }
 
 func (pf *pipeFieldValuesLocal) canLiveTail() bool {
@@ -35,6 +35,10 @@ func (pf *pipeFieldValuesLocal) canLiveTail() bool {
 }
 
 func (pf *pipeFieldValuesLocal) canReturnTimeSortedNResults() bool {
+	return false
+}
+
+func (pf *pipeFieldValuesLocal) isRowOrderDiscarded() bool {
 	return false
 }
 

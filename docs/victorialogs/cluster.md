@@ -247,6 +247,39 @@ Every `vlstorage` node can be used as a single-node VictoriaLogs instance:
 See [these docs](https://docs.victoriametrics.com/victorialogs/cluster/#tls) on how to protect communications between
 multiple levels of `vlinsert` and `vlselect` nodes.
 
+### Colocated fields
+
+`vlselect` splits every query into a part executed at `-storageNode` nodes and a part executed at `vlselect`, which merges the results from `-storageNode` nodes.
+For example, `stats by (host) count()` is executed as partial `count()` per `host` at every `-storageNode`, and then `vlselect` sums the partial results per `host`.
+`vlselect` also executes every [subquery](https://docs.victoriametrics.com/victorialogs/logsql/#subquery-filter) and sends its results to `-storageNode` nodes.
+
+This work can be moved to `-storageNode` nodes if all the logs with the same value of some field are stored at a single `-storageNode`.
+This is usually the case only for [multi-level cluster setup](https://docs.victoriametrics.com/victorialogs/cluster/#multi-level-cluster-setup),
+since `vlinsert` spreads the logs among its `-storageNode` nodes. For example, if every log stream is sent to a single lower-level cluster,
+then pass `-storageNode.colocatedFields=_stream_id` to the top-level `vlselect`. Then it executes queries such as `stats by (_stream_id) count()`,
+`_stream_id:in(...)` or [`stream_context`](https://docs.victoriametrics.com/victorialogs/logsql/#stream_context-pipe) at the lower-level clusters,
+and only concatenates their results.
+
+Delimit fields by `^^` if all the logs with the same value of any of these fields are stored at a single `-storageNode`.
+For example, `-storageNode.colocatedFields='field1^^field2'` means that the logs with `field1="abc"` and the logs with `field2="abc"`
+are stored at the same `-storageNode`. Logs without the field are treated as logs with an empty field value, so they must be stored at a single `-storageNode` too.
+
+The `-storageNode.colocatedFields` flag describes `-storageNode` nodes of the `vlselect` where it is set. Lower-level `vlselect` nodes use their own `-storageNode.colocatedFields`.
+Never set the flag if the logs are spread among `-storageNode` nodes in another way, since this leads to incorrect query results.
+
+Every `vlstorage` node records the time ranges of the logs it receives per placement. The placement contains the field used by `vlinsert` for spreading logs,
+the number of `-storageNode` nodes at `vlinsert` and the placement class of the logs, which is the hash of the field value modulo the number of nodes.
+The logs [rerouted](https://docs.victoriametrics.com/victorialogs/cluster/#high-availability) from unavailable or overloaded nodes keep their placement class.
+Lower-level `vlselect` nodes return these records without the part, which describes spreading among their own `-storageNode` nodes.
+`vlselect` requests these records for the query time range from its `-storageNode` nodes before using `-storageNode.colocatedFields`.
+The logs with placement classes found at multiple `-storageNode` nodes are processed in the usual way, while the remaining logs are processed at `-storageNode` nodes.
+The whole query is executed in the usual way if the logs on the query time range were spread among the `-storageNode` nodes of this `vlselect` by `vlinsert`,
+since `vlinsert` doesn't spread logs by field values, or were stored by VictoriaLogs releases without such records,
+or if some `-storageNode` nodes are unavailable during the check.
+`vlselect` requests these records again after executing the query at `-storageNode` nodes. If logs were rerouted during the query execution,
+then `vlselect` executes the query again in the usual way. If it has already sent a part of the query results, then it returns
+the `logs have been rerouted among storage nodes during the query execution; retry the query` error instead.
+
 ## Security
 
 All the [VictoriaLogs cluster](https://docs.victoriametrics.com/victorialogs/cluster/#architecture) components must run in a protected internal network

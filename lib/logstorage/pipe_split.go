@@ -35,8 +35,8 @@ func (ps *pipeSplit) String() string {
 	return s
 }
 
-func (ps *pipeSplit) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return ps, nil
+func (ps *pipeSplit) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return ps, nil, cf.withoutFields(ps.dstField)
 }
 
 func (ps *pipeSplit) canLiveTail() bool {
@@ -45,6 +45,10 @@ func (ps *pipeSplit) canLiveTail() bool {
 
 func (ps *pipeSplit) canReturnTimeSortedNResults() bool {
 	return ps.dstField != "_time"
+}
+
+func (ps *pipeSplit) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (ps *pipeSplit) isFixedOutputFieldsOrder() bool {

@@ -35,7 +35,7 @@ func (pf *pipeFieldNames) String() string {
 	return s
 }
 
-func (pf *pipeFieldNames) splitToRemoteAndLocal(timestamp int64) (pipe, []pipe) {
+func (pf *pipeFieldNames) splitToRemoteAndLocal(timestamp int64, _ *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
 	resultNameLocal := getUniqueResultName(pf.resultName, []string{"hits"})
 	pStr := fmt.Sprintf("stats by (%s) sum(hits) as hits", quoteTokenIfNeeded(resultNameLocal))
 	if resultNameLocal != pf.resultName {
@@ -45,7 +45,7 @@ func (pf *pipeFieldNames) splitToRemoteAndLocal(timestamp int64) (pipe, []pipe) 
 
 	pRemote := *pf
 	pRemote.resultName = resultNameLocal
-	return &pRemote, psLocal
+	return &pRemote, psLocal, nil
 }
 
 func (pf *pipeFieldNames) canLiveTail() bool {
@@ -54,6 +54,10 @@ func (pf *pipeFieldNames) canLiveTail() bool {
 
 func (pf *pipeFieldNames) canReturnTimeSortedNResults() bool {
 	return false
+}
+
+func (pf *pipeFieldNames) isRowOrderDiscarded() bool {
+	return true
 }
 
 func (pf *pipeFieldNames) isFixedOutputFieldsOrder() bool {

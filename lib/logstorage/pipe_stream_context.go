@@ -56,8 +56,11 @@ func (pc *pipeStreamContext) String() string {
 	return s
 }
 
-func (pc *pipeStreamContext) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return nil, []pipe{pc}
+func (pc *pipeStreamContext) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	if !cf.hasField("_stream_id") && !cf.hasField("_stream") {
+		return nil, []pipe{pc}, nil
+	}
+	return pc, nil, cf
 }
 
 func (pc *pipeStreamContext) canLiveTail() bool {
@@ -65,6 +68,10 @@ func (pc *pipeStreamContext) canLiveTail() bool {
 }
 
 func (pc *pipeStreamContext) canReturnTimeSortedNResults() bool {
+	return false
+}
+
+func (pc *pipeStreamContext) isRowOrderDiscarded() bool {
 	return false
 }
 

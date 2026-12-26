@@ -58,8 +58,8 @@ func (pu *pipeUnpackJSON) String() string {
 	return s
 }
 
-func (pu *pipeUnpackJSON) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pu, nil
+func (pu *pipeUnpackJSON) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pu, nil, cf.withoutPrefixedFieldFilters(pu.resultPrefix, pu.fieldFilters)
 }
 
 func (pu *pipeUnpackJSON) canLiveTail() bool {
@@ -68,6 +68,10 @@ func (pu *pipeUnpackJSON) canLiveTail() bool {
 
 func (pu *pipeUnpackJSON) canReturnTimeSortedNResults() bool {
 	return canReturnTimeSortedNResultsAfterUnpack(pu.fieldFilters, pu.resultPrefix, pu.keepOriginalFields)
+}
+
+func (pu *pipeUnpackJSON) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pu *pipeUnpackJSON) isFixedOutputFieldsOrder() bool {

@@ -20,8 +20,8 @@ func (ps *pipeBlockStats) String() string {
 	return "block_stats"
 }
 
-func (ps *pipeBlockStats) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return ps, nil
+func (ps *pipeBlockStats) splitToRemoteAndLocal(_ int64, _ *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return ps, nil, nil
 }
 
 func (ps *pipeBlockStats) canLiveTail() bool {
@@ -29,6 +29,10 @@ func (ps *pipeBlockStats) canLiveTail() bool {
 }
 
 func (ps *pipeBlockStats) canReturnTimeSortedNResults() bool {
+	return false
+}
+
+func (ps *pipeBlockStats) isRowOrderDiscarded() bool {
 	return false
 }
 

@@ -71,9 +71,16 @@ type storageNode struct {
 	// ac is auth config used for setting request headers such as Authorization and Host.
 	ac *promauth.Config
 
-	// pendingDataMu protects pendingData and pendingDataLastFlush.
-	pendingDataMu        sync.Mutex
-	pendingData          *bytesutil.ByteBuffer
+	// placementElement is the placement element for the logs sent to addr.
+	placementElement string
+
+	// pendingDataMu protects pendingData, pendingDataPlacement and pendingDataLastFlush.
+	pendingDataMu sync.Mutex
+	pendingData   *bytesutil.ByteBuffer
+
+	// pendingDataPlacement is the placement for the logs in pendingData.
+	pendingDataPlacement string
+
 	pendingDataLastFlush time.Time
 
 	// sendErrors counts failed send attempts for this storage node.
@@ -163,10 +170,10 @@ func (sn *storageNode) flushPendingData(force bool) {
 		return
 	}
 
-	pendingData := sn.grabPendingDataForFlushLocked()
+	pendingData, placement := sn.grabPendingDataForFlushLocked()
 	sn.pendingDataMu.Unlock()
 
-	sn.mustSendInsertRequest(pendingData)
+	sn.mustSendInsertRequest(pendingData, placement)
 }
 
 func (sn *storageNode) debugFlush() {
@@ -174,12 +181,12 @@ func (sn *storageNode) debugFlush() {
 	sn.flushPendingData(true)
 
 	// Instruct sn to convert the received samples into searchable parts.
-	if err := sn.doRequest("/internal/rpc/force_flush", nil); err != nil {
+	if err := sn.doRequest("/internal/rpc/force_flush", url.Values{}, nil); err != nil {
 		logger.Errorf("cannot convert pending samples into searchable parts: %s", err)
 	}
 }
 
-func (sn *storageNode) addRow(r *logstorage.InsertRow) {
+func (sn *storageNode) addRow(placement string, r *logstorage.InsertRow) {
 	bb := bbPool.Get()
 	b := bb.B
 
@@ -192,18 +199,20 @@ func (sn *storageNode) addRow(r *logstorage.InsertRow) {
 	}
 
 	var pendingData *bytesutil.ByteBuffer
+	var pendingDataPlacement string
 	sn.pendingDataMu.Lock()
-	if sn.pendingData.Len()+len(b) > maxInsertBlockSize {
-		pendingData = sn.grabPendingDataForFlushLocked()
+	if sn.pendingData.Len() > 0 && (sn.pendingData.Len()+len(b) > maxInsertBlockSize || sn.pendingDataPlacement != placement) {
+		pendingData, pendingDataPlacement = sn.grabPendingDataForFlushLocked()
 	}
 	sn.pendingData.MustWrite(b)
+	sn.pendingDataPlacement = placement
 	sn.pendingDataMu.Unlock()
 
 	bb.B = b
 	bbPool.Put(bb)
 
 	if pendingData != nil {
-		sn.mustSendInsertRequest(pendingData)
+		sn.mustSendInsertRequest(pendingData, pendingDataPlacement)
 	}
 }
 
@@ -211,9 +220,10 @@ var bbPool bytesutil.ByteBufferPool
 
 var sendQueueFull = metrics.NewCounter(`vl_insert_remote_send_queue_full_total`)
 
-func (sn *storageNode) grabPendingDataForFlushLocked() *bytesutil.ByteBuffer {
+func (sn *storageNode) grabPendingDataForFlushLocked() (*bytesutil.ByteBuffer, string) {
 	sn.pendingDataLastFlush = time.Now()
 	pendingData := sn.pendingData
+	placement := sn.pendingDataPlacement
 
 	select {
 	case sn.pendingData = <-sn.s.pendingDataBuffers:
@@ -223,16 +233,16 @@ func (sn *storageNode) grabPendingDataForFlushLocked() *bytesutil.ByteBuffer {
 		sn.pendingData = <-sn.s.pendingDataBuffers
 	}
 
-	return pendingData
+	return pendingData, placement
 }
 
-func (sn *storageNode) mustSendInsertRequest(pendingData *bytesutil.ByteBuffer) {
+func (sn *storageNode) mustSendInsertRequest(pendingData *bytesutil.ByteBuffer, placement string) {
 	defer func() {
 		pendingData.Reset()
 		sn.s.pendingDataBuffers <- pendingData
 	}()
 
-	err := sn.sendInsertRequest(pendingData)
+	err := sn.sendInsertRequest(pendingData, placement, sn.placementElement)
 	if err == nil {
 		return
 	}
@@ -240,7 +250,7 @@ func (sn *storageNode) mustSendInsertRequest(pendingData *bytesutil.ByteBuffer) 
 	if !errors.Is(err, errTemporarilyDisabled) && !errors.Is(err, errConcurrencyLimitReached) {
 		logger.Warnf("%s; re-routing the data block to the remaining nodes", err)
 	}
-	for !sn.s.sendInsertRequestToAnyNode(pendingData) {
+	for !sn.s.sendInsertRequestToAnyNode(pendingData, placement, sn) {
 		logger.Errorf("cannot send pending data to storage nodes, since all of them are unavailable or overloaded; re-trying to send the data in a second")
 
 		t := timerpool.Get(time.Second)
@@ -255,7 +265,8 @@ func (sn *storageNode) mustSendInsertRequest(pendingData *bytesutil.ByteBuffer) 
 	}
 }
 
-func (sn *storageNode) sendInsertRequest(pendingData *bytesutil.ByteBuffer) error {
+// sendInsertRequest sends pendingData to sn with placementElement of the storage node, which pendingData was sent to originally.
+func (sn *storageNode) sendInsertRequest(pendingData *bytesutil.ByteBuffer, placement, placementElement string) error {
 	dataLen := pendingData.Len()
 	if dataLen == 0 {
 		// Nothing to send.
@@ -288,18 +299,20 @@ func (sn *storageNode) sendInsertRequest(pendingData *bytesutil.ByteBuffer) erro
 		body = pendingData.NewReader()
 	}
 
-	if err := sn.doRequest("/internal/rpc/insert", body); err != nil {
+	args := url.Values{}
+	args.Set("placement", logstorage.AppendPlacementElement(placement, placementElement))
+	if err := sn.doRequest("/internal/rpc/insert", args, body); err != nil {
 		return fmt.Errorf("cannot send data block with the length %d: %w", pendingData.Len(), err)
 	}
 
 	return nil
 }
 
-func (sn *storageNode) doRequest(path string, body io.Reader) error {
+func (sn *storageNode) doRequest(path string, args url.Values, body io.Reader) error {
 	// All the internal endpoints require the POST method.
 	method := "POST"
 
-	reqURL := sn.getRequestURL(path)
+	reqURL := sn.getRequestURL(path, args)
 	req, err := http.NewRequestWithContext(sn.s.sendCtx, method, reqURL, body)
 	if err != nil {
 		return fmt.Errorf("cannot create http %s request for %s: %w", method, reqURL, err)
@@ -337,8 +350,9 @@ func (sn *storageNode) doRequest(path string, body io.Reader) error {
 	return fmt.Errorf("unexpected response status code for request to %s: %d; want 2xx; response body: %q", reqURL, resp.StatusCode, respBody)
 }
 
-func (sn *storageNode) getRequestURL(path string) string {
-	return fmt.Sprintf("%s://%s%s?version=%s", sn.scheme, sn.addr, path, url.QueryEscape(ProtocolVersion))
+func (sn *storageNode) getRequestURL(path string, args url.Values) string {
+	args.Set("version", ProtocolVersion)
+	return fmt.Sprintf("%s://%s%s?%s", sn.scheme, sn.addr, path, args.Encode())
 }
 
 func (sn *storageNode) setDisableTemporarily() {
@@ -372,9 +386,13 @@ func NewStorage(addrs []string, authCfgs []*promauth.Config, isTLSs []bool, conc
 	}
 	s.sendCtx, s.sendCancel = context.WithCancel(context.Background())
 
+	// vlinsert doesn't spread logs among storage nodes by some field. See streamRowsTracker.getNodeIdx.
+	placementElements := logstorage.GetPlacementElements("", len(addrs))
+
 	sns := make([]*storageNode, len(addrs))
 	for i, addr := range addrs {
 		sns[i] = newStorageNode(s, addr, authCfgs[i], isTLSs[i], concurrency)
+		sns[i].placementElement = placementElements[i]
 	}
 	s.sns = sns
 
@@ -422,14 +440,16 @@ func (s *Storage) DebugFlush() {
 }
 
 // AddRow adds the given log row into s.
-func (s *Storage) AddRow(streamHash uint64, r *logstorage.InsertRow) {
+//
+// placement describes how r was routed to the current node. See logstorage.AppendPlacementElement.
+func (s *Storage) AddRow(placement string, streamHash uint64, r *logstorage.InsertRow) {
 	idx := s.srt.getNodeIdx(streamHash)
 	sn := s.sns[idx]
-	sn.addRow(r)
+	sn.addRow(placement, r)
 }
 
-// sendInsertRequestToAnyNode controls the rerouting logic when storage node is unavailable or overloaded.
-func (s *Storage) sendInsertRequestToAnyNode(pendingData *bytesutil.ByteBuffer) bool {
+// sendInsertRequestToAnyNode controls the rerouting logic when snOrig storage node is unavailable or overloaded.
+func (s *Storage) sendInsertRequestToAnyNode(pendingData *bytesutil.ByteBuffer, placement string, snOrig *storageNode) bool {
 	// collect available storage node indexes
 	availableIdx := make([]int, 0, len(s.sns))
 	currentTime := fasttime.UnixTimestamp()
@@ -444,7 +464,7 @@ func (s *Storage) sendInsertRequestToAnyNode(pendingData *bytesutil.ByteBuffer) 
 	for i := range availableIdx {
 		idx := availableIdx[(startIdx+i)%len(availableIdx)]
 		sn := s.sns[idx]
-		err := sn.sendInsertRequest(pendingData)
+		err := sn.sendInsertRequest(pendingData, placement, snOrig.placementElement)
 		if err == nil {
 			return true
 		}

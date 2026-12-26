@@ -25,8 +25,8 @@ func (ps *pipeSample) String() string {
 	return fmt.Sprintf("sample %d", ps.sample)
 }
 
-func (ps *pipeSample) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return ps, nil
+func (ps *pipeSample) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return ps, nil, cf
 }
 
 func (ps *pipeSample) canLiveTail() bool {
@@ -34,6 +34,10 @@ func (ps *pipeSample) canLiveTail() bool {
 }
 
 func (ps *pipeSample) canReturnTimeSortedNResults() bool {
+	return false
+}
+
+func (ps *pipeSample) isRowOrderDiscarded() bool {
 	return false
 }
 

@@ -46,8 +46,8 @@ func (pr *pipeReplaceRegexp) String() string {
 	return s
 }
 
-func (pr *pipeReplaceRegexp) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pr, nil
+func (pr *pipeReplaceRegexp) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pr, nil, cf.withoutFields(pr.field)
 }
 
 func (pr *pipeReplaceRegexp) canLiveTail() bool {
@@ -56,6 +56,10 @@ func (pr *pipeReplaceRegexp) canLiveTail() bool {
 
 func (pr *pipeReplaceRegexp) canReturnTimeSortedNResults() bool {
 	return pr.field != "_time"
+}
+
+func (pr *pipeReplaceRegexp) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pr *pipeReplaceRegexp) isFixedOutputFieldsOrder() bool {

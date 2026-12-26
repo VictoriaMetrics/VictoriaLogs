@@ -24,8 +24,8 @@ func (pd *pipeDelete) String() string {
 	return "delete " + fieldFiltersString(pd.fieldFilters)
 }
 
-func (pd *pipeDelete) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pd, nil
+func (pd *pipeDelete) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pd, nil, cf.withoutFieldFilters(pd.fieldFilters)
 }
 
 func (pd *pipeDelete) canLiveTail() bool {
@@ -34,6 +34,10 @@ func (pd *pipeDelete) canLiveTail() bool {
 
 func (pd *pipeDelete) canReturnTimeSortedNResults() bool {
 	return !prefixfilter.MatchFilters(pd.fieldFilters, "_time")
+}
+
+func (pd *pipeDelete) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pd *pipeDelete) isFixedOutputFieldsOrder() bool {

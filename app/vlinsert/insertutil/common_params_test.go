@@ -59,7 +59,7 @@ func TestLogMessageProcessorAddRow_Debug(t *testing.T) {
 
 		lmp := &logMessageProcessor{
 			cp: &CommonParams{Debug: true},
-			lr: logstorage.GetLogRows(nil, nil, nil, nil, ""),
+			lr: logstorage.GetLogRows(nil, nil, nil, nil, "", ""),
 		}
 		defer logstorage.PutLogRows(lmp.lr)
 
@@ -86,7 +86,7 @@ func TestLogMessageProcessorAddInsertRow_Debug(t *testing.T) {
 
 		lmp := &logMessageProcessor{
 			cp: &CommonParams{Debug: true},
-			lr: logstorage.GetLogRows(nil, nil, nil, nil, ""),
+			lr: logstorage.GetLogRows(nil, nil, nil, nil, "", ""),
 		}
 		defer logstorage.PutLogRows(lmp.lr)
 

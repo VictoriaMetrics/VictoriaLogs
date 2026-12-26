@@ -28,8 +28,8 @@ func (pp *pipePackLogfmt) String() string {
 	return s
 }
 
-func (pp *pipePackLogfmt) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pp, nil
+func (pp *pipePackLogfmt) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pp, nil, cf.withoutFields(pp.resultField)
 }
 
 func (pp *pipePackLogfmt) canLiveTail() bool {
@@ -38,6 +38,10 @@ func (pp *pipePackLogfmt) canLiveTail() bool {
 
 func (pp *pipePackLogfmt) canReturnTimeSortedNResults() bool {
 	return pp.resultField != "_time"
+}
+
+func (pp *pipePackLogfmt) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pp *pipePackLogfmt) isFixedOutputFieldsOrder() bool {

@@ -19,7 +19,7 @@ func TestLogRows_WildcardIgnoreFields(t *testing.T) {
 	f := func(o opts) {
 		t.Helper()
 
-		lr := GetLogRows(o.streamFields, o.ignoreFields, nil, o.extraFields, "foobar")
+		lr := GetLogRows(o.streamFields, o.ignoreFields, nil, o.extraFields, "foobar", "")
 		defer PutLogRows(lr)
 
 		tid := TenantID{
@@ -81,7 +81,7 @@ func TestLogRows_StreamFieldsOverride(t *testing.T) {
 	f := func(o opts) {
 		t.Helper()
 
-		lr := GetLogRows(nil, o.ignoreFields, nil, nil, "foobar")
+		lr := GetLogRows(nil, o.ignoreFields, nil, nil, "foobar", "")
 		defer PutLogRows(lr)
 
 		tid := TenantID{
@@ -175,7 +175,7 @@ func TestLogRows_DefaultMsgValue(t *testing.T) {
 	f := func(o opts) {
 		t.Helper()
 
-		lr := GetLogRows(o.streamFields, o.ignoreFields, o.decolorizeFields, o.extraFields, o.defaultMsgValue)
+		lr := GetLogRows(o.streamFields, o.ignoreFields, o.decolorizeFields, o.extraFields, o.defaultMsgValue, "")
 		defer PutLogRows(lr)
 
 		tid := TenantID{

@@ -18,10 +18,13 @@ type pipe interface {
 	//
 	// The timestamp is the query execution timestamp.
 	//
+	// cf contains colocated fields at the pipe input, while nextPipes contains the pipes, which follow the given pipe.
+	// The returned colocated fields are the colocated fields at the pipe output if the pipe is executed remotely in full, otherwise nil.
+	//
 	// If the pipe can be executed remotely in full, then the returned local pipes must be empty.
 	// If the pipe cannot be executed remotely, then the returned remote pipe must be nil.
 	// If the pipe must be executed remotely and locally, then both returned remote and local pipes must be non-empty.
-	splitToRemoteAndLocal(timestamp int64) (pipe, []pipe)
+	splitToRemoteAndLocal(timestamp int64, cf *colocatedFields, nextPipes []pipe) (pipe, []pipe, *colocatedFields)
 
 	// canLiveTail must return true if the given pipe can be used in live tailing
 	//
@@ -35,6 +38,9 @@ type pipe interface {
 
 	// isFixedOutputFieldsOrder must return true if the pipe returns the output log fields in a fixed order.
 	isFixedOutputFieldsOrder() bool
+
+	// isRowOrderDiscarded must return true if the pipe returns the same results regardless of the order of input rows.
+	isRowOrderDiscarded() bool
 
 	// updateNeededFields must update pf with fields it needs and not needs at the input.
 	updateNeededFields(pf *prefixfilter.Filter)

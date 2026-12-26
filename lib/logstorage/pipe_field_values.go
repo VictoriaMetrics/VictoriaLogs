@@ -29,11 +29,14 @@ func (pf *pipeFieldValues) String() string {
 	return s
 }
 
-func (pf *pipeFieldValues) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
+func (pf *pipeFieldValues) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	if pf.limit == 0 && cf.hasField(pf.field) {
+		return pf, nil, cf.onlyFields([]string{pf.field})
+	}
 	pLocal := &pipeFieldValuesLocal{
 		pf: pf,
 	}
-	return pf, []pipe{pLocal}
+	return pf, []pipe{pLocal}, nil
 }
 
 func (pf *pipeFieldValues) canLiveTail() bool {
@@ -42,6 +45,10 @@ func (pf *pipeFieldValues) canLiveTail() bool {
 
 func (pf *pipeFieldValues) canReturnTimeSortedNResults() bool {
 	return false
+}
+
+func (pf *pipeFieldValues) isRowOrderDiscarded() bool {
+	return true
 }
 
 func (pf *pipeFieldValues) isFixedOutputFieldsOrder() bool {

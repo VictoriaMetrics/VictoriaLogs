@@ -33,8 +33,8 @@ func (pc *pipeCopy) String() string {
 	return "copy " + strings.Join(a, ", ")
 }
 
-func (pc *pipeCopy) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pc, nil
+func (pc *pipeCopy) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pc, nil, cf.withCopiedFields(pc.srcFieldFilters, pc.dstFieldFilters, false)
 }
 
 func (pc *pipeCopy) canLiveTail() bool {
@@ -43,6 +43,10 @@ func (pc *pipeCopy) canLiveTail() bool {
 
 func (pc *pipeCopy) canReturnTimeSortedNResults() bool {
 	return !prefixfilter.MatchFilters(pc.dstFieldFilters, "_time")
+}
+
+func (pc *pipeCopy) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pc *pipeCopy) isFixedOutputFieldsOrder() bool {

@@ -43,8 +43,8 @@ func (pe *pipeExtract) String() string {
 	return s
 }
 
-func (pe *pipeExtract) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pe, nil
+func (pe *pipeExtract) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pe, nil, cf.withoutFields(pe.ptn.getFieldNames()...)
 }
 
 func (pe *pipeExtract) canLiveTail() bool {
@@ -61,6 +61,10 @@ func (pe *pipeExtract) canReturnTimeSortedNResults() bool {
 		}
 	}
 	return true
+}
+
+func (pe *pipeExtract) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pe *pipeExtract) isFixedOutputFieldsOrder() bool {

@@ -2218,6 +2218,8 @@ func parseFilterGeneric(lex *lexer, fieldName string) (filter, error) {
 		return parseFilterStringRange(lex, fieldName)
 	case lex.isKeyword("value_type"):
 		return parseFilterValueType(lex, fieldName)
+	case lex.isKeyword("_placement_classes"):
+		return parseFilterPlacementClasses(lex, fieldName)
 	case lex.isKeyword("_time"):
 		return parseFilterTimeGeneric(lex, fieldName)
 	case lex.isKeyword("_stream_id"):
@@ -2629,6 +2631,38 @@ func parseFilterContainsString(lex *lexer, fieldName string) (filter, error) {
 func parseFilterSequence(lex *lexer, fieldName string) (filter, error) {
 	return parseFuncArgs(lex, fieldName, func(_ string, args []string) (filter, error) {
 		return newFilterSequence(fieldName, args), nil
+	})
+}
+
+func parseFilterPlacementClasses(lex *lexer, fieldName string) (filter, error) {
+	return parseFuncArgs(lex, fieldName, func(funcName string, args []string) (filter, error) {
+		if fieldName != "" {
+			return nil, fmt.Errorf("%s() cannot be applied to %q field", funcName, fieldName)
+		}
+		if len(args) < 3 {
+			return nil, fmt.Errorf("%s() must contain fields, modulus and classes; got %d args", funcName, len(args))
+		}
+		fields := strings.Split(args[0], "^^")
+		for _, fieldName := range fields {
+			if fieldName == "" {
+				return nil, fmt.Errorf("%s() cannot contain empty field name in %q", funcName, args[0])
+			}
+		}
+		n, err := strconv.ParseUint(args[1], 10, 64)
+		if err != nil || n == 0 || n > maxPlacementClassesModulus {
+			return nil, fmt.Errorf("%s() modulus must be in the range [1..%d]; got %q", funcName, maxPlacementClassesModulus, args[1])
+		}
+		classes := make([]uint64, 0, len(args)-2)
+		for _, arg := range args[2:] {
+			class, err := strconv.ParseUint(arg, 10, 64)
+			if err != nil || class >= n {
+				return nil, fmt.Errorf("%s() class must be in the range [0..%d]; got %q", funcName, n-1, arg)
+			}
+			classes = append(classes, class)
+		}
+		slices.Sort(classes)
+		classes = slices.Compact(classes)
+		return newFilterPlacementClasses(fields, n, classes), nil
 	})
 }
 
@@ -3979,6 +4013,7 @@ var reservedKeywords = func() map[string]struct{} {
 		"pattern_match_full",
 		"pattern_match_prefix",
 		"pattern_match_suffix",
+		"_placement_classes",
 		"range",
 		"re",
 		"seq",

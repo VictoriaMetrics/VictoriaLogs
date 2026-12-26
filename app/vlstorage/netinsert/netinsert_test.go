@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -44,7 +45,7 @@ func TestStorageDrainsPendingDataOnShutdown(t *testing.T) {
 		Timestamp: 1,
 		Fields:    []logstorage.Field{{Name: "foo", Value: "bar"}},
 	}
-	s.AddRow(0, r)
+	s.AddRow("", 0, r)
 
 	s.MustStop()
 
@@ -69,7 +70,7 @@ func TestStorageDrainTimeoutOnUnresponsiveNode(t *testing.T) {
 	addr := strings.TrimPrefix(ts.URL, "http://")
 	drainTimeout := 100 * time.Millisecond
 	s := NewStorage([]string{addr}, []*promauth.Config{ac}, []bool{false}, 1, true, drainTimeout)
-	s.AddRow(0, &logstorage.InsertRow{
+	s.AddRow("", 0, &logstorage.InsertRow{
 		Timestamp: 1,
 		Fields:    []logstorage.Field{{Name: "foo", Value: "bar"}},
 	})
@@ -145,9 +146,14 @@ func TestStorageReroutesDataFromUnresponsiveNode(t *testing.T) {
 
 	// The healthy node responds immediately and counts the received insert requests.
 	var insertRequests atomic.Int64
+	var placementsLock sync.Mutex
+	var placements []string
 	healthy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/internal/rpc/insert" {
 			insertRequests.Add(1)
+			placementsLock.Lock()
+			placements = append(placements, r.FormValue("placement"))
+			placementsLock.Unlock()
 		}
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -178,7 +184,7 @@ func TestStorageReroutesDataFromUnresponsiveNode(t *testing.T) {
 	}()
 	for range cap(snUnresponsive.concurrencyCh) {
 		wg.Go(func() {
-			_ = snUnresponsive.sendInsertRequest(data)
+			_ = snUnresponsive.sendInsertRequest(data, "h0", snUnresponsive.placementElement)
 		})
 		select {
 		case <-reachedCh:
@@ -189,7 +195,7 @@ func TestStorageReroutesDataFromUnresponsiveNode(t *testing.T) {
 
 	// A further request to the saturated node must be rejected, not block.
 	limitReached := snUnresponsive.concurrencyLimitReached.Get()
-	if err := snUnresponsive.sendInsertRequest(data); !errors.Is(err, errConcurrencyLimitReached) {
+	if err := snUnresponsive.sendInsertRequest(data, "h0", snUnresponsive.placementElement); !errors.Is(err, errConcurrencyLimitReached) {
 		t.Fatalf("unexpected error when sending to the saturated node; got %v; want %v", err, errConcurrencyLimitReached)
 	}
 	if n := snUnresponsive.concurrencyLimitReached.Get(); n != limitReached+1 {
@@ -197,10 +203,60 @@ func TestStorageReroutesDataFromUnresponsiveNode(t *testing.T) {
 	}
 
 	// The data must still reach the healthy node while the other node is unresponsive.
-	if !s.sendInsertRequestToAnyNode(data) {
+	if !s.sendInsertRequestToAnyNode(data, "h0", snUnresponsive) {
 		t.Fatalf("cannot send data to any storage node while one node is unresponsive")
 	}
 	if n := insertRequests.Load(); n != 1 {
 		t.Fatalf("unexpected number of insert requests received by the healthy node; got %d; want 1", n)
+	}
+
+	// The rerouted data keeps the placement element of its original node.
+	if err := s.sns[1].sendInsertRequest(data, "h0", s.sns[1].placementElement); err != nil {
+		t.Fatalf("cannot send data to the healthy node: %s", err)
+	}
+	if !s.sendInsertRequestToAnyNode(data, "h0", s.sns[1]) {
+		t.Fatalf("cannot send data to the healthy node")
+	}
+
+	elements := logstorage.GetPlacementElements("", len(addrs))
+	placementsExpected := []string{"h0," + elements[0], "h0," + elements[1], "h0," + elements[1]}
+	if !reflect.DeepEqual(placements, placementsExpected) {
+		t.Fatalf("unexpected placements\ngot\n%q\nwant\n%q", placements, placementsExpected)
+	}
+}
+
+func TestStorageSendsLogsWithDifferentPlacementsSeparately(t *testing.T) {
+	var placementsLock sync.Mutex
+	var placements []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/internal/rpc/insert" {
+			placementsLock.Lock()
+			placements = append(placements, r.FormValue("placement"))
+			placementsLock.Unlock()
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer ts.Close()
+
+	ac, err := (&promauth.Options{}).NewConfig()
+	if err != nil {
+		t.Fatalf("cannot create auth config: %s", err)
+	}
+
+	addrs := []string{strings.TrimPrefix(ts.URL, "http://")}
+	s := NewStorage(addrs, []*promauth.Config{ac}, []bool{false}, 1, true, 5*time.Second)
+	r := &logstorage.InsertRow{
+		Timestamp: 1,
+		Fields:    []logstorage.Field{{Name: "foo", Value: "bar"}},
+	}
+	s.AddRow("", 0, r)
+	s.AddRow("", 0, r)
+	s.AddRow("h0", 0, r)
+	s.MustStop()
+
+	elements := logstorage.GetPlacementElements("", len(addrs))
+	placementsExpected := []string{elements[0], "h0," + elements[0]}
+	if !reflect.DeepEqual(placements, placementsExpected) {
+		t.Fatalf("unexpected placements\ngot\n%q\nwant\n%q", placements, placementsExpected)
 	}
 }

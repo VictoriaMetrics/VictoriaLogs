@@ -20,8 +20,8 @@ func (pd *pipeDropEmptyFields) String() string {
 	return "drop_empty_fields"
 }
 
-func (pd *pipeDropEmptyFields) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pd, nil
+func (pd *pipeDropEmptyFields) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pd, nil, cf
 }
 
 func (pd *pipeDropEmptyFields) canLiveTail() bool {
@@ -30,6 +30,10 @@ func (pd *pipeDropEmptyFields) canLiveTail() bool {
 
 func (pd *pipeDropEmptyFields) canReturnTimeSortedNResults() bool {
 	return true
+}
+
+func (pd *pipeDropEmptyFields) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pd *pipeDropEmptyFields) isFixedOutputFieldsOrder() bool {

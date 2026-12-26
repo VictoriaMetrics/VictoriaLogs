@@ -17,8 +17,8 @@ func (pf *pipeFirst) String() string {
 	return pipeLastFirstString(pf.ps)
 }
 
-func (pf *pipeFirst) splitToRemoteAndLocal(timestamp int64) (pipe, []pipe) {
-	return pf.ps.splitToRemoteAndLocal(timestamp)
+func (pf *pipeFirst) splitToRemoteAndLocal(timestamp int64, _ *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pf.ps.splitToRemoteAndLocal(timestamp, nil, nil)
 }
 
 func (pf *pipeFirst) canLiveTail() bool {
@@ -27,6 +27,10 @@ func (pf *pipeFirst) canLiveTail() bool {
 
 func (pf *pipeFirst) canReturnTimeSortedNResults() bool {
 	return false
+}
+
+func (pf *pipeFirst) isRowOrderDiscarded() bool {
+	return true
 }
 
 func (pf *pipeFirst) isFixedOutputFieldsOrder() bool {

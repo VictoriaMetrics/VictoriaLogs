@@ -150,11 +150,16 @@ type blockSearch struct {
 	//
 	// It is used for speeding up fetching _stream column.
 	seenStreams map[u128]string
+
+	// placementDecisionFilter is the filter, which placementDecision is calculated for in the given block.
+	placementDecisionFilter *filterPlacementClasses
+	placementDecision       placementDecision
 }
 
 func (bs *blockSearch) reset() {
 	bs.qs = nil
 	bs.bsw = nil
+	bs.placementDecisionFilter = nil
 	bs.br.reset()
 
 	if bs.timestampsCache != nil {

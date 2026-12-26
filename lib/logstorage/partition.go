@@ -3,6 +3,7 @@ package logstorage
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -37,6 +38,9 @@ type partition struct {
 	// ddb is the datadb used for the given partition
 	ddb *datadb
 
+	// placement tracks placements for the logs stored in the given partition
+	placement *partitionPlacement
+
 	// The snapshotLock prevents from concurrent creation of snapshots,
 	// since this may result in snapshots without recently added data,
 	// which may be in the process of flushing to disk by concurrently running
@@ -57,6 +61,8 @@ func mustCreatePartition(path string) {
 
 	datadbPath := filepath.Join(path, datadbDirname)
 	mustCreateDatadb(datadbPath)
+
+	mustCreatePartitionPlacement(path)
 
 	fs.MustSyncPathAndParentDir(path)
 }
@@ -96,10 +102,11 @@ func mustOpenPartition(s *Storage, path string) *partition {
 
 	// Start initializing the partition
 	pt := &partition{
-		s:    s,
-		path: path,
-		name: name,
-		idb:  idb,
+		s:         s,
+		path:      path,
+		name:      name,
+		idb:       idb,
+		placement: mustOpenPartitionPlacement(path),
 	}
 
 	if !isDatadbExist {
@@ -109,6 +116,8 @@ func mustOpenPartition(s *Storage, path string) *partition {
 	}
 
 	pt.ddb = mustOpenDatadb(pt, datadbPath, s.flushInterval)
+
+	pt.placement.mustInitMissing(pt.ddb.getMinMaxTimestamps())
 
 	return pt
 }
@@ -126,6 +135,8 @@ func mustClosePartition(pt *partition) {
 	// Close indexdb
 	mustCloseIndexdb(pt.idb)
 	pt.idb = nil
+
+	pt.placement = nil
 
 	pt.name = ""
 	pt.path = ""
@@ -168,6 +179,11 @@ func (pt *partition) mustAddRows(lr *LogRows) {
 			}
 			pt.putStreamIDToCache(streamID)
 		}
+	}
+
+	// Register the placement before adding rows, so it is written to disk before the rows
+	if len(lr.timestamps) > 0 {
+		pt.placement.add(lr.placement, slices.Min(lr.timestamps), slices.Max(lr.timestamps))
 	}
 
 	// Add rows to datadb
@@ -236,6 +252,8 @@ func (pt *partition) mustCreateSnapshot() string {
 
 	dstDatadbDir := filepath.Join(dstDir, datadbDirname)
 	pt.ddb.mustCreateSnapshotAt(dstDatadbDir)
+
+	pt.placement.mustCreateSnapshotAt(dstDir)
 
 	fs.MustSyncPathAndParentDir(dstDir)
 

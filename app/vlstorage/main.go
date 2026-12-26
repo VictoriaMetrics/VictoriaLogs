@@ -74,6 +74,9 @@ var (
 		"Disabled compression reduces CPU usage at the cost of higher network usage")
 	insertDrainTimeout = flag.Duration("insert.drainTimeout", 5*time.Second, "The maximum duration for draining the in-memory buffered logs to -storageNode nodes on graceful shutdown; "+
 		"the logs, which cannot be drained within this duration, are dropped")
+	storageNodeColocatedFields = flagutil.NewArrayString("storageNode.colocatedFields", "Optional list of fields, which have all the logs with the same value stored at a single -storageNode. "+
+		"Fields can be grouped via '^^', e.g. 'field1^^field2'. Queries may return incorrect results if logs with the same field value are stored at multiple -storageNode nodes. "+
+		"See https://docs.victoriametrics.com/victorialogs/cluster/#colocated-fields")
 	selectDisableCompression = flag.Bool("select.disableCompression", false, "Whether to disable compression for select query responses received from -storageNode nodes. "+
 		"Disabled compression reduces CPU usage at the cost of higher network usage")
 
@@ -180,8 +183,12 @@ func initNetworkStorage() {
 	logger.Infof("starting insert service for nodes %s", *storageNodeAddrs)
 	netstorageInsert = netinsert.NewStorage(*storageNodeAddrs, authCfgs, isTLSs, *insertConcurrency, *insertDisableCompression, *insertDrainTimeout)
 
+	colocatedFields, err := logstorage.ParseColocatedFields(*storageNodeColocatedFields)
+	if err != nil {
+		logger.Fatalf("cannot parse -storageNode.colocatedFields=%q: %s", storageNodeColocatedFields, err)
+	}
 	logger.Infof("initializing select service for nodes %s", *storageNodeAddrs)
-	netstorageSelect = netselect.NewStorage(*storageNodeAddrs, authCfgs, isTLSs, *selectDisableCompression)
+	netstorageSelect = netselect.NewStorage(*storageNodeAddrs, authCfgs, isTLSs, *selectDisableCompression, colocatedFields)
 
 	logger.Infof("initialized all the network services")
 }
@@ -551,7 +558,10 @@ func (*Storage) MustAddRows(lr *logstorage.LogRows) {
 		localStorage.MustAddRows(lr)
 	} else {
 		// Store lr across the remote storage nodes.
-		lr.ForEachRow(netstorageInsert.AddRow)
+		placement := lr.GetPlacement()
+		lr.ForEachRow(func(streamHash uint64, r *logstorage.InsertRow) {
+			netstorageInsert.AddRow(placement, streamHash, r)
+		})
 	}
 }
 
@@ -662,6 +672,18 @@ func DeleteActiveTasks(ctx context.Context) ([]*logstorage.DeleteTask, error) {
 		return localStorage.DeleteActiveTasks(ctx)
 	}
 	return netstorageSelect.DeleteActiveTasks(ctx)
+}
+
+// GetPlacements returns sorted placements on the [start..end] time range, trimming the last element of placements from -storageNode nodes.
+func GetPlacements(ctx context.Context, start, end int64) ([]string, error) {
+	if localStorage != nil {
+		return localStorage.GetPlacements(ctx, start, end)
+	}
+	nodesPlacements, err := netstorageSelect.GetPlacements(ctx, start, end)
+	if err != nil {
+		return nil, err
+	}
+	return logstorage.TrimPlacements(logstorage.MergePlacements(nodesPlacements)), nil
 }
 
 // GetTenantIDs returns sorted tenantIDs on the [start..end] time range.

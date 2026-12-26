@@ -1014,7 +1014,7 @@ func (s *Storage) processDeleteTask(ctx context.Context, dt *DeleteTask) bool {
 	defer mem.release()
 
 	// Initialize subqueries
-	qNew, err := initSubqueries(qctx, s.runQuery, false, &mem)
+	qNew, err := initSubqueries(qctx, s.runQuery, false, nil, nil, nil, nil, &mem)
 	if err != nil {
 		logger.Errorf("cannot process delete task with task_id=%q while initializing subqueries: %s; retrying later", dt.TaskID, err)
 		return false
@@ -1211,7 +1211,7 @@ func (s *Storage) MustAddRows(lr *LogRows) {
 
 		lrPart := m[day]
 		if lrPart == nil {
-			lrPart = GetLogRows(nil, nil, nil, nil, "")
+			lrPart = GetLogRows(nil, nil, nil, nil, "", lr.placement)
 			m[day] = lrPart
 		}
 		lrPart.mustAddInternal(lr.streamIDs[i], ts, lr.rows[i], lr.streamTagsCanonicals[i])

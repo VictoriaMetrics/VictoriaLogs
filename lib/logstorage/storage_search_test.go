@@ -45,7 +45,7 @@ func TestStorageRunQuery(t *testing.T) {
 		for j := range streamsPerTenant {
 			streamIDValue := fmt.Sprintf("stream_id=%d", j)
 			for k := range blocksPerStream {
-				lr := GetLogRows(streamTags, nil, nil, nil, "")
+				lr := GetLogRows(streamTags, nil, nil, nil, "", "")
 				for m := range rowsPerBlock {
 					timestamp := baseTimestamp + int64(m)*1e9 + int64(k)
 					// Append stream fields
@@ -1228,7 +1228,7 @@ func TestStorageSearch(t *testing.T) {
 		allTenantIDs = append(allTenantIDs, tenantID)
 		for j := range streamsPerTenant {
 			for k := range blocksPerStream {
-				lr := GetLogRows(streamTags, nil, nil, nil, "")
+				lr := GetLogRows(streamTags, nil, nil, nil, "", "")
 				for m := range rowsPerBlock {
 					timestamp := baseTimestamp + int64(m)*1e9 + int64(k)
 					// Append stream fields
@@ -1712,7 +1712,7 @@ func storeRowsForSearchHiddenFieldsFilters(s *Storage, tenantIDs []TenantID, now
 		"app",
 	}
 
-	lr := GetLogRows(streamTags, nil, nil, nil, "")
+	lr := GetLogRows(streamTags, nil, nil, nil, "", "")
 	var fields []Field
 
 	const days = 7
@@ -1778,7 +1778,7 @@ func TestStorageRunQueryMemoryLimiter(t *testing.T) {
 	var fields []Field
 	for j := range streamsCount {
 		for k := range blocksPerStream {
-			lr := GetLogRows(streamTags, nil, nil, nil, "")
+			lr := GetLogRows(streamTags, nil, nil, nil, "", "")
 			for m := range rowsPerBlock {
 				timestamp := baseTimestamp + int64(m)*1e9 + int64(k)
 				fields = append(fields[:0], Field{

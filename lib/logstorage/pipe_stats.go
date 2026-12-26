@@ -35,6 +35,16 @@ type pipeStats struct {
 	mode pipeStatsMode
 }
 
+func (ps *pipeStats) getByFieldsWithoutBuckets() []string {
+	var fieldNames []string
+	for _, bf := range ps.byFields {
+		if bf.bucketSizeStr == "" && bf.bucketOffsetStr == "" {
+			fieldNames = append(fieldNames, bf.name)
+		}
+	}
+	return fieldNames
+}
+
 func (ps *pipeStats) resultFields() []string {
 	fieldNames := make([]string, 0, len(ps.byFields)+len(ps.funcs))
 
@@ -269,7 +279,12 @@ func (ps *pipeStats) String() string {
 	return s
 }
 
-func (ps *pipeStats) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
+func (ps *pipeStats) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	byFields := ps.getByFieldsWithoutBuckets()
+	if (ps.mode == pipeStatsModeDefault || ps.mode == pipeStatsModeRemote) && cf.hasAnyField(byFields) {
+		return ps, nil, cf.onlyFields(byFields)
+	}
+
 	psRemote := *ps
 	psRemote.mode = pipeStatsModeRemote
 
@@ -288,7 +303,7 @@ func (ps *pipeStats) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
 		logger.Panicf("BUG: unexpected pipeStatsMode: %d", ps.mode)
 	}
 
-	return &psRemote, []pipe{&psLocal}
+	return &psRemote, []pipe{&psLocal}, nil
 }
 
 func (ps *pipeStats) canLiveTail() bool {
@@ -297,6 +312,10 @@ func (ps *pipeStats) canLiveTail() bool {
 
 func (ps *pipeStats) canReturnTimeSortedNResults() bool {
 	return false
+}
+
+func (ps *pipeStats) isRowOrderDiscarded() bool {
+	return true
 }
 
 func (ps *pipeStats) isFixedOutputFieldsOrder() bool {
@@ -348,6 +367,11 @@ func (ps *pipeStats) hasFilterInWithQuery() bool {
 }
 
 func (ps *pipeStats) initFilterInValues(cache *inValuesCache, getFieldValues getFieldValuesFunc) (pipe, error) {
+	if ps.mode == pipeStatsModeLocal || ps.mode == pipeStatsModeProxy {
+		// The filters aren't applied when importing the states.
+		return ps, nil
+	}
+
 	funcsNew := make([]pipeStatsFunc, len(ps.funcs))
 	for i := range ps.funcs {
 		f := &ps.funcs[i]

@@ -32,8 +32,8 @@ func (pc *pipeJSONArrayConcat) String() string {
 	return s
 }
 
-func (pc *pipeJSONArrayConcat) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pc, nil
+func (pc *pipeJSONArrayConcat) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pc, nil, cf.withoutFields(pc.resultField)
 }
 
 func (pc *pipeJSONArrayConcat) canLiveTail() bool {
@@ -42,6 +42,10 @@ func (pc *pipeJSONArrayConcat) canLiveTail() bool {
 
 func (pc *pipeJSONArrayConcat) canReturnTimeSortedNResults() bool {
 	return pc.resultField != "_time"
+}
+
+func (pc *pipeJSONArrayConcat) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pc *pipeJSONArrayConcat) isFixedOutputFieldsOrder() bool {

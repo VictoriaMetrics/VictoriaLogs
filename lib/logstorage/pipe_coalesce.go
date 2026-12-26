@@ -33,8 +33,8 @@ func (pc *pipeCoalesce) String() string {
 	return s
 }
 
-func (pc *pipeCoalesce) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pc, nil
+func (pc *pipeCoalesce) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pc, nil, cf.withoutFields(pc.dstField)
 }
 
 func (pc *pipeCoalesce) canLiveTail() bool {
@@ -43,6 +43,10 @@ func (pc *pipeCoalesce) canLiveTail() bool {
 
 func (pc *pipeCoalesce) canReturnTimeSortedNResults() bool {
 	return pc.dstField != "_time"
+}
+
+func (pc *pipeCoalesce) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pc *pipeCoalesce) isFixedOutputFieldsOrder() bool {

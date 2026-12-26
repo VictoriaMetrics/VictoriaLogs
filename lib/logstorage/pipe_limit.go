@@ -18,8 +18,8 @@ func (pl *pipeLimit) String() string {
 	return fmt.Sprintf("limit %d", pl.limit)
 }
 
-func (pl *pipeLimit) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pl, []pipe{pl}
+func (pl *pipeLimit) splitToRemoteAndLocal(_ int64, _ *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pl, []pipe{pl}, nil
 }
 
 func (pl *pipeLimit) canLiveTail() bool {
@@ -27,6 +27,10 @@ func (pl *pipeLimit) canLiveTail() bool {
 }
 
 func (pl *pipeLimit) canReturnTimeSortedNResults() bool {
+	return false
+}
+
+func (pl *pipeLimit) isRowOrderDiscarded() bool {
 	return false
 }
 

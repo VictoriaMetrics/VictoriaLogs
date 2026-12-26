@@ -27,8 +27,8 @@ func (ph *pipeHash) String() string {
 	return s
 }
 
-func (ph *pipeHash) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return ph, nil
+func (ph *pipeHash) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return ph, nil, cf.withoutFields(ph.resultField)
 }
 
 func (ph *pipeHash) canLiveTail() bool {
@@ -37,6 +37,10 @@ func (ph *pipeHash) canLiveTail() bool {
 
 func (ph *pipeHash) canReturnTimeSortedNResults() bool {
 	return ph.resultField != "_time"
+}
+
+func (ph *pipeHash) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (ph *pipeHash) isFixedOutputFieldsOrder() bool {

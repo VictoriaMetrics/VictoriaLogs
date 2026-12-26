@@ -18,12 +18,12 @@ func (po *pipeOffset) String() string {
 	return fmt.Sprintf("offset %d", po.offset)
 }
 
-func (po *pipeOffset) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
+func (po *pipeOffset) splitToRemoteAndLocal(_ int64, _ *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
 	if po.offset == 0 {
 		// Special case - `offset 0` is safe to push to the remote side.
-		return po, nil
+		return po, nil, nil
 	}
-	return nil, []pipe{po}
+	return nil, []pipe{po}, nil
 }
 
 func (po *pipeOffset) canLiveTail() bool {
@@ -31,6 +31,10 @@ func (po *pipeOffset) canLiveTail() bool {
 }
 
 func (po *pipeOffset) canReturnTimeSortedNResults() bool {
+	return false
+}
+
+func (po *pipeOffset) isRowOrderDiscarded() bool {
 	return false
 }
 

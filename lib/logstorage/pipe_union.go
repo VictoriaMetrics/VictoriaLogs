@@ -70,8 +70,8 @@ func (pu *pipeUnion) String() string {
 	return string(dst)
 }
 
-func (pu *pipeUnion) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return nil, []pipe{pu}
+func (pu *pipeUnion) splitToRemoteAndLocal(_ int64, _ *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return nil, []pipe{pu}, nil
 }
 
 func (pu *pipeUnion) canLiveTail() bool {
@@ -79,6 +79,10 @@ func (pu *pipeUnion) canLiveTail() bool {
 }
 
 func (pu *pipeUnion) canReturnTimeSortedNResults() bool {
+	return false
+}
+
+func (pu *pipeUnion) isRowOrderDiscarded() bool {
 	return false
 }
 

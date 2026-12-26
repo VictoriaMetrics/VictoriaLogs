@@ -33,8 +33,8 @@ func (pu *pipeUnroll) String() string {
 	return s
 }
 
-func (pu *pipeUnroll) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pu, nil
+func (pu *pipeUnroll) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pu, nil, cf.withoutFields(pu.fields...)
 }
 
 func (pu *pipeUnroll) canLiveTail() bool {
@@ -43,6 +43,10 @@ func (pu *pipeUnroll) canLiveTail() bool {
 
 func (pu *pipeUnroll) canReturnTimeSortedNResults() bool {
 	return !slices.Contains(pu.fields, "_time")
+}
+
+func (pu *pipeUnroll) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pu *pipeUnroll) isFixedOutputFieldsOrder() bool {

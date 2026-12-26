@@ -31,7 +31,7 @@ func expectParsePipeSuccess(t *testing.T, pipeStr string) {
 	}
 
 	// Verify pipe methods
-	_, _ = p.splitToRemoteAndLocal(0)
+	_, _, _ = p.splitToRemoteAndLocal(0, nil, nil)
 	_ = p.canLiveTail()
 	_ = p.hasFilterInWithQuery()
 	p.visitSubqueries(func(_ *Query) {})

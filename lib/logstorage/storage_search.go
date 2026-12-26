@@ -245,7 +245,7 @@ func (s *Storage) runQuery(qctx *QueryContext, writeBlock writeBlockResultFunc) 
 	var mem queryMemoryReservation
 	defer mem.release()
 
-	qNew, err := initSubqueries(qctx, s.runQuery, false, &mem)
+	qNew, err := initSubqueries(qctx, s.runQuery, false, nil, nil, nil, nil, &mem)
 	if err != nil {
 		return err
 	}
@@ -823,7 +823,12 @@ func (s *Storage) runValuesWithHitsQuery(qctx *QueryContext) ([]ValueWithHits, e
 
 // initSubqueries reserves the memory for the rows of join and union subqueries via mem,
 // so mem must be released only after the returned query is no longer used.
-func initSubqueries(qctx *QueryContext, runQuery runQueryFunc, eagerExecute bool, mem *queryMemoryReservation) (*Query, error) {
+//
+// Subqueries, which can be executed at storage nodes with the given colocated fields cf, are left as is.
+// fSplit is added to the subqueries of 'in(<subquery>)' filters, which can be executed at storage nodes with cfSplit.
+// inValues, if non-nil, holds the results of 'in(<subquery>)' subqueries shared among calls for the same query.
+func initSubqueries(qctx *QueryContext, runQuery runQueryFunc, eagerExecute bool, cf *colocatedFields, fSplit *filterPlacementClasses, cfSplit *colocatedFields,
+	inValues map[string][]string, mem *queryMemoryReservation) (*Query, error) {
 	// Subqueries share QueryStats with the main query. A complete subquery doesn't mean the main query is complete,
 	// so propagate only Partial and Unknown completeness from subqueries to the main query.
 	runQueryOrig := runQuery
@@ -844,7 +849,7 @@ func initSubqueries(qctx *QueryContext, runQuery runQueryFunc, eagerExecute bool
 		qctxLocal := qctx.WithQuery(q)
 		return getFieldValuesGeneric(qctxLocal, runQuery, fieldName)
 	}
-	qNew, err := initFilterInValues(qctx.Query, getFieldValues)
+	qNew, err := initFilterInValues(qctx.Query, getFieldValues, cf, fSplit, cfSplit, inValues)
 	if err != nil {
 		return nil, fmt.Errorf("cannot initialize `in` subqueries: %w", err)
 	}
@@ -853,9 +858,11 @@ func initSubqueries(qctx *QueryContext, runQuery runQueryFunc, eagerExecute bool
 		qctxLocal := qctx.WithQuery(q)
 		return getRows(qctxLocal, runQuery, mem)
 	}
-	qNew, err = initJoinMaps(qNew, getJoinRows)
-	if err != nil {
-		return nil, fmt.Errorf("cannot initialize `join` subqueries: %w", err)
+	if cf == nil {
+		qNew, err = initJoinMaps(qNew, getJoinRows)
+		if err != nil {
+			return nil, fmt.Errorf("cannot initialize `join` subqueries: %w", err)
+		}
 	}
 
 	runUnionQuery := func(ctx context.Context, q *Query, writeBlock writeBlockResultFunc) error {
@@ -897,12 +904,20 @@ func initStreamContextPipes(qctx *QueryContext, q *Query, runQuery runQueryFunc)
 	return q, nil
 }
 
-func initFilterInValues(q *Query, getFieldValues getFieldValuesFunc) (*Query, error) {
+func initFilterInValues(q *Query, getFieldValues getFieldValuesFunc, cf *colocatedFields, fSplit *filterPlacementClasses, cfSplit *colocatedFields,
+	inValues map[string][]string) (*Query, error) {
 	if !hasFilterInWithQueryForFilter(q.opts.globalFilter) && !hasFilterInWithQueryForFilter(q.f) && !hasFilterInWithQueryForPipes(q.pipes) {
 		return q, nil
 	}
 
-	var cache inValuesCache
+	cache := inValuesCache{
+		m:               inValues,
+		colocatedFields: cf,
+	}
+	if fSplit != nil {
+		cache.splitFilter = fSplit
+		cache.splitColocatedFields = cfSplit
+	}
 
 	globalFilter := q.opts.globalFilter
 	if hasFilterInWithQueryForFilter(globalFilter) {
@@ -924,7 +939,7 @@ func initFilterInValues(q *Query, getFieldValues getFieldValuesFunc) (*Query, er
 
 	pipes := q.pipes
 	if hasFilterInWithQueryForPipes(pipes) {
-		pipesNew, err := initFilterInValuesForPipes(&cache, pipes, getFieldValues)
+		pipesNew, err := initFilterInValuesForPipes(&cache, pipes, getFieldValues, q.GetTimestamp())
 		if err != nil {
 			return nil, err
 		}
@@ -941,6 +956,27 @@ func initFilterInValues(q *Query, getFieldValues getFieldValuesFunc) (*Query, er
 
 type inValuesCache struct {
 	m map[string][]string
+
+	// colocatedFields contains colocated fields at the input of the filters with `in(<subquery>)`.
+	//
+	// It is used for leaving `in(<subquery>)` filters for execution at storage nodes.
+	colocatedFields *colocatedFields
+
+	// splitFilter is added to the subqueries of `in(<subquery>)` filters, which can be executed at storage nodes with splitColocatedFields.
+	splitFilter *filterPlacementClasses
+
+	// splitColocatedFields contains colocated fields at the input of the filters with `in(<subquery>)` for splitFilter.
+	splitColocatedFields *colocatedFields
+}
+
+// getSplitSubquery returns q with cache.splitFilter if q can be executed at storage nodes for the filter on fieldName.
+func (cache *inValuesCache) getSplitSubquery(fieldName string, q *Query, qFieldName string) *Query {
+	if cache.splitFilter == nil || !cache.splitColocatedFields.canExecuteSubqueryAtStorageNodes(fieldName, q, qFieldName) {
+		return q
+	}
+	qCopy := q.Clone(q.GetTimestamp())
+	addPlacementClassesFilter(qCopy, cache.splitColocatedFields.stored(), cache.splitFilter)
+	return qCopy
 }
 
 type runUnionQueryFunc func(ctx context.Context, q *Query, writeBlock writeBlockResultFunc) error
@@ -1087,7 +1123,11 @@ func initFilterInValuesForFilter(cache *inValuesCache, f filter, getFieldValues 
 		case *filterGeneric:
 			return t.initFilterInValues(cache, getFieldValues)
 		case *filterStreamID:
-			values, err := getValuesForQuery(t.q, t.qFieldName, cache, getFieldValues)
+			if cache.colocatedFields.canExecuteFilterStreamIDAtStorageNodes(t) {
+				return t, nil
+			}
+			q := cache.getSplitSubquery("_stream_id", t.q, t.qFieldName)
+			values, err := getValuesForQuery(q, t.qFieldName, cache, getFieldValues)
 			if err != nil {
 				return nil, fmt.Errorf("cannot obtain unique values for %s: %w", t, err)
 			}
@@ -1128,7 +1168,7 @@ func getValuesForQuery(q *Query, qFieldName string, cache *inValuesCache, getFie
 	return vs, nil
 }
 
-func initFilterInValuesForPipes(cache *inValuesCache, pipes []pipe, getFieldValues getFieldValuesFunc) ([]pipe, error) {
+func initFilterInValuesForPipes(cache *inValuesCache, pipes []pipe, getFieldValues getFieldValuesFunc, timestamp int64) ([]pipe, error) {
 	pipesNew := make([]pipe, len(pipes))
 	for i, p := range pipes {
 		pNew, err := p.initFilterInValues(cache, getFieldValues)
@@ -1136,6 +1176,13 @@ func initFilterInValuesForPipes(cache *inValuesCache, pipes []pipe, getFieldValu
 			return nil, err
 		}
 		pipesNew[i] = pNew
+
+		if cache.colocatedFields != nil {
+			_, _, cache.colocatedFields = p.splitToRemoteAndLocal(timestamp, cache.colocatedFields, pipes[i+1:])
+		}
+		if cache.splitColocatedFields != nil {
+			_, _, cache.splitColocatedFields = p.splitToRemoteAndLocal(timestamp, cache.splitColocatedFields, pipes[i+1:])
+		}
 	}
 	return pipesNew, nil
 }

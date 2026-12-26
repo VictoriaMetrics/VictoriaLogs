@@ -26,9 +26,9 @@ func (pu *pipeUniqLocal) String() string {
 	return s
 }
 
-func (pu *pipeUniqLocal) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
+func (pu *pipeUniqLocal) splitToRemoteAndLocal(_ int64, _ *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
 	logger.Panicf("BUG: unexpected call for %T", pu)
-	return nil, nil
+	return nil, nil, nil
 }
 
 func (pu *pipeUniqLocal) canLiveTail() bool {
@@ -36,6 +36,10 @@ func (pu *pipeUniqLocal) canLiveTail() bool {
 }
 
 func (pu *pipeUniqLocal) canReturnTimeSortedNResults() bool {
+	return false
+}
+
+func (pu *pipeUniqLocal) isRowOrderDiscarded() bool {
 	return false
 }
 

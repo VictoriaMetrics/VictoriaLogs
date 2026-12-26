@@ -23,8 +23,8 @@ func (pd *pipeDecolorize) String() string {
 	return s
 }
 
-func (pd *pipeDecolorize) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pd, nil
+func (pd *pipeDecolorize) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pd, nil, cf.withoutFields(pd.field)
 }
 
 func (pd *pipeDecolorize) canLiveTail() bool {
@@ -33,6 +33,10 @@ func (pd *pipeDecolorize) canLiveTail() bool {
 
 func (pd *pipeDecolorize) canReturnTimeSortedNResults() bool {
 	return true
+}
+
+func (pd *pipeDecolorize) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pd *pipeDecolorize) isFixedOutputFieldsOrder() bool {

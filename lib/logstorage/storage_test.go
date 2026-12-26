@@ -126,7 +126,7 @@ func TestStoragePartitionDetachRecreateSameDaySameStream(t *testing.T) {
 	addRow := func(stream, marker, msg string) {
 		t.Helper()
 
-		lr := GetLogRows([]string{"stream"}, nil, nil, nil, "")
+		lr := GetLogRows([]string{"stream"}, nil, nil, nil, "", "")
 		lr.mustAdd(TenantID{}, ts, []Field{
 			{
 				Name:  "stream",
@@ -183,7 +183,7 @@ func TestStoragePartitionDetachRecreateSameDayStreamFilterQuery(t *testing.T) {
 	partitionName := getPartitionNameFromDay(ts / nsecsPerDay)
 
 	addRow := func(stream, marker, msg string) {
-		lr := GetLogRows([]string{"stream"}, nil, nil, nil, "")
+		lr := GetLogRows([]string{"stream"}, nil, nil, nil, "", "")
 		lr.mustAdd(TenantID{}, ts, []Field{
 			{
 				Name:  "stream",
@@ -416,7 +416,7 @@ func TestStorageProcessDeleteTaskRelativeTimeUsesTaskStartTime(t *testing.T) {
 	now := time.Now().UnixNano() - int64(2*time.Second)
 	rowTimestamp := now - int64(500*time.Millisecond)
 
-	lr := GetLogRows([]string{"host"}, nil, nil, nil, "")
+	lr := GetLogRows([]string{"host"}, nil, nil, nil, "", "")
 	lr.MustAdd(tenantIDs[0], rowTimestamp, []Field{
 		{
 			Name:  "host",
@@ -459,7 +459,7 @@ func TestStorageHiddenFieldsWithFieldNamesPipe(t *testing.T) {
 	tenantIDs := []TenantID{{}}
 	ts := time.Now().UTC().UnixNano()
 
-	lr := GetLogRows([]string{"job"}, nil, nil, nil, "")
+	lr := GetLogRows([]string{"job"}, nil, nil, nil, "", "")
 	lr.mustAdd(TenantID{}, ts, []Field{
 		{Name: "job", Value: "test"},
 		{Name: "secret_field", Value: "sensitive"},
@@ -551,7 +551,7 @@ func storeRowsForProcessDeleteTaskTest(s *Storage, tenantIDs []TenantID, now int
 		"app",
 	}
 
-	lr := GetLogRows(streamTags, nil, nil, nil, "")
+	lr := GetLogRows(streamTags, nil, nil, nil, "", "")
 	var fields []Field
 
 	const days = 7
@@ -619,7 +619,7 @@ func TestStorageDropStalePartitions(t *testing.T) {
 	var tenantID TenantID
 	timestamp := time.Now().UnixNano() - 10*nsecsPerDay
 	timestamp -= timestamp % nsecsPerDay
-	lr := GetLogRows(nil, nil, nil, nil, "")
+	lr := GetLogRows(nil, nil, nil, nil, "", "")
 	for i := range 100 {
 		fields := []Field{
 			{

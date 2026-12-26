@@ -14,9 +14,9 @@ func (ps *pipeQueryStatsLocal) String() string {
 	return "query_stats_local"
 }
 
-func (ps *pipeQueryStatsLocal) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
+func (ps *pipeQueryStatsLocal) splitToRemoteAndLocal(_ int64, _ *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
 	logger.Panicf("BUG: unexpected call for %T", ps)
-	return nil, nil
+	return nil, nil, nil
 }
 
 func (ps *pipeQueryStatsLocal) canLiveTail() bool {
@@ -24,6 +24,10 @@ func (ps *pipeQueryStatsLocal) canLiveTail() bool {
 }
 
 func (ps *pipeQueryStatsLocal) canReturnTimeSortedNResults() bool {
+	return false
+}
+
+func (ps *pipeQueryStatsLocal) isRowOrderDiscarded() bool {
 	return false
 }
 

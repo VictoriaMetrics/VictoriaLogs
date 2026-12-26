@@ -54,11 +54,11 @@ func (pt *pipeTop) String() string {
 	return s
 }
 
-func (pt *pipeTop) splitToRemoteAndLocal(timestamp int64) (pipe, []pipe) {
+func (pt *pipeTop) splitToRemoteAndLocal(timestamp int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
 	hitsQuoted := quoteTokenIfNeeded(pt.hitsFieldName)
 	fieldsQuoted := fieldNamesString(pt.byFields)
 
-	pLocalStr := fmt.Sprintf(`stats by (%s) sum(%s) as %s | first %d by (%s desc, %s)`, fieldsQuoted, hitsQuoted, hitsQuoted, pt.limit, hitsQuoted, fieldsQuoted)
+	pLocalStr := fmt.Sprintf(`first %d by (%s desc, %s)`, pt.limit, hitsQuoted, fieldsQuoted)
 	if pt.rankFieldName != "" {
 		pLocalStr += rankFieldNameString(pt.rankFieldName)
 	}
@@ -66,13 +66,16 @@ func (pt *pipeTop) splitToRemoteAndLocal(timestamp int64) (pipe, []pipe) {
 	if pt.rankFieldName != "" {
 		pLocalStr += ", " + quoteTokenIfNeeded(pt.rankFieldName)
 	}
+	if !cf.hasAnyField(pt.byFields) {
+		pLocalStr = fmt.Sprintf(`stats by (%s) sum(%s) as %s | %s`, fieldsQuoted, hitsQuoted, hitsQuoted, pLocalStr)
+	}
 
 	psLocal := mustParsePipes(pLocalStr, timestamp)
 
 	pRemoteStr := fmt.Sprintf("stats by (%s) count() as %s", fieldsQuoted, hitsQuoted)
 	pRemote := mustParsePipe(pRemoteStr, timestamp)
 
-	return pRemote, psLocal
+	return pRemote, psLocal, nil
 }
 
 func (pt *pipeTop) canLiveTail() bool {
@@ -81,6 +84,10 @@ func (pt *pipeTop) canLiveTail() bool {
 
 func (pt *pipeTop) canReturnTimeSortedNResults() bool {
 	return false
+}
+
+func (pt *pipeTop) isRowOrderDiscarded() bool {
+	return true
 }
 
 func (pt *pipeTop) isFixedOutputFieldsOrder() bool {

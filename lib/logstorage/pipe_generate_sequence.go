@@ -20,8 +20,8 @@ func (pg *pipeGenerateSequence) String() string {
 	return fmt.Sprintf("generate_sequence %d", pg.n)
 }
 
-func (pg *pipeGenerateSequence) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return nil, []pipe{pg}
+func (pg *pipeGenerateSequence) splitToRemoteAndLocal(_ int64, _ *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return nil, []pipe{pg}, nil
 }
 
 func (pg *pipeGenerateSequence) canLiveTail() bool {
@@ -29,6 +29,10 @@ func (pg *pipeGenerateSequence) canLiveTail() bool {
 }
 
 func (pg *pipeGenerateSequence) canReturnTimeSortedNResults() bool {
+	return false
+}
+
+func (pg *pipeGenerateSequence) isRowOrderDiscarded() bool {
 	return false
 }
 

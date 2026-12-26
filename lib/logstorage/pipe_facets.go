@@ -57,7 +57,7 @@ func (pf *pipeFacets) String() string {
 	return s
 }
 
-func (pf *pipeFacets) splitToRemoteAndLocal(timestamp int64) (pipe, []pipe) {
+func (pf *pipeFacets) splitToRemoteAndLocal(timestamp int64, _ *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
 	pRemote := *pf
 	pRemote.limit = math.MaxUint64
 
@@ -70,7 +70,7 @@ func (pf *pipeFacets) splitToRemoteAndLocal(timestamp int64) (pipe, []pipe) {
 		| fields field_name, field_value, hits`, pf.maxValuesPerField, pf.limit)
 	psLocal := mustParsePipes(psLocalStr, timestamp)
 
-	return &pRemote, psLocal
+	return &pRemote, psLocal, nil
 }
 
 func (pf *pipeFacets) canLiveTail() bool {
@@ -79,6 +79,10 @@ func (pf *pipeFacets) canLiveTail() bool {
 
 func (pf *pipeFacets) canReturnTimeSortedNResults() bool {
 	return false
+}
+
+func (pf *pipeFacets) isRowOrderDiscarded() bool {
+	return true
 }
 
 func (pf *pipeFacets) isFixedOutputFieldsOrder() bool {

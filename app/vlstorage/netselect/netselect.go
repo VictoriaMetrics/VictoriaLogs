@@ -85,6 +85,8 @@ type Storage struct {
 	sns []*storageNode
 
 	disableCompression bool
+
+	colocatedFields [][]string
 }
 
 type storageNode struct {
@@ -270,6 +272,23 @@ func (sn *storageNode) getTenantIDs(ctx context.Context, start, end int64) ([]lo
 	return tenantIDs, nil
 }
 
+func (sn *storageNode) getPlacements(ctx context.Context, start, end int64) ([]string, error) {
+	args := url.Values{}
+	args.Set("start", fmt.Sprintf("%d", start))
+	args.Set("end", fmt.Sprintf("%d", end))
+
+	path := "/internal/rpc/select/placements"
+	data, reqURL, err := sn.getPlainResponseBodyForPathAndArgs(ctx, path, args)
+	if err != nil {
+		return nil, err
+	}
+	var placements []string
+	if err := json.Unmarshal(data, &placements); err != nil {
+		return nil, fmt.Errorf("cannot unmarshal placements received from %q; data=%q: %w", reqURL, data, err)
+	}
+	return placements, nil
+}
+
 func (sn *storageNode) getCommonArgs(version string, qctx *logstorage.QueryContext) url.Values {
 	// ATTENTION: the *ProtocolVersion consts must be incremented every time the set of common args changes or its format changes.
 
@@ -398,9 +417,10 @@ func (sn *storageNode) getRequestURL(path string) string {
 // If disableCompression is set, then uncompressed responses are received from storage nodes.
 //
 // Call MustStop on the returned storage when it is no longer needed.
-func NewStorage(addrs []string, authCfgs []*promauth.Config, isTLSs []bool, disableCompression bool) *Storage {
+func NewStorage(addrs []string, authCfgs []*promauth.Config, isTLSs []bool, disableCompression bool, colocatedFields [][]string) *Storage {
 	s := &Storage{
 		disableCompression: disableCompression,
+		colocatedFields:    colocatedFields,
 	}
 
 	sns := make([]*storageNode, len(addrs))
@@ -420,6 +440,9 @@ func (s *Storage) MustStop() {
 // RunQuery runs the given qctx and calls writeBlock for the returned data blocks
 func (s *Storage) RunQuery(qctx *logstorage.QueryContext, writeBlock logstorage.WriteDataBlockFunc) error {
 	nqr := logstorage.NewNetQueryRunner(qctx, s.RunQuery, writeBlock)
+	if len(s.colocatedFields) > 0 {
+		nqr.SetColocatedFields(s.colocatedFields, s.GetPlacements, false)
+	}
 
 	search := func(stopCh <-chan struct{}, q *logstorage.Query, writeBlock logstorage.WriteDataBlockFunc) error {
 		qctxLocal := qctx.WithQuery(q)
@@ -668,6 +691,41 @@ func (s *Storage) getTenantIDs(ctx context.Context, start, end int64) ([]logstor
 	tenantIDs := logstorage.MergeTenantIDs(results)
 
 	return tenantIDs, nil
+}
+
+// GetPlacements returns sorted placements per storage node on the [start..end] time range.
+func (s *Storage) GetPlacements(ctx context.Context, start, end int64) ([][]string, error) {
+	ctxWithCancel, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	results := make([][]string, len(s.sns))
+	errs := make([]error, len(s.sns))
+
+	// Return an error to the caller when at least a single storage node is unavailable,
+	// since its logs may be routed in a different way.
+	allowPartialResponse := false
+
+	var wg sync.WaitGroup
+	for nodeIdx := range s.sns {
+		wg.Go(func() {
+			sn := s.sns[nodeIdx]
+			placements, err := sn.getPlacements(ctxWithCancel, start, end)
+			results[nodeIdx] = placements
+			errs[nodeIdx] = sn.handleError(ctxWithCancel, cancel, err, allowPartialResponse)
+
+			if err != nil {
+				// Cancel the remaining parallel requests
+				cancel()
+			}
+		})
+	}
+	wg.Wait()
+
+	if err := getFirstError(errs, allowPartialResponse); err != nil {
+		return nil, err
+	}
+
+	return results, nil
 }
 
 func (s *Storage) getValuesWithHits(qctx *logstorage.QueryContext, limit uint64, resetHitsOnLimitExceeded bool,

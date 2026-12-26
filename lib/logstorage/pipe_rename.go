@@ -33,8 +33,8 @@ func (pr *pipeRename) String() string {
 	return "rename " + strings.Join(a, ", ")
 }
 
-func (pr *pipeRename) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pr, nil
+func (pr *pipeRename) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pr, nil, cf.withCopiedFields(pr.srcFieldFilters, pr.dstFieldFilters, true)
 }
 
 func (pr *pipeRename) canLiveTail() bool {
@@ -49,6 +49,10 @@ func (pr *pipeRename) canReturnTimeSortedNResults() bool {
 		return false
 	}
 	return true
+}
+
+func (pr *pipeRename) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pr *pipeRename) isFixedOutputFieldsOrder() bool {

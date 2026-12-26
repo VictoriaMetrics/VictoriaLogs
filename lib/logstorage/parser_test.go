@@ -2005,6 +2005,12 @@ func TestParseQuery_Success(t *testing.T) {
 	f("equals_common_case(foo, 'bar,baz')", `equals_common_case(foo,"bar,baz")`)
 	f("foo:equals_common_case(foo, 'bar,baz')", `foo:equals_common_case(foo,"bar,baz")`)
 
+	// _placement_classes filter
+	f("_placement_classes(a, 2, 1)", "_placement_classes(a,2,1)")
+	f(`_placement_classes("trace_id^^trace_id_idx", 4, 3, 1, 3)`, `_placement_classes("trace_id^^trace_id_idx",4,1,3)`)
+	f("-_placement_classes(a, 2, 1)", "!_placement_classes(a,2,1)")
+	f("_placement_classes", `"_placement_classes"`)
+
 	// eq_field filter
 	f("eq_field(foo)", "eq_field(foo)")
 	f(`"a":eq_field('b')`, "a:eq_field(b)")
@@ -3133,6 +3139,16 @@ func TestParseQuery_Failure(t *testing.T) {
 	// invalid equals_common_case
 	f(`equals_common_case(`)
 	f(`equals_common_case(foo bar)`)
+
+	// invalid _placement_classes
+	f(`_placement_classes()`)
+	f(`_placement_classes(a, 2)`)
+	f(`_placement_classes(a, 0, 0)`)
+	f(`_placement_classes(a, 2, 2)`)
+	f(`_placement_classes(a, 4097, 1)`)
+	f(`_placement_classes(a, x, 1)`)
+	f(`_placement_classes("a^^", 2, 1)`)
+	f(`foo:_placement_classes(a, 2, 1)`)
 
 	// invalid eq_field
 	f(`eq_field(`)

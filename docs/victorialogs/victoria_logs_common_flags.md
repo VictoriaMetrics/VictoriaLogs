@@ -315,6 +315,10 @@ See the docs at https://docs.victoriametrics.com/victorialogs/
      Optional path to bearer token file to use for the corresponding -storageNode. The token is re-read from the file every second
      Supports an array of values separated by comma or specified via multiple flags.
      Each array item can contain comma inside single-quoted or double-quoted string, {}, [] and () braces.
+  -storageNode.colocatedFields array
+     Optional list of fields, which have all the logs with the same value stored at a single -storageNode. Fields can be grouped via '^^', e.g. 'field1^^field2'. Queries may return incorrect results if logs with the same field value are stored at multiple -storageNode nodes. See https://docs.victoriametrics.com/victorialogs/cluster/#colocated-fields
+     Supports an array of values separated by comma or specified via multiple flags.
+     Each array item can contain comma inside single-quoted or double-quoted string, {}, [] and () braces.
   -storageNode.password array
      Optional basic auth password to use for the corresponding -storageNode
      Supports an array of values separated by comma or specified via multiple flags.

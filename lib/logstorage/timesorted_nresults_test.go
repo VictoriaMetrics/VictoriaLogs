@@ -173,7 +173,7 @@ func TestStorageRunQuery_TimeSortedN(t *testing.T) {
 	pad := strings.Repeat("x", 4000)
 	var fields []Field
 	for _, sliceIdx := range rnd.Perm(slicesCount) {
-		lr := GetLogRows([]string{"app"}, nil, nil, nil, "")
+		lr := GetLogRows([]string{"app"}, nil, nil, nil, "", "")
 		sliceStart := start + int64(sliceIdx)*sliceWidth
 		for i := range rowsPerSlice {
 			ts := sliceStart + rnd.Int63n(sliceWidth)
@@ -292,7 +292,7 @@ func TestStorageRunQuery_TimeSortedN_OverlappingParts(t *testing.T) {
 
 	// addPart adds a part with rows for the given minutes since the start.
 	addPart := func(minutes ...int64) {
-		lr := GetLogRows([]string{"app"}, nil, nil, nil, "")
+		lr := GetLogRows([]string{"app"}, nil, nil, nil, "", "")
 		for _, m := range minutes {
 			for app := range 3 {
 				for i := range 10 {
@@ -338,7 +338,7 @@ func TestStorageRunQuery_TimeSortedN_ManyStreams(t *testing.T) {
 	// Every part contains thousands of streams, so its block headers are split among multiple index blocks.
 	rnd := rand.New(rand.NewSource(1))
 	for part := range 3 {
-		lr := GetLogRows([]string{"app"}, nil, nil, nil, "")
+		lr := GetLogRows([]string{"app"}, nil, nil, nil, "", "")
 		for app := range 4000 {
 			for i := range 4 {
 				ts := start + rnd.Int63n(end-start)

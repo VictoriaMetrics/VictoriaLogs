@@ -49,8 +49,8 @@ func (pu *pipeUnpackSyslog) String() string {
 	return s
 }
 
-func (pu *pipeUnpackSyslog) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pu, nil
+func (pu *pipeUnpackSyslog) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pu, nil, cf.withoutPrefixedFieldFilters(pu.resultPrefix, nil)
 }
 
 func (pu *pipeUnpackSyslog) canLiveTail() bool {
@@ -61,6 +61,10 @@ func (pu *pipeUnpackSyslog) canReturnTimeSortedNResults() bool {
 	// TODO: `[_time=x]` structured data and `@cee:` JSON messages may overwrite the _time
 	// field, but detecting this requires reading the log content, and such logs are uncommon.
 	return true
+}
+
+func (pu *pipeUnpackSyslog) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pu *pipeUnpackSyslog) isFixedOutputFieldsOrder() bool {

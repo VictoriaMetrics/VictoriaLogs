@@ -18,9 +18,9 @@ func (ps *pipeQueryStats) String() string {
 	return "query_stats"
 }
 
-func (ps *pipeQueryStats) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
+func (ps *pipeQueryStats) splitToRemoteAndLocal(_ int64, _ *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
 	psLocal := &pipeQueryStatsLocal{}
-	return ps, []pipe{psLocal}
+	return ps, []pipe{psLocal}, nil
 }
 
 func (ps *pipeQueryStats) canLiveTail() bool {
@@ -28,6 +28,10 @@ func (ps *pipeQueryStats) canLiveTail() bool {
 }
 
 func (ps *pipeQueryStats) canReturnTimeSortedNResults() bool {
+	return false
+}
+
+func (ps *pipeQueryStats) isRowOrderDiscarded() bool {
 	return false
 }
 

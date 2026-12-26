@@ -89,6 +89,9 @@ func (fg *filterGeneric) hasFilterInWithQuery() bool {
 }
 
 func (fg *filterGeneric) initFilterInValues(cache *inValuesCache, getFieldValues getFieldValuesFunc) (filter, error) {
+	if cache.colocatedFields.canExecuteFilterGenericAtStorageNodes(fg) {
+		return fg, nil
+	}
 	switch t := fg.f.(type) {
 	case *filterContainsAll:
 		values, err := getValuesForQuery(t.values.q, t.values.qFieldName, cache, getFieldValues)
@@ -103,7 +106,8 @@ func (fg *filterGeneric) initFilterInValues(cache *inValuesCache, getFieldValues
 		}
 		return newFilterContainsAnyValues(fg.fieldName, values), nil
 	case *filterIn:
-		values, err := getValuesForQuery(t.values.q, t.values.qFieldName, cache, getFieldValues)
+		q := cache.getSplitSubquery(fg.fieldName, t.values.q, t.values.qFieldName)
+		values, err := getValuesForQuery(q, t.values.qFieldName, cache, getFieldValues)
 		if err != nil {
 			return nil, fmt.Errorf("cannot obtain unique values for %s: %w", t, err)
 		}

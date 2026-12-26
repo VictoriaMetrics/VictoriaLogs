@@ -28,8 +28,8 @@ func (pp *pipePackJSON) String() string {
 	return s
 }
 
-func (pp *pipePackJSON) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pp, nil
+func (pp *pipePackJSON) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pp, nil, cf.withoutFields(pp.resultField)
 }
 
 func (pp *pipePackJSON) canLiveTail() bool {
@@ -38,6 +38,10 @@ func (pp *pipePackJSON) canLiveTail() bool {
 
 func (pp *pipePackJSON) canReturnTimeSortedNResults() bool {
 	return pp.resultField != "_time"
+}
+
+func (pp *pipePackJSON) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pp *pipePackJSON) isFixedOutputFieldsOrder() bool {

@@ -34,6 +34,16 @@ type patternStep struct {
 	fieldOpt string
 }
 
+func (ptn *pattern) getFieldNames() []string {
+	var fieldNames []string
+	for _, step := range ptn.steps {
+		if step.field != "" {
+			fieldNames = append(fieldNames, step.field)
+		}
+	}
+	return fieldNames
+}
+
 func (ptn *pattern) clone() *pattern {
 	matches := make([]string, len(ptn.steps))
 	var fields []patternField

@@ -1057,6 +1057,9 @@ func (ddb *datadb) swapSrcWithDstParts(pws []*partWrapper, pwNew *partWrapper, d
 		// This must be performed under partsLock in order to prevent from races
 		// when multiple concurrently running goroutines update the list.
 		if removedSmallParts > 0 || removedBigParts > 0 || (pwNew != nil && dstPartType != partInmemory) {
+			// Write placements for the logs in the new part before making the part persistent.
+			ddb.pt.placement.mustFlush()
+
 			smallPartNames := getPartNames(ddb.smallParts)
 			bigPartNames := getPartNames(ddb.bigParts)
 			partNames := append(smallPartNames, bigPartNames...)

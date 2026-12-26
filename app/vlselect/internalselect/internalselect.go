@@ -157,6 +157,7 @@ var requestHandlers = map[string]func(ctx context.Context, w http.ResponseWriter
 	"/internal/rpc/select/streams":             processStreamsRequest,
 	"/internal/rpc/select/stream_ids":          processStreamIDsRequest,
 	"/internal/rpc/select/tenant_ids":          processTenantIDsRequest,
+	"/internal/rpc/select/placements":          processPlacementsRequest,
 
 	"/internal/rpc/delete/run_task":     processDeleteRunTask,
 	"/internal/rpc/delete/stop_task":    processDeleteStopTask,
@@ -474,6 +475,33 @@ func processTenantIDsRequest(ctx context.Context, w http.ResponseWriter, r *http
 	}
 
 	// Send the marshaled tenantIDs to the client
+	w.Header().Set("Content-Type", "application/json")
+	if _, err := w.Write(data); err != nil {
+		return fmt.Errorf("cannot send response to the client: %w", err)
+	}
+	return nil
+}
+
+func processPlacementsRequest(ctx context.Context, w http.ResponseWriter, r *http.Request) error {
+	start, err := getInt64FromRequest(r, "start")
+	if err != nil {
+		return err
+	}
+	end, err := getInt64FromRequest(r, "end")
+	if err != nil {
+		return err
+	}
+
+	paths, err := vlstorage.GetPlacements(ctx, start, end)
+	if err != nil {
+		return fmt.Errorf("cannot obtain placements: %w", err)
+	}
+
+	data, err := json.Marshal(paths)
+	if err != nil {
+		return fmt.Errorf("cannot marshal placements: %w", err)
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	if _, err := w.Write(data); err != nil {
 		return fmt.Errorf("cannot send response to the client: %w", err)

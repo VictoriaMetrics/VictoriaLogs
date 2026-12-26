@@ -49,8 +49,8 @@ func (pu *pipeUnpackLogfmt) String() string {
 	return s
 }
 
-func (pu *pipeUnpackLogfmt) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
-	return pu, nil
+func (pu *pipeUnpackLogfmt) splitToRemoteAndLocal(_ int64, cf *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
+	return pu, nil, cf.withoutPrefixedFieldFilters(pu.resultPrefix, pu.fieldFilters)
 }
 
 func (pu *pipeUnpackLogfmt) canLiveTail() bool {
@@ -59,6 +59,10 @@ func (pu *pipeUnpackLogfmt) canLiveTail() bool {
 
 func (pu *pipeUnpackLogfmt) canReturnTimeSortedNResults() bool {
 	return canReturnTimeSortedNResultsAfterUnpack(pu.fieldFilters, pu.resultPrefix, pu.keepOriginalFields)
+}
+
+func (pu *pipeUnpackLogfmt) isRowOrderDiscarded() bool {
+	return false
 }
 
 func (pu *pipeUnpackLogfmt) isFixedOutputFieldsOrder() bool {

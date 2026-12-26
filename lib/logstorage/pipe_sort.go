@@ -137,13 +137,13 @@ func (ps *pipeSort) String() string {
 	return s
 }
 
-func (ps *pipeSort) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
+func (ps *pipeSort) splitToRemoteAndLocal(_ int64, _ *colocatedFields, _ []pipe) (pipe, []pipe, *colocatedFields) {
 	pRemote := *ps
 	pRemote.limit += pRemote.offset
 	pRemote.offset = 0
 	pRemote.rankFieldName = ""
 
-	return &pRemote, []pipe{ps}
+	return &pRemote, []pipe{ps}, nil
 }
 
 func (ps *pipeSort) canLiveTail() bool {
@@ -152,6 +152,10 @@ func (ps *pipeSort) canLiveTail() bool {
 
 func (ps *pipeSort) canReturnTimeSortedNResults() bool {
 	return false
+}
+
+func (ps *pipeSort) isRowOrderDiscarded() bool {
+	return true
 }
 
 func (ps *pipeSort) isFixedOutputFieldsOrder() bool {
