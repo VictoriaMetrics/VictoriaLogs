@@ -497,7 +497,7 @@ func (q *Query) GetParallelReaders(defaultParallelReaders int) int {
 // See https://docs.victoriametrics.com/victorialogs/logsql/#query-options
 func (q *Query) GetConcurrency() int {
 	concurrency := cgroup.AvailableCPUs()
-	if q.opts.concurrency > 0 && int(q.opts.concurrency) < concurrency {
+	if q.opts.concurrency > 0 && q.opts.concurrency < uint(concurrency) {
 		// Limit the number of workers by the number of available CPU cores,
 		// since bigger number of workers won't improve CPU-bound query performance -
 		// they just increase RAM usage and slow down query execution because

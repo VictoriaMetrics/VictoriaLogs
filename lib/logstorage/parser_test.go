@@ -5390,3 +5390,13 @@ func TestFilterMatchRow(t *testing.T) {
 	f(`_time:week_range[Mon, Fri]`, `_time=2026-04-05T10:20:30`, false)
 	f(`_time:week_range[Mon, Fri]`, `_time=2026-04-06T10:20:30`, true)
 }
+
+func TestQuery_GetConcurrency_Overflow(t *testing.T) {
+	q, err := ParseQuery("options(concurrency=9223372036854775808) * | uniq by (_stream)")
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	if n := q.GetConcurrency(); n <= 0 {
+		t.Fatalf("GetConcurrency() must return positive value; got %d", n)
+	}
+}

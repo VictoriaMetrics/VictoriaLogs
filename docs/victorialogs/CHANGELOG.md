@@ -23,6 +23,8 @@ according to the following docs:
 
 ## tip
 
+* BUGFIX: fix a panic with `makeslice: len out of range` when [`options(concurrency=...)`](https://docs.victoriametrics.com/victorialogs/logsql/#query-options) is set to a value bigger than `math.MaxInt64`. See [#2074](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2074).
+
 ## [v1.57.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.57.0)
 
 Released at 2026-12-25
