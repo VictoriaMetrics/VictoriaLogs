@@ -528,6 +528,10 @@ func TestParseQuery_OptimizeOffsetLimitPipes(t *testing.T) {
 	}
 
 	f(`* | sort by (x) | limit 30`, `* | sort by (x) limit 30`)
+
+	// offset and limit after partitioned sort apply globally, so they mustn't be merged into sort
+	f(`* | sort by (a) partition by (b) limit 1 | offset 1`, `* | sort by (a) partition by (b) limit 1 | offset 1`)
+	f(`* | sort by (a) partition by (b) limit 10 | limit 2`, `* | sort by (a) partition by (b) limit 10 | limit 2`)
 	f(`* | sort by (x) | offset 10`, `* | sort by (x) offset 10`)
 	f(`* | sort by (x) | offset 10 | limit 30`, `* | sort by (x) offset 10 limit 30`)
 	f(`* | sort by (x) | offset 0`, `* | sort by (x)`)

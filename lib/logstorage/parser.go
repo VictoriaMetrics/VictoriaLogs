@@ -1652,7 +1652,7 @@ func optimizeSortOffsetPipes(pipes []pipe) []pipe {
 	for i < len(pipes) {
 		ps, ok1 := pipes[i-1].(*pipeSort)
 		po, ok2 := pipes[i].(*pipeOffset)
-		if !ok1 || !ok2 {
+		if !ok1 || !ok2 || len(ps.partitionByFields) > 0 {
 			i++
 			continue
 		}
@@ -1678,7 +1678,7 @@ func optimizeSortLimitPipes(pipes []pipe) []pipe {
 	for i < len(pipes) {
 		ps, ok1 := pipes[i-1].(*pipeSort)
 		pl, ok2 := pipes[i].(*pipeLimit)
-		if !ok1 || !ok2 {
+		if !ok1 || !ok2 || len(ps.partitionByFields) > 0 {
 			i++
 			continue
 		}

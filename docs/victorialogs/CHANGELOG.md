@@ -23,6 +23,8 @@ according to the following docs:
 
 ## tip
 
+* BUGFIX: [`sort` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#sort-pipe): do not merge the following `| offset ...` and `| limit ...` pipes into `sort ... partition by (...)`, since `offset` and `limit` inside such `sort` apply per partition, while the following pipes apply globally. See [#2076](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2076).
+
 ## [v1.57.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.57.0)
 
 Released at 2026-12-25
