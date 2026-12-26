@@ -14,8 +14,8 @@ func TestProcessor(t *testing.T) {
 		t.Helper()
 
 		storage := newTestLogRowsStorage()
-		commonFields := getCommonFields(node{}, namespace{}, pod{}, containerStatus{})
-		proc := newLogFileProcessor(storage, commonFields)
+		metadataFields := getMetadataFields(node{}, namespace{}, pod{}, containerStatus{})
+		proc := newLogFileProcessor(storage, metadataFields)
 
 		for _, s := range in {
 			proc.TryAddLine([]byte(s))
@@ -131,12 +131,40 @@ func TestProcessor(t *testing.T) {
 	f(in, expectedContents)
 }
 
+func TestProcessorOverwriteMetadata(t *testing.T) {
+	storage := newTestLogRowsStorage()
+
+	node := node{}
+	namespace := namespace{}
+	pod := pod{Metadata: objectMeta{
+		Name: "foobar",
+		Labels: map[string]string{
+			"baz": "123",
+		},
+	}}
+	status := containerStatus{Name: "test_container", ContainerID: "12345"}
+	metadataFields := getMetadataFields(node, namespace, pod, status)
+	proc := newLogFileProcessor(storage, metadataFields)
+
+	const log = `2025-10-16T15:37:36Z stderr F {"_msg":"foo","kubernetes.container_name":"overwritten",` +
+		`"kubernetes.pod_namespace":"overwritten","kubernetes.pod_labels.baz":"overwritten"}`
+	const expect = `{"_msg":"foo","_stream":"{kubernetes.container_name=\"test_container\",kubernetes.pod_name=\"foobar\"}",` +
+		`"_time":"2025-10-16T15:37:36Z","kubernetes.container_id":"12345","kubernetes.container_name":"test_container","kubernetes.pod_labels.baz":"123",` +
+		`"kubernetes.pod_name":"foobar","output_stream":"stderr"}`
+
+	proc.TryAddLine([]byte(log))
+	if err := storage.verify(expect); err != nil {
+		t.Fatalf("unexpected result: %s", err)
+	}
+}
+
 func TestProcessorSetIdenticalTimestamps(t *testing.T) {
 	f := func(timestamps, timestampsExpected []int64) {
 		t.Helper()
 
 		storage := newTestLogRowsStorage()
-		proc := newLogFileProcessor(storage, nil)
+		metadataFields := getMetadataFields(node{}, namespace{}, pod{}, containerStatus{})
+		proc := newLogFileProcessor(storage, metadataFields)
 		for _, timestamp := range timestamps {
 			timeStr := time.Unix(0, timestamp).UTC().Format(time.RFC3339Nano)
 			line := fmt.Sprintf(`{"time":%q,"log":"foo","stream":"stderr"}`, timeStr)
