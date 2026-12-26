@@ -348,6 +348,10 @@ func (ps *pipeStats) hasFilterInWithQuery() bool {
 }
 
 func (ps *pipeStats) initFilterInValues(cache *inValuesCache, getFieldValues getFieldValuesFunc) (pipe, error) {
+	if !ps.hasFilterInWithQuery() {
+		return ps, nil
+	}
+
 	funcsNew := make([]pipeStatsFunc, len(ps.funcs))
 	for i := range ps.funcs {
 		f := &ps.funcs[i]
@@ -359,7 +363,13 @@ func (ps *pipeStats) initFilterInValues(cache *inValuesCache, getFieldValues get
 		fNew.iff = iffNew
 		funcsNew[i] = fNew
 	}
+	entriesNew := make([]pipeStatsEntry, len(funcsNew))
+	for i := range funcsNew {
+		entriesNew[i] = &funcsNew[i]
+	}
+
 	psNew := *ps
+	psNew.entries = entriesNew
 	psNew.funcs = funcsNew
 	return &psNew, nil
 }
