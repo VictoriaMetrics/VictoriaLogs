@@ -10,7 +10,30 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+
+	"github.com/VictoriaMetrics/VictoriaLogs/lib/logstorage"
 )
+
+// VictoriaLogsWriteQuerier encompasses the methods for writing, flushing and
+// querying logs, which are common for Vlsingle and Vlcluster.
+type VictoriaLogsWriteQuerier interface {
+	JSONLineWrite(t *testing.T, records []string, opts IngestOpts)
+	NativeWrite(t *testing.T, records []logstorage.InsertRow, opts QueryOpts)
+	ForceFlush(t *testing.T)
+
+	LogsQLQuery(t *testing.T, query string, opts QueryOpts) *LogsQLQueryResponse
+	LogsQLQueryRaw(t *testing.T, query string, opts QueryOpts) (string, int)
+	Facets(t *testing.T, query string, opts FacetsOpts) string
+	FieldNames(t *testing.T, query string, opts FieldNamesOpts) string
+	FieldValues(t *testing.T, query string, opts FieldValuesOpts) string
+	StreamFieldNames(t *testing.T, query string, opts StreamFieldNamesOpts) string
+	StreamFieldValues(t *testing.T, query string, opts StreamFieldValuesOpts) string
+	Streams(t *testing.T, query string, opts StreamsOpts) string
+	Hits(t *testing.T, query string, opts HitsOpts) string
+	StatsQueryRaw(t *testing.T, query string, opts StatsQueryOpts) (string, int)
+	StatsQueryRangeRaw(t *testing.T, query string, opts StatsQueryRangeOpts) (string, int)
+	LiveTail(t *testing.T, query string, opts LiveTailOpts) *LiveTailResponse
+}
 
 // QueryOpts contains params used for querying VictoriaLogs via /select/logsql/query
 //

@@ -9,31 +9,67 @@ import (
 	"github.com/VictoriaMetrics/VictoriaLogs/apptest"
 )
 
-// TestVlsingleQueryLimit_Success verifies that /select/logsql/query returns the logs selected by limit, offset and sort_direction query args.
 func TestVlsingleQueryLimit_Success(t *testing.T) {
 	tc := apptest.NewTestCase(t)
 	defer tc.Stop()
+
 	sut := tc.MustStartDefaultVlsingle()
 
+	testQueryLimit_Success(t, sut)
+}
+
+func TestVlclusterQueryLimit_Success(t *testing.T) {
+	tc := apptest.NewTestCase(t)
+	defer tc.Stop()
+
+	sut := tc.MustStartDefaultVlcluster()
+
+	testQueryLimit_Success(t, sut)
+}
+
+// testQueryLimit_Success verifies that /select/logsql/query returns the logs selected by limit, offset and sort_direction query args.
+func testQueryLimit_Success(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
 	// The logs are sorted by _time in ascending order. They span two days, which are stored in distinct partitions.
+	// The {x="a"} and {x="b"} streams are stored at distinct storage nodes in cluster.
 	records := []string{
-		`{"_msg":"a","_time":"2025-01-01T01:00:00Z"}`,
-		`{"_msg":"b","_time":"2025-01-01T02:00:00Z"}`,
-		`{"_msg":"c","_time":"2025-01-01T03:00:00Z"}`,
-		`{"_msg":"d","_time":"2025-01-02T01:00:00Z"}`,
-		`{"_msg":"e","_time":"2025-01-02T02:00:00Z"}`,
-		`{"_msg":"f","_time":"2025-01-02T03:00:00Z"}`,
+		`{"_msg":"a","_time":"2025-01-01T01:00:00Z","x":"a"}`,
+		`{"_msg":"b","_time":"2025-01-01T02:00:00Z","x":"b"}`,
+		`{"_msg":"c","_time":"2025-01-01T03:00:00Z","x":"a"}`,
+		`{"_msg":"d","_time":"2025-01-02T01:00:00Z","x":"b"}`,
+		`{"_msg":"e","_time":"2025-01-02T02:00:00Z","x":"a"}`,
+		`{"_msg":"f","_time":"2025-01-02T03:00:00Z","x":"b"}`,
 	}
 
 	// Every log is flushed separately, so it is stored in its own part.
 	for _, record := range records {
-		sut.JSONLineWrite(t, []string{record}, apptest.IngestOpts{})
+		sut.JSONLineWrite(t, []string{record}, apptest.IngestOpts{
+			StreamFields: "x",
+		})
 		sut.ForceFlush(t)
 	}
 
-	checkQueryLimit(t, func(opts apptest.QueryOpts) *apptest.LogsQLQueryResponse {
-		return sut.LogsQLQuery(t, "* | keep _msg, _time", opts)
-	}, records)
+	recordsDesc := slices.Clone(records)
+	slices.Reverse(recordsDesc)
+
+	f := func(sortDirection string, offset, limit int, want []string) {
+		t.Helper()
+
+		got := sut.LogsQLQuery(t, "* | keep _msg, _time, x", apptest.QueryOpts{
+			Limit:         fmt.Sprintf("%d", limit),
+			Offset:        fmt.Sprintf("%d", offset),
+			SortDirection: sortDirection,
+		})
+		assertLogsQLResponseOrdered(t, got, &apptest.LogsQLQueryResponse{LogLines: want})
+	}
+
+	for offset := range len(records) {
+		for limit := 1; limit <= len(records); limit++ {
+			end := min(offset+limit, len(records))
+			f("", offset, limit, recordsDesc[offset:end])
+			f("desc", offset, limit, recordsDesc[offset:end])
+			f("asc", offset, limit, records[offset:end])
+		}
+	}
 
 	// The query doesn't return _time, so the limit query arg selects any logs, while sort_direction is ignored.
 	got := sut.LogsQLQuery(t, "* | count() logs", apptest.QueryOpts{
@@ -45,33 +81,50 @@ func TestVlsingleQueryLimit_Success(t *testing.T) {
 	})
 }
 
-// TestVlsingleQueryLimit_IdenticalTimestamps verifies that /select/logsql/query returns exactly limit logs
-// when the logs at the limit boundary share the same _time.
 func TestVlsingleQueryLimit_IdenticalTimestamps(t *testing.T) {
 	tc := apptest.NewTestCase(t)
 	defer tc.Stop()
+
 	sut := tc.MustStartDefaultVlsingle()
 
+	testQueryLimit_IdenticalTimestamps(t, sut)
+}
+
+func TestVlclusterQueryLimit_IdenticalTimestamps(t *testing.T) {
+	tc := apptest.NewTestCase(t)
+	defer tc.Stop()
+
+	sut := tc.MustStartDefaultVlcluster()
+
+	testQueryLimit_IdenticalTimestamps(t, sut)
+}
+
+// testQueryLimit_IdenticalTimestamps verifies that /select/logsql/query returns exactly limit logs
+// when the logs at the limit boundary share the same _time.
+func testQueryLimit_IdenticalTimestamps(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
 	const (
 		oldest = "2025-01-01T01:00:00Z"
 		middle = "2025-01-01T02:00:00Z"
 		newest = "2025-01-01T03:00:00Z"
 	)
-	ingestLogs := func(timestamps ...string) {
+	ingestLogs := func(stream string, timestamps ...string) {
 		t.Helper()
 
 		var records []string
 		for _, timestamp := range timestamps {
-			records = append(records, fmt.Sprintf(`{"_msg":"foo","_time":%q}`, timestamp))
+			records = append(records, fmt.Sprintf(`{"_msg":"foo","_time":%q,"x":%q}`, timestamp, stream))
 		}
-		sut.JSONLineWrite(t, records, apptest.IngestOpts{})
+		sut.JSONLineWrite(t, records, apptest.IngestOpts{
+			StreamFields: "x",
+		})
 		sut.ForceFlush(t)
 	}
 
 	// The logs with the middle _time are split between two parts, so the selected logs must be collected from both parts.
-	ingestLogs(newest, middle, middle)
-	ingestLogs(middle, middle, middle)
-	ingestLogs(oldest)
+	// The {x="a"} and {x="b"} streams are stored at distinct storage nodes in cluster.
+	ingestLogs("a", newest, middle, middle)
+	ingestLogs("b", middle, middle, middle)
+	ingestLogs("c", oldest)
 
 	f := func(sortDirection string, wantTimestamps ...string) {
 		t.Helper()
@@ -91,12 +144,26 @@ func TestVlsingleQueryLimit_IdenticalTimestamps(t *testing.T) {
 	f("asc", oldest, middle, middle, middle)
 }
 
-// TestVlsingleQueryLimit_Failure verifies that /select/logsql/query rejects invalid limit, offset and sort_direction query args.
 func TestVlsingleQueryLimit_Failure(t *testing.T) {
 	tc := apptest.NewTestCase(t)
 	defer tc.Stop()
+
 	sut := tc.MustStartDefaultVlsingle()
 
+	testQueryLimit_Failure(t, sut)
+}
+
+func TestVlclusterQueryLimit_Failure(t *testing.T) {
+	tc := apptest.NewTestCase(t)
+	defer tc.Stop()
+
+	sut := tc.MustStartDefaultVlcluster()
+
+	testQueryLimit_Failure(t, sut)
+}
+
+// testQueryLimit_Failure verifies that /select/logsql/query rejects invalid limit, offset and sort_direction query args.
+func testQueryLimit_Failure(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
 	f := func(opts apptest.QueryOpts) {
 		t.Helper()
 
@@ -127,63 +194,4 @@ func TestVlsingleQueryLimit_Failure(t *testing.T) {
 	f(apptest.QueryOpts{
 		SortDirection: "asc",
 	})
-}
-
-// TestVlclusterQueryLimit_Success verifies that /select/logsql/query returns the logs selected by limit, offset and sort_direction query args
-// when the logs are spread among storage nodes.
-func TestVlclusterQueryLimit_Success(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-	sut := tc.MustStartDefaultVlcluster()
-
-	// The logs are sorted by _time in ascending order.
-	records := []string{
-		`{"_msg":"a","_time":"2025-01-01T01:00:00Z"}`,
-		`{"_msg":"b","_time":"2025-01-01T02:00:00Z"}`,
-		`{"_msg":"c","_time":"2025-01-01T03:00:00Z"}`,
-		`{"_msg":"d","_time":"2025-01-02T01:00:00Z"}`,
-		`{"_msg":"e","_time":"2025-01-02T02:00:00Z"}`,
-		`{"_msg":"f","_time":"2025-01-02T03:00:00Z"}`,
-	}
-
-	// Adjacent logs are stored at distinct storage nodes, so the selected logs must be merged from both nodes.
-	for i, record := range records {
-		storage := sut.StorageNode(i % 2)
-		storage.JSONLineWrite(t, []string{record}, apptest.IngestOpts{})
-		storage.ForceFlush(t)
-	}
-
-	checkQueryLimit(t, func(opts apptest.QueryOpts) *apptest.LogsQLQueryResponse {
-		return sut.LogsQLQuery(t, "* | keep _msg, _time", opts)
-	}, records)
-}
-
-// checkQueryLimit verifies that query returns records selected by every combination of limit, offset and sort_direction query args.
-//
-// records must contain all the logs returned by query, sorted by _time in ascending order.
-func checkQueryLimit(t *testing.T, query func(opts apptest.QueryOpts) *apptest.LogsQLQueryResponse, records []string) {
-	t.Helper()
-
-	recordsDesc := slices.Clone(records)
-	slices.Reverse(recordsDesc)
-
-	f := func(sortDirection string, offset, limit int, want []string) {
-		t.Helper()
-
-		got := query(apptest.QueryOpts{
-			Limit:         fmt.Sprintf("%d", limit),
-			Offset:        fmt.Sprintf("%d", offset),
-			SortDirection: sortDirection,
-		})
-		assertLogsQLResponseOrdered(t, got, &apptest.LogsQLQueryResponse{LogLines: want})
-	}
-
-	for offset := range len(records) {
-		for limit := 1; limit <= len(records); limit++ {
-			end := min(offset+limit, len(records))
-			f("", offset, limit, recordsDesc[offset:end])
-			f("desc", offset, limit, recordsDesc[offset:end])
-			f("asc", offset, limit, records[offset:end])
-		}
-	}
 }
