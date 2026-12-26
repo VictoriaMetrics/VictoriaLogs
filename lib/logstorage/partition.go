@@ -219,7 +219,7 @@ func (pt *partition) debugFlush() {
 	pt.idb.debugFlush()
 }
 
-// mustCreateSnapshot creates snapshot for the the given pt and returns full path to the created snapshot.
+// mustCreateSnapshot creates snapshot for the given pt and returns full path to the created snapshot.
 func (pt *partition) mustCreateSnapshot() string {
 	logger.Infof("creating a snapshot for partition %q", pt.name)
 	startTime := time.Now()

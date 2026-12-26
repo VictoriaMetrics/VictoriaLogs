@@ -170,7 +170,7 @@ Type `\wrap_long_lines` in the prompt and press enter in order to toggle automat
 ## ANSI colors
 
 By default `vlogscli` doesn't display colored text in the compact [output mode](https://docs.victoriametrics.com/victorialogs/querying/vlogscli/#output-modes) if the returned logs contain [ANSI color codes](https://en.wikipedia.org/wiki/ANSI_escape_code).
-It shows the ANSI color codes instead. Type `\enable_colors` for enabling colored text. Type `\disable_color` for disabling colored text.
+It shows the ANSI color codes instead. Type `\enable_colors` for enabling colored text. Type `\disable_colors` for disabling colored text.
 
 ANSI colors make harder analyzing the logs, so it is recommended stripping ANSI colors at data ingestion stage
 according to [these docs](https://docs.victoriametrics.com/victorialogs/data-ingestion/#decolorizing).

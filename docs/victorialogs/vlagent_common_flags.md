@@ -187,17 +187,17 @@ See the docs at https://docs.victoriametrics.com/victorialogs/vlagent/ .
      Supports an array of values separated by comma or specified via multiple flags.
      Each array item can contain comma inside single-quoted or double-quoted string, {}, [] and () braces.
   -kubernetesCollector.includeNamespaceAnnotations
-     Include Namespace annotations as additional fields in the log entries. Even this setting is disabled, Namespace annotations are available for filtering via -kubernetesCollector.excludeFilter flag
+     Include Namespace annotations as additional fields in the log entries. Even if this setting is disabled, Namespace annotations are available for filtering via -kubernetesCollector.excludeFilter flag
   -kubernetesCollector.includeNamespaceLabels
-     Include Namespace labels as additional fields in the log entries. Even this setting is disabled, Namespace labels are available for filtering via -kubernetesCollector.excludeFilter flag
+     Include Namespace labels as additional fields in the log entries. Even if this setting is disabled, Namespace labels are available for filtering via -kubernetesCollector.excludeFilter flag
   -kubernetesCollector.includeNodeAnnotations
-     Include Node annotations as additional fields in the log entries. Even this setting is disabled, Node annotations are available for filtering via -kubernetesCollector.excludeFilter flag
+     Include Node annotations as additional fields in the log entries. Even if this setting is disabled, Node annotations are available for filtering via -kubernetesCollector.excludeFilter flag
   -kubernetesCollector.includeNodeLabels
-     Include Node labels as additional fields in the log entries. Even this setting is disabled, Node labels are available for filtering via -kubernetesCollector.excludeFilter flag
+     Include Node labels as additional fields in the log entries. Even if this setting is disabled, Node labels are available for filtering via -kubernetesCollector.excludeFilter flag
   -kubernetesCollector.includePodAnnotations
-     Include Pod annotations as additional fields in the log entries. Even this setting is disabled, Pod annotations are available for filtering via -kubernetesCollector.excludeFilter flag
+     Include Pod annotations as additional fields in the log entries. Even if this setting is disabled, Pod annotations are available for filtering via -kubernetesCollector.excludeFilter flag
   -kubernetesCollector.includePodLabels
-     Include Pod labels as additional fields in the log entries. Even this setting is disabled, Pod labels are available for filtering via -kubernetesCollector.excludeFilter flag (default true)
+     Include Pod labels as additional fields in the log entries. Even if this setting is disabled, Pod labels are available for filtering via -kubernetesCollector.excludeFilter flag (default true)
   -kubernetesCollector.logsPath string
      Path to the directory with Kubernetes container logs (usually /var/log/containers). This should point to the kubelet-managed directory containing symlinks to pod logs. vlagent must have read access to this directory and to the target log files, typically located under /var/log/pods and /var/lib on the host (default "/var/log/containers")
   -kubernetesCollector.msgField array
@@ -353,7 +353,7 @@ See the docs at https://docs.victoriametrics.com/victorialogs/vlagent/ .
   -remoteWrite.queues int
      The number of concurrent queues to each -remoteWrite.url. Set more queues if default number of queues isn't enough for sending high volume of collected data to remote storage. Default value depends on the number of available CPU cores. It should work fine in most cases since it minimizes resource usage (default 2x CPU cores)
   -remoteWrite.rateLimit array
-     Optional rate limit in bytes per second for data sent to the corresponding -remoteWrite.url. By default, the rate limit is disabled. It can be useful for limiting load on remote storage when big amounts of buffered data  (default 0)
+     Optional rate limit in bytes per second for data sent to the corresponding -remoteWrite.url. By default, the rate limit is disabled. It can be useful for limiting load on remote storage when big amounts of buffered data is sent after temporary unavailability of the remote storage (default 0)
      Supports array of values separated by comma or specified via multiple flags.
      Empty values are set to default value.
   -remoteWrite.retryMaxTime array
@@ -428,15 +428,15 @@ See the docs at https://docs.victoriametrics.com/victorialogs/vlagent/ .
   -splunk.timeField string
      Field to use as a log timestamp for logs ingested via Splunk protocol. See https://docs.victoriametrics.com/victorialogs/data-ingestion/splunk/#time-field (default "time")
   -syslog.compressMethod.tcp array
-     Compression method for syslog messages received at the corresponding -syslog.listenAddr.tcp. Supported values: none, gzip, deflate. See https://docs.victoriametrics.com/victorialogs/data-ingestion/syslog/#compression
+     Compression method for syslog messages received at the corresponding -syslog.listenAddr.tcp. Supported values: none, zstd, gzip, deflate. See https://docs.victoriametrics.com/victorialogs/data-ingestion/syslog/#compression
      Supports an array of values separated by comma or specified via multiple flags.
      Each array item can contain comma inside single-quoted or double-quoted string, {}, [] and () braces.
   -syslog.compressMethod.udp array
-     Compression method for syslog messages received at the corresponding -syslog.listenAddr.udp. Supported values: none, gzip, deflate. See https://docs.victoriametrics.com/victorialogs/data-ingestion/syslog/#compression
+     Compression method for syslog messages received at the corresponding -syslog.listenAddr.udp. Supported values: none, zstd, gzip, deflate. See https://docs.victoriametrics.com/victorialogs/data-ingestion/syslog/#compression
      Supports an array of values separated by comma or specified via multiple flags.
      Each array item can contain comma inside single-quoted or double-quoted string, {}, [] and () braces.
   -syslog.compressMethod.unix array
-     Compression method for syslog messages received at the corresponding -syslog.listenAddr.unix. Supported values: none, gzip, deflate. See https://docs.victoriametrics.com/victorialogs/data-ingestion/syslog/#compression
+     Compression method for syslog messages received at the corresponding -syslog.listenAddr.unix. Supported values: none, zstd, gzip, deflate. See https://docs.victoriametrics.com/victorialogs/data-ingestion/syslog/#compression
      Supports an array of values separated by comma or specified via multiple flags.
      Each array item can contain comma inside single-quoted or double-quoted string, {}, [] and () braces.
   -syslog.decolorizeFields.tcp array
