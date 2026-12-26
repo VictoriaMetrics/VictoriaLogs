@@ -2,7 +2,6 @@ package logstorage
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/atomicutil"
 
@@ -18,7 +17,7 @@ type pipeFieldNames struct {
 	resultName string
 
 	// if the filter is non-empty then only the field names containing the given filter substring are returned.
-	filter string
+	filter substringFilter
 
 	// if isFirstPipe is set, then there is no need in loading columnsHeader in writeBlock().
 	isFirstPipe bool
@@ -26,8 +25,8 @@ type pipeFieldNames struct {
 
 func (pf *pipeFieldNames) String() string {
 	s := "field_names"
-	if pf.filter != "" {
-		s += " filter " + quoteTokenIfNeeded(pf.filter)
+	if pf.filter.substring != "" {
+		s += " filter " + quoteTokenIfNeeded(pf.filter.substring)
 	}
 	if pf.resultName != "name" {
 		s += " as " + quoteTokenIfNeeded(pf.resultName)
@@ -139,7 +138,7 @@ func (pfp *pipeFieldNamesProcessor) writeBlock(workerID uint, br *blockResult) {
 	}
 }
 
-func (shard *pipeFieldNamesProcessorShard) updateHits(refs []columnHeaderRef, br *blockResult, filter string, hits uint64) {
+func (shard *pipeFieldNamesProcessorShard) updateHits(refs []columnHeaderRef, br *blockResult, filter substringFilter, hits uint64) {
 	for _, cr := range refs {
 		columnName := br.bs.getColumnNameByID(cr.columnNameID)
 		if br.bs.isHiddenField(columnName) {
@@ -149,11 +148,11 @@ func (shard *pipeFieldNamesProcessorShard) updateHits(refs []columnHeaderRef, br
 	}
 }
 
-func (shard *pipeFieldNamesProcessorShard) updateColumnHits(columnName, filter string, hits uint64) {
+func (shard *pipeFieldNamesProcessorShard) updateColumnHits(columnName string, filter substringFilter, hits uint64) {
 	if columnName == "" {
 		columnName = "_msg"
 	}
-	if filter != "" && !strings.Contains(columnName, filter) {
+	if !filter.match(columnName) {
 		return
 	}
 
@@ -249,14 +248,14 @@ func parsePipeFieldNames(lex *lexer) (pipe, error) {
 	}
 	lex.nextToken()
 
-	filter := ""
+	var filter substringFilter
 	if lex.isKeyword("filter") {
 		lex.nextToken()
 		f, err := lex.nextCompoundToken()
 		if err != nil {
 			return nil, fmt.Errorf("cannot parse filter inside 'field_names' pipe: %w", err)
 		}
-		filter = f
+		filter.substring = f
 	}
 
 	resultName := "name"

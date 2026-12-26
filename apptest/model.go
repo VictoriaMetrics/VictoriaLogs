@@ -46,10 +46,11 @@ func (qos *QueryOpts) asURLValues() url.Values {
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#querying-field-names
 type FieldNamesOpts struct {
-	Start       string
-	End         string
-	Filter      string
-	IgnorePipes string
+	Start            string
+	End              string
+	Filter           string
+	FilterIgnoreCase string
+	IgnorePipes      string
 }
 
 func (fos *FieldNamesOpts) asURLValues() url.Values {
@@ -57,6 +58,7 @@ func (fos *FieldNamesOpts) asURLValues() url.Values {
 	addNonEmpty(uv, "start", fos.Start)
 	addNonEmpty(uv, "end", fos.End)
 	addNonEmpty(uv, "filter", fos.Filter)
+	addNonEmpty(uv, "filter_ignore_case", fos.FilterIgnoreCase)
 	addNonEmpty(uv, "ignore_pipes", fos.IgnorePipes)
 	return uv
 }
@@ -65,12 +67,13 @@ func (fos *FieldNamesOpts) asURLValues() url.Values {
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#querying-field-values
 type FieldValuesOpts struct {
-	Start       string
-	End         string
-	Field       string
-	Filter      string
-	Limit       string
-	IgnorePipes string
+	Start            string
+	End              string
+	Field            string
+	Filter           string
+	FilterIgnoreCase string
+	Limit            string
+	IgnorePipes      string
 }
 
 func (fos *FieldValuesOpts) asURLValues() url.Values {
@@ -79,6 +82,7 @@ func (fos *FieldValuesOpts) asURLValues() url.Values {
 	addNonEmpty(uv, "end", fos.End)
 	addNonEmpty(uv, "field", fos.Field)
 	addNonEmpty(uv, "filter", fos.Filter)
+	addNonEmpty(uv, "filter_ignore_case", fos.FilterIgnoreCase)
 	addNonEmpty(uv, "limit", fos.Limit)
 	addNonEmpty(uv, "ignore_pipes", fos.IgnorePipes)
 	return uv
@@ -88,10 +92,11 @@ func (fos *FieldValuesOpts) asURLValues() url.Values {
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#querying-stream-field-names
 type StreamFieldNamesOpts struct {
-	Start       string
-	End         string
-	Filter      string
-	IgnorePipes string
+	Start            string
+	End              string
+	Filter           string
+	FilterIgnoreCase string
+	IgnorePipes      string
 }
 
 func (fos *StreamFieldNamesOpts) asURLValues() url.Values {
@@ -99,6 +104,7 @@ func (fos *StreamFieldNamesOpts) asURLValues() url.Values {
 	addNonEmpty(uv, "start", fos.Start)
 	addNonEmpty(uv, "end", fos.End)
 	addNonEmpty(uv, "filter", fos.Filter)
+	addNonEmpty(uv, "filter_ignore_case", fos.FilterIgnoreCase)
 	addNonEmpty(uv, "ignore_pipes", fos.IgnorePipes)
 	return uv
 }
@@ -107,12 +113,13 @@ func (fos *StreamFieldNamesOpts) asURLValues() url.Values {
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#querying-stream-field-values
 type StreamFieldValuesOpts struct {
-	Start       string
-	End         string
-	Field       string
-	Filter      string
-	Limit       string
-	IgnorePipes string
+	Start            string
+	End              string
+	Field            string
+	Filter           string
+	FilterIgnoreCase string
+	Limit            string
+	IgnorePipes      string
 }
 
 func (fos *StreamFieldValuesOpts) asURLValues() url.Values {
@@ -121,6 +128,7 @@ func (fos *StreamFieldValuesOpts) asURLValues() url.Values {
 	addNonEmpty(uv, "end", fos.End)
 	addNonEmpty(uv, "field", fos.Field)
 	addNonEmpty(uv, "filter", fos.Filter)
+	addNonEmpty(uv, "filter_ignore_case", fos.FilterIgnoreCase)
 	addNonEmpty(uv, "limit", fos.Limit)
 	addNonEmpty(uv, "ignore_pipes", fos.IgnorePipes)
 	return uv

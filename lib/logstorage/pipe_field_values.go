@@ -13,15 +13,15 @@ type pipeFieldValues struct {
 	field string
 
 	// if the filter is non-empty then only the field values containing the given filter substring are returned.
-	filter string
+	filter substringFilter
 
 	limit uint64
 }
 
 func (pf *pipeFieldValues) String() string {
 	s := "field_values " + quoteTokenIfNeeded(pf.field)
-	if pf.filter != "" {
-		s += " filter " + quoteTokenIfNeeded(pf.filter)
+	if pf.filter.substring != "" {
+		s += " filter " + quoteTokenIfNeeded(pf.filter.substring)
 	}
 	if pf.limit > 0 {
 		s += fmt.Sprintf(" limit %d", pf.limit)
@@ -91,14 +91,14 @@ func parsePipeFieldValues(lex *lexer) (pipe, error) {
 		return nil, fmt.Errorf("cannot parse field name for 'field_values': %w", err)
 	}
 
-	filter := ""
+	var filter substringFilter
 	if lex.isKeyword("filter") {
 		lex.nextToken()
 		f, err := lex.nextCompoundToken()
 		if err != nil {
 			return nil, fmt.Errorf("cannot parse filter for 'field_values': %w", err)
 		}
-		filter = f
+		filter.substring = f
 	}
 
 	limit := uint64(0)

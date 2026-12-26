@@ -421,7 +421,7 @@ func TestStorageRunQuery(t *testing.T) {
 	t.Run("field_names-all", func(t *testing.T) {
 		q := mustParseQuery("*")
 		qctx := newTestQueryContext(allTenantIDs, q)
-		results, err := s.GetFieldNames(qctx, "")
+		results, err := s.GetFieldNames(qctx, "", false)
 		if err != nil {
 			t.Fatalf("unexpected error: %s", err)
 		}
@@ -444,7 +444,7 @@ func TestStorageRunQuery(t *testing.T) {
 	t.Run("field_names-with-filter", func(t *testing.T) {
 		q := mustParseQuery("*")
 		qctx := newTestQueryContext(allTenantIDs, q)
-		results, err := s.GetFieldNames(qctx, "o")
+		results, err := s.GetFieldNames(qctx, "o", false)
 		if err != nil {
 			t.Fatalf("unexpected error: %s", err)
 		}
@@ -460,7 +460,7 @@ func TestStorageRunQuery(t *testing.T) {
 	t.Run("field_names-some", func(t *testing.T) {
 		q := mustParseQuery(`_stream:{instance=~"host-1:.+"}`)
 		qctx := newTestQueryContext(allTenantIDs, q)
-		results, err := s.GetFieldNames(qctx, "")
+		results, err := s.GetFieldNames(qctx, "", false)
 		if err != nil {
 			t.Fatalf("unexpected error: %s", err)
 		}
@@ -483,7 +483,7 @@ func TestStorageRunQuery(t *testing.T) {
 	t.Run("field_values-nolimit", func(t *testing.T) {
 		q := mustParseQuery("*")
 		qctx := newTestQueryContext(allTenantIDs, q)
-		results, err := s.GetFieldValues(qctx, "_stream", "", 0)
+		results, err := s.GetFieldValues(qctx, "_stream", "", false, 0)
 		if err != nil {
 			t.Fatalf("unexpected error: %s", err)
 		}
@@ -500,7 +500,7 @@ func TestStorageRunQuery(t *testing.T) {
 	t.Run("field_values-with-filter", func(t *testing.T) {
 		q := mustParseQuery("*")
 		qctx := newTestQueryContext(allTenantIDs, q)
-		results, err := s.GetFieldValues(qctx, "_stream", "1:23", 0)
+		results, err := s.GetFieldValues(qctx, "_stream", "1:23", false, 0)
 		if err != nil {
 			t.Fatalf("unexpected error: %s", err)
 		}
@@ -515,7 +515,7 @@ func TestStorageRunQuery(t *testing.T) {
 	t.Run("field_values-limit-reached", func(t *testing.T) {
 		q := mustParseQuery("*")
 		qctx := newTestQueryContext(allTenantIDs, q)
-		results, err := s.GetFieldValues(qctx, "_stream", "", 3)
+		results, err := s.GetFieldValues(qctx, "_stream", "", false, 3)
 		if err != nil {
 			t.Fatalf("unexpected error: %s", err)
 		}
@@ -532,7 +532,7 @@ func TestStorageRunQuery(t *testing.T) {
 	t.Run("field_values-limit-not-reached", func(t *testing.T) {
 		q := mustParseQuery("instance:='host-1:234'")
 		qctx := newTestQueryContext(allTenantIDs, q)
-		results, err := s.GetFieldValues(qctx, "_stream", "", 4)
+		results, err := s.GetFieldValues(qctx, "_stream", "", false, 4)
 		if err != nil {
 			t.Fatalf("unexpected error: %s", err)
 		}
@@ -547,7 +547,7 @@ func TestStorageRunQuery(t *testing.T) {
 	t.Run("stream_field_names", func(t *testing.T) {
 		q := mustParseQuery("*")
 		qctx := newTestQueryContext(allTenantIDs, q)
-		results, err := s.GetStreamFieldNames(qctx, "")
+		results, err := s.GetStreamFieldNames(qctx, "", false)
 		if err != nil {
 			t.Fatalf("unexpected error: %s", err)
 		}
@@ -563,7 +563,7 @@ func TestStorageRunQuery(t *testing.T) {
 	t.Run("stream_field_names-with-filter", func(t *testing.T) {
 		q := mustParseQuery("*")
 		qctx := newTestQueryContext(allTenantIDs, q)
-		results, err := s.GetStreamFieldNames(qctx, "ob")
+		results, err := s.GetStreamFieldNames(qctx, "ob", false)
 		if err != nil {
 			t.Fatalf("unexpected error: %s", err)
 		}
@@ -578,7 +578,7 @@ func TestStorageRunQuery(t *testing.T) {
 	t.Run("stream_field_values-nolimit", func(t *testing.T) {
 		q := mustParseQuery("*")
 		qctx := newTestQueryContext(allTenantIDs, q)
-		results, err := s.GetStreamFieldValues(qctx, "instance", "", 0)
+		results, err := s.GetStreamFieldValues(qctx, "instance", "", false, 0)
 		if err != nil {
 			t.Fatalf("unexpected error: %s", err)
 		}
@@ -595,7 +595,7 @@ func TestStorageRunQuery(t *testing.T) {
 	t.Run("stream_field_values-with-filter", func(t *testing.T) {
 		q := mustParseQuery("*")
 		qctx := newTestQueryContext(allTenantIDs, q)
-		results, err := s.GetStreamFieldValues(qctx, "instance", "t-2", 0)
+		results, err := s.GetStreamFieldValues(qctx, "instance", "t-2", false, 0)
 		if err != nil {
 			t.Fatalf("unexpected error: %s", err)
 		}
@@ -610,7 +610,7 @@ func TestStorageRunQuery(t *testing.T) {
 	t.Run("stream_field_values-limit", func(t *testing.T) {
 		q := mustParseQuery("*")
 		qctx := newTestQueryContext(allTenantIDs, q)
-		values, err := s.GetStreamFieldValues(qctx, "instance", "", 3)
+		values, err := s.GetStreamFieldValues(qctx, "instance", "", false, 3)
 		if err != nil {
 			t.Fatalf("unexpected error: %s", err)
 		}
@@ -1877,4 +1877,20 @@ func TestGetRowsMemoryLimitExceeded(t *testing.T) {
 	if blocksWritten == blocksCount {
 		t.Fatalf("the query must be canceled after the denied reservation; got all the %d blocks written", blocksCount)
 	}
+}
+
+func TestSubstringFilter(t *testing.T) {
+	f := func(s, filter string, ignoreCase, want bool) {
+		t.Helper()
+		sf := newSubstringFilter(filter, ignoreCase)
+		if got := sf.match(s); got != want {
+			t.Fatalf("match(%q) with filter=%q, ignoreCase=%v: got %v; want %v", s, filter, ignoreCase, got, want)
+		}
+	}
+	f("Error", "err", false, false)
+	f("Error", "Err", false, true)
+	f("Error", "", true, true)
+	f("Ошибка", "ШиБ", true, true)
+	f("host.prod", ".PRO", true, true)
+	f("host-prod", ".PRO", true, false)
 }

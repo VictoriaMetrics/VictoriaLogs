@@ -18,6 +18,7 @@ import (
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/encoding"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/encoding/zstd"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/httpserver"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/httputil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/memory"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/netutil"
@@ -261,11 +262,12 @@ func processFieldNamesRequest(ctx context.Context, w http.ResponseWriter, r *htt
 	}
 
 	filter := r.FormValue("filter")
+	filterIgnoreCase := httputil.GetBool(r, "filter_ignore_case")
 
 	qctx := cp.NewQueryContext(ctx)
 	defer cp.UpdatePerQueryStatsMetrics()
 
-	fieldNames, err := vlstorage.GetFieldNames(qctx, filter)
+	fieldNames, err := vlstorage.GetFieldNames(qctx, filter, filterIgnoreCase)
 	if err != nil {
 		return fmt.Errorf("cannot obtain field names: %w", err)
 	}
@@ -281,6 +283,7 @@ func processFieldValuesRequest(ctx context.Context, w http.ResponseWriter, r *ht
 
 	fieldName := r.FormValue("field")
 	filter := r.FormValue("filter")
+	filterIgnoreCase := httputil.GetBool(r, "filter_ignore_case")
 
 	limit, err := getInt64FromRequest(r, "limit")
 	if err != nil {
@@ -290,7 +293,7 @@ func processFieldValuesRequest(ctx context.Context, w http.ResponseWriter, r *ht
 	qctx := cp.NewQueryContext(ctx)
 	defer cp.UpdatePerQueryStatsMetrics()
 
-	fieldValues, err := vlstorage.GetFieldValues(qctx, fieldName, filter, uint64(limit))
+	fieldValues, err := vlstorage.GetFieldValues(qctx, fieldName, filter, filterIgnoreCase, uint64(limit))
 	if err != nil {
 		return fmt.Errorf("cannot obtain field values: %w", err)
 	}
@@ -305,11 +308,12 @@ func processStreamFieldNamesRequest(ctx context.Context, w http.ResponseWriter, 
 	}
 
 	filter := r.FormValue("filter")
+	filterIgnoreCase := httputil.GetBool(r, "filter_ignore_case")
 
 	qctx := cp.NewQueryContext(ctx)
 	defer cp.UpdatePerQueryStatsMetrics()
 
-	fieldNames, err := vlstorage.GetStreamFieldNames(qctx, filter)
+	fieldNames, err := vlstorage.GetStreamFieldNames(qctx, filter, filterIgnoreCase)
 	if err != nil {
 		return fmt.Errorf("cannot obtain stream field names: %w", err)
 	}
@@ -325,6 +329,7 @@ func processStreamFieldValuesRequest(ctx context.Context, w http.ResponseWriter,
 
 	fieldName := r.FormValue("field")
 	filter := r.FormValue("filter")
+	filterIgnoreCase := httputil.GetBool(r, "filter_ignore_case")
 
 	limit, err := getInt64FromRequest(r, "limit")
 	if err != nil {
@@ -334,7 +339,7 @@ func processStreamFieldValuesRequest(ctx context.Context, w http.ResponseWriter,
 	qctx := cp.NewQueryContext(ctx)
 	defer cp.UpdatePerQueryStatsMetrics()
 
-	fieldValues, err := vlstorage.GetStreamFieldValues(qctx, fieldName, filter, uint64(limit))
+	fieldValues, err := vlstorage.GetStreamFieldValues(qctx, fieldName, filter, filterIgnoreCase, uint64(limit))
 	if err != nil {
 		return fmt.Errorf("cannot obtain stream field values: %w", err)
 	}

@@ -567,11 +567,11 @@ func RunQuery(qctx *logstorage.QueryContext, writeBlock logstorage.WriteDataBloc
 // GetFieldNames executes qctx and returns field names seen in results.
 //
 // If the filter isn't empty, then only the field names containing the filter substring are returned.
-func GetFieldNames(qctx *logstorage.QueryContext, filter string) ([]logstorage.ValueWithHits, error) {
+func GetFieldNames(qctx *logstorage.QueryContext, filter string, filterIgnoreCase bool) ([]logstorage.ValueWithHits, error) {
 	if localStorage != nil {
-		return localStorage.GetFieldNames(qctx, filter)
+		return localStorage.GetFieldNames(qctx, filter, filterIgnoreCase)
 	}
-	return netstorageSelect.GetFieldNames(qctx, filter)
+	return netstorageSelect.GetFieldNames(qctx, filter, filterIgnoreCase)
 }
 
 // GetFieldValues executes the given qctx and returns unique values for the fieldName seen in results.
@@ -579,21 +579,21 @@ func GetFieldNames(qctx *logstorage.QueryContext, filter string) ([]logstorage.V
 // If the filter isn't empty, then only the field values containing the filter substring are returned.
 //
 // If limit > 0, then up to limit unique values are returned.
-func GetFieldValues(qctx *logstorage.QueryContext, fieldName, filter string, limit uint64) ([]logstorage.ValueWithHits, error) {
+func GetFieldValues(qctx *logstorage.QueryContext, fieldName, filter string, filterIgnoreCase bool, limit uint64) ([]logstorage.ValueWithHits, error) {
 	if localStorage != nil {
-		return localStorage.GetFieldValues(qctx, fieldName, filter, limit)
+		return localStorage.GetFieldValues(qctx, fieldName, filter, filterIgnoreCase, limit)
 	}
-	return netstorageSelect.GetFieldValues(qctx, fieldName, filter, limit)
+	return netstorageSelect.GetFieldValues(qctx, fieldName, filter, filterIgnoreCase, limit)
 }
 
 // GetStreamFieldNames executes the given qctx and returns stream field names seen in results.
 //
 // If the filter is non-empty, then only the field names containing the filter substring are returned.
-func GetStreamFieldNames(qctx *logstorage.QueryContext, filter string) ([]logstorage.ValueWithHits, error) {
+func GetStreamFieldNames(qctx *logstorage.QueryContext, filter string, filterIgnoreCase bool) ([]logstorage.ValueWithHits, error) {
 	if localStorage != nil {
-		return localStorage.GetStreamFieldNames(qctx, filter)
+		return localStorage.GetStreamFieldNames(qctx, filter, filterIgnoreCase)
 	}
-	return netstorageSelect.GetStreamFieldNames(qctx, filter)
+	return netstorageSelect.GetStreamFieldNames(qctx, filter, filterIgnoreCase)
 }
 
 // GetStreamFieldValues executes the given qctx and returns stream field values for the given fieldName seen in results.
@@ -601,11 +601,11 @@ func GetStreamFieldNames(qctx *logstorage.QueryContext, filter string) ([]logsto
 // If the filter is non-empty, then only the field values containing the filter substring are returned.
 //
 // If limit > 0, then up to limit unique stream field values are returned.
-func GetStreamFieldValues(qctx *logstorage.QueryContext, fieldName, filter string, limit uint64) ([]logstorage.ValueWithHits, error) {
+func GetStreamFieldValues(qctx *logstorage.QueryContext, fieldName, filter string, filterIgnoreCase bool, limit uint64) ([]logstorage.ValueWithHits, error) {
 	if localStorage != nil {
-		return localStorage.GetStreamFieldValues(qctx, fieldName, filter, limit)
+		return localStorage.GetStreamFieldValues(qctx, fieldName, filter, filterIgnoreCase, limit)
 	}
-	return netstorageSelect.GetStreamFieldValues(qctx, fieldName, filter, limit)
+	return netstorageSelect.GetStreamFieldValues(qctx, fieldName, filter, filterIgnoreCase, limit)
 }
 
 // GetStreams executes the given qctx and returns streams seen in query results.

@@ -611,3 +611,60 @@ func TestVlclusterStreamsResponse(t *testing.T) {
 	responseExpected = `{"values":[{"value":"{foo=\"bar\",x=\"y\"}","hits":1},{"value":"{foo=\"bar\",x=\"z\"}","hits":1}]}`
 	f(query, true, responseExpected)
 }
+
+func TestVlsingleFilterIgnoreCase(t *testing.T) {
+	tc := apptest.NewTestCase(t)
+	defer tc.Stop()
+	testFilterIgnoreCase(t, tc.MustStartDefaultVlsingle())
+}
+
+func TestVlclusterFilterIgnoreCase(t *testing.T) {
+	tc := apptest.NewTestCase(t)
+	defer tc.Stop()
+	testFilterIgnoreCase(t, tc.MustStartDefaultVlcluster())
+}
+
+func testFilterIgnoreCase(t *testing.T, sut interface {
+	JSONLineWrite(*testing.T, []string, apptest.IngestOpts)
+	ForceFlush(*testing.T)
+	FieldNames(*testing.T, string, apptest.FieldNamesOpts) string
+	StreamFieldNames(*testing.T, string, apptest.StreamFieldNamesOpts) string
+	FieldValues(*testing.T, string, apptest.FieldValuesOpts) string
+	StreamFieldValues(*testing.T, string, apptest.StreamFieldValuesOpts) string
+}) {
+	t.Helper()
+	sut.JSONLineWrite(t, []string{
+		`{"HostName":"Alpha"}`,
+		`{"HostName":"PrÖd"}`,
+		`{"HostName":"PrÖd"}`,
+		`{"HostName":"PRÖD"}`,
+	}, apptest.IngestOpts{StreamFields: "HostName"})
+	sut.ForceFlush(t)
+
+	check := func(got, want string) {
+		t.Helper()
+		if got != want {
+			t.Fatalf("unexpected response\ngot\n%s\nwant\n%s", got, want)
+		}
+	}
+	for _, flag := range []string{"", "0", "1"} {
+		names, values := `{"values":[]}`, `{"values":[]}`
+		if flag == "1" {
+			names = `{"values":[{"value":"HostName","hits":4}]}`
+			values = `{"values":[{"value":"PrÖd","hits":2},{"value":"PRÖD","hits":1}]}`
+		}
+		check(sut.FieldNames(t, "*", apptest.FieldNamesOpts{Filter: "STn", FilterIgnoreCase: flag}), names)
+		check(sut.StreamFieldNames(t, "*", apptest.StreamFieldNamesOpts{Filter: "STn", FilterIgnoreCase: flag}), names)
+		check(sut.FieldValues(t, "*", apptest.FieldValuesOpts{Field: "HostName", Filter: "rö", FilterIgnoreCase: flag, Limit: "2"}), values)
+		check(sut.StreamFieldValues(t, "*", apptest.StreamFieldValuesOpts{Field: "HostName", Filter: "rö", FilterIgnoreCase: flag, Limit: "2"}), values)
+	}
+	// Exceeding the limit returns an arbitrary matching value with zero hits.
+	for _, got := range []string{
+		sut.FieldValues(t, "*", apptest.FieldValuesOpts{Field: "HostName", Filter: "rö", FilterIgnoreCase: "1", Limit: "1"}),
+		sut.StreamFieldValues(t, "*", apptest.StreamFieldValuesOpts{Field: "HostName", Filter: "rö", FilterIgnoreCase: "1", Limit: "1"}),
+	} {
+		if got != `{"values":[{"value":"PrÖd","hits":0}]}` && got != `{"values":[{"value":"PRÖD","hits":0}]}` {
+			t.Fatalf("unexpected limited response: %s", got)
+		}
+	}
+}

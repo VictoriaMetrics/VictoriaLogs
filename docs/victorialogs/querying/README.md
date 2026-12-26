@@ -875,6 +875,8 @@ Below is an example JSON output returned from this endpoint:
 ```
 
 Pass `filter=substring` query arg to `/select/logsql/stream_field_names` in order to return only the field names containing the given `substring`.
+Matching is case-sensitive by default. Pass `filter_ignore_case=1`{{% available_from "#" %}} to match `filter` without regard to case.
+For example, `filter=err&filter_ignore_case=1` matches both `Error` and `ERROR` and returns them separately with their original spelling.
 
 Pass `ignore_pipes=1` query arg to `/select/logsql/stream_field_names` in order to ignore pipes from the `query` while obtaining the field names to return.
 
@@ -939,6 +941,8 @@ The `/select/logsql/stream_field_values` endpoint supports optional `limit=N` qu
 If the `limit` is exceeded, then a random set of values is returned with zeroed `hits`.
 
 Pass `filter=substring` query arg to `/select/logsql/stream_field_values` in order to return only the field values containing the given `substring`.
+Matching is case-sensitive by default. Pass `filter_ignore_case=1`{{% available_from "#" %}} to match `filter` without regard to case.
+For example, `filter=err&filter_ignore_case=1` matches both `Error` and `ERROR` and returns them separately with their original spelling.
 
 Pass `ignore_pipes=1` query arg to `/select/logsql/stream_field_values` in order to ignore pipes from the `query` while obtaining the values to return for the given `field`.
 
@@ -1023,6 +1027,8 @@ Below is an example JSON output returned from this endpoint:
 ```
 
 Pass `filter=substring` query arg to `/select/logsql/field_names` in order to return only the field names containing the given `substring`.
+Matching is case-sensitive by default. Pass `filter_ignore_case=1`{{% available_from "#" %}} to match `filter` without regard to case.
+For example, `filter=err&filter_ignore_case=1` matches both `Error` and `ERROR` and returns them separately with their original spelling.
 
 Pass `ignore_pipes=1` query arg to `/select/logsql/field_names` in order to ignore pipes from the `query` while obtaining the field names to return.
 
@@ -1088,6 +1094,8 @@ Below is an example JSON output returned from this endpoint:
 ```
 
 Pass `filter=substring` query arg to `/select/logsql/field_values` in order to return only the values containing the given `substring`.
+Matching is case-sensitive by default. Pass `filter_ignore_case=1`{{% available_from "#" %}} to match `filter` without regard to case.
+For example, `filter=err&filter_ignore_case=1` matches both `Error` and `ERROR` and returns them separately with their original spelling.
 
 The `/select/logsql/field_values` endpoint supports optional `limit=N` query arg, which allows limiting the number of returned values to `N`.
 The endpoint returns arbitrary subset of values if their number exceeds `N`, so `limit=N` cannot be used for pagination over big number of field values.

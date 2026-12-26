@@ -32,22 +32,22 @@ const (
 	// FieldNamesProtocolVersion is the version of the protocol used for /internal/rpc/select/field_names HTTP endpoint.
 	//
 	// It must be updated every time the protocol changes.
-	FieldNamesProtocolVersion = "v5"
+	FieldNamesProtocolVersion = "v6"
 
 	// FieldValuesProtocolVersion is the version of the protocol used for /internal/rpc/select/field_values HTTP endpoint.
 	//
 	// It must be updated every time the protocol changes.
-	FieldValuesProtocolVersion = "v5"
+	FieldValuesProtocolVersion = "v6"
 
 	// StreamFieldNamesProtocolVersion is the version of the protocol used for /internal/rpc/select/stream_field_names HTTP endpoint.
 	//
 	// It must be updated every time the protocol changes.
-	StreamFieldNamesProtocolVersion = "v5"
+	StreamFieldNamesProtocolVersion = "v6"
 
 	// StreamFieldValuesProtocolVersion is the version of the protocol used for /internal/rpc/select/stream_field_values HTTP endpoint.
 	//
 	// It must be updated every time the protocol changes.
-	StreamFieldValuesProtocolVersion = "v5"
+	StreamFieldValuesProtocolVersion = "v6"
 
 	// StreamsProtocolVersion is the version of the protocol used for /internal/rpc/select/streams HTTP endpoint.
 	//
@@ -207,33 +207,40 @@ func (sn *storageNode) runQuery(qctx *logstorage.QueryContext, qsLocal *logstora
 	}
 }
 
-func (sn *storageNode) getFieldNames(qctx *logstorage.QueryContext, filter string) ([]logstorage.ValueWithHits, error) {
-	args := sn.getCommonArgs(FieldNamesProtocolVersion, qctx)
+func setFilterArgs(args url.Values, filter string, filterIgnoreCase bool) {
 	args.Set("filter", filter)
+	if filterIgnoreCase {
+		args.Set("filter_ignore_case", "1")
+	}
+}
+
+func (sn *storageNode) getFieldNames(qctx *logstorage.QueryContext, filter string, filterIgnoreCase bool) ([]logstorage.ValueWithHits, error) {
+	args := sn.getCommonArgs(FieldNamesProtocolVersion, qctx)
+	setFilterArgs(args, filter, filterIgnoreCase)
 
 	return sn.getValuesWithHits(qctx, "/internal/rpc/select/field_names", args)
 }
 
-func (sn *storageNode) getFieldValues(qctx *logstorage.QueryContext, fieldName, filter string, limit uint64) ([]logstorage.ValueWithHits, error) {
+func (sn *storageNode) getFieldValues(qctx *logstorage.QueryContext, fieldName, filter string, filterIgnoreCase bool, limit uint64) ([]logstorage.ValueWithHits, error) {
 	args := sn.getCommonArgs(FieldValuesProtocolVersion, qctx)
 	args.Set("field", fieldName)
-	args.Set("filter", filter)
+	setFilterArgs(args, filter, filterIgnoreCase)
 	args.Set("limit", fmt.Sprintf("%d", limit))
 
 	return sn.getValuesWithHits(qctx, "/internal/rpc/select/field_values", args)
 }
 
-func (sn *storageNode) getStreamFieldNames(qctx *logstorage.QueryContext, filter string) ([]logstorage.ValueWithHits, error) {
+func (sn *storageNode) getStreamFieldNames(qctx *logstorage.QueryContext, filter string, filterIgnoreCase bool) ([]logstorage.ValueWithHits, error) {
 	args := sn.getCommonArgs(StreamFieldNamesProtocolVersion, qctx)
-	args.Set("filter", filter)
+	setFilterArgs(args, filter, filterIgnoreCase)
 
 	return sn.getValuesWithHits(qctx, "/internal/rpc/select/stream_field_names", args)
 }
 
-func (sn *storageNode) getStreamFieldValues(qctx *logstorage.QueryContext, fieldName, filter string, limit uint64) ([]logstorage.ValueWithHits, error) {
+func (sn *storageNode) getStreamFieldValues(qctx *logstorage.QueryContext, fieldName, filter string, filterIgnoreCase bool, limit uint64) ([]logstorage.ValueWithHits, error) {
 	args := sn.getCommonArgs(StreamFieldValuesProtocolVersion, qctx)
 	args.Set("field", fieldName)
-	args.Set("filter", filter)
+	setFilterArgs(args, filter, filterIgnoreCase)
 	args.Set("limit", fmt.Sprintf("%d", limit))
 
 	return sn.getValuesWithHits(qctx, "/internal/rpc/select/stream_field_values", args)
@@ -469,10 +476,10 @@ func (s *Storage) runQuery(stopCh <-chan struct{}, qctx *logstorage.QueryContext
 // GetFieldNames executes qctx and returns field names seen in results.
 //
 // If the filter is non-empty, then only the field names containing the filter substring are returned.
-func (s *Storage) GetFieldNames(qctx *logstorage.QueryContext, filter string) ([]logstorage.ValueWithHits, error) {
+func (s *Storage) GetFieldNames(qctx *logstorage.QueryContext, filter string, filterIgnoreCase bool) ([]logstorage.ValueWithHits, error) {
 	return s.getValuesWithHits(qctx, 0, false, func(ctx context.Context, sn *storageNode) ([]logstorage.ValueWithHits, error) {
 		qctxLocal := qctx.WithContext(ctx)
-		return sn.getFieldNames(qctxLocal, filter)
+		return sn.getFieldNames(qctxLocal, filter, filterIgnoreCase)
 	})
 }
 
@@ -481,20 +488,20 @@ func (s *Storage) GetFieldNames(qctx *logstorage.QueryContext, filter string) ([
 // If the filter is non-empty, then only the field values containing the filter substring are returned.
 //
 // If limit > 0, then up to limit unique values are returned.
-func (s *Storage) GetFieldValues(qctx *logstorage.QueryContext, fieldName, filter string, limit uint64) ([]logstorage.ValueWithHits, error) {
+func (s *Storage) GetFieldValues(qctx *logstorage.QueryContext, fieldName, filter string, filterIgnoreCase bool, limit uint64) ([]logstorage.ValueWithHits, error) {
 	return s.getValuesWithHits(qctx, limit, true, func(ctx context.Context, sn *storageNode) ([]logstorage.ValueWithHits, error) {
 		qctxLocal := qctx.WithContext(ctx)
-		return sn.getFieldValues(qctxLocal, fieldName, filter, limit)
+		return sn.getFieldValues(qctxLocal, fieldName, filter, filterIgnoreCase, limit)
 	})
 }
 
 // GetStreamFieldNames executes qctx and returns stream field names seen in results.
 //
 // If the filter is non-empty, then only the field names containing the filter substring are returned.
-func (s *Storage) GetStreamFieldNames(qctx *logstorage.QueryContext, filter string) ([]logstorage.ValueWithHits, error) {
+func (s *Storage) GetStreamFieldNames(qctx *logstorage.QueryContext, filter string, filterIgnoreCase bool) ([]logstorage.ValueWithHits, error) {
 	return s.getValuesWithHits(qctx, 0, false, func(ctx context.Context, sn *storageNode) ([]logstorage.ValueWithHits, error) {
 		qctxLocal := qctx.WithContext(ctx)
-		return sn.getStreamFieldNames(qctxLocal, filter)
+		return sn.getStreamFieldNames(qctxLocal, filter, filterIgnoreCase)
 	})
 }
 
@@ -503,10 +510,10 @@ func (s *Storage) GetStreamFieldNames(qctx *logstorage.QueryContext, filter stri
 // If the filter is non-empty, then only the field values containing the filter substring are returned.
 //
 // If limit > 0, then up to limit unique stream field values are returned.
-func (s *Storage) GetStreamFieldValues(qctx *logstorage.QueryContext, fieldName, filter string, limit uint64) ([]logstorage.ValueWithHits, error) {
+func (s *Storage) GetStreamFieldValues(qctx *logstorage.QueryContext, fieldName, filter string, filterIgnoreCase bool, limit uint64) ([]logstorage.ValueWithHits, error) {
 	return s.getValuesWithHits(qctx, limit, true, func(ctx context.Context, sn *storageNode) ([]logstorage.ValueWithHits, error) {
 		qctxLocal := qctx.WithContext(ctx)
-		return sn.getStreamFieldValues(qctxLocal, fieldName, filter, limit)
+		return sn.getStreamFieldValues(qctxLocal, fieldName, filter, filterIgnoreCase, limit)
 	})
 }
 

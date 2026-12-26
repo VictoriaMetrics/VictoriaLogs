@@ -20,7 +20,7 @@ type pipeUniq struct {
 	byFields []string
 
 	// if the filter is non-empty then only the values containing the given filter substring are returned.
-	filter string
+	filter substringFilter
 
 	// if hitsFieldName isn't empty, then the number of hits per each unique value is stored in this field.
 	hitsFieldName string
@@ -32,8 +32,8 @@ type pipeUniq struct {
 
 func (pu *pipeUniq) String() string {
 	s := "uniq by (" + fieldNamesString(pu.byFields) + ")"
-	if pu.filter != "" {
-		s += " filter " + quoteTokenIfNeeded(pu.filter)
+	if pu.filter.substring != "" {
+		s += " filter " + quoteTokenIfNeeded(pu.filter.substring)
 	}
 	if pu.hitsFieldName != "" {
 		s += " with hits"
@@ -559,9 +559,9 @@ func parsePipeUniq(lex *lexer) (pipe, error) {
 		if err != nil {
 			return nil, fmt.Errorf("cannot parse filter inside 'uniq' pipe: %w", err)
 		}
-		pu.filter = f
-		if len(byFields) != 1 && pu.filter != "" {
-			return nil, fmt.Errorf("the 'filter %s' inside 'uniq' pipe cannot be applied to multiple fields %s", quoteTokenIfNeeded(pu.filter), byFields)
+		pu.filter.substring = f
+		if len(byFields) != 1 && pu.filter.substring != "" {
+			return nil, fmt.Errorf("the 'filter %s' inside 'uniq' pipe cannot be applied to multiple fields %s", quoteTokenIfNeeded(pu.filter.substring), byFields)
 		}
 	}
 

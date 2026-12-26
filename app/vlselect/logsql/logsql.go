@@ -433,13 +433,14 @@ func ProcessFieldNamesRequest(ctx context.Context, w http.ResponseWriter, r *htt
 
 	// Filter is used for filtering the returned field names by the given filter substring
 	filter := r.FormValue("filter")
+	filterIgnoreCase := httputil.GetBool(r, "filter_ignore_case")
 
 	qctx := ca.newQueryContext(ctx)
 	defer ca.updatePerQueryStatsMetrics()
 
 	// Obtain field names for the given query
 	startTime := time.Now()
-	fieldNames, err := vlstorage.GetFieldNames(qctx, filter)
+	fieldNames, err := vlstorage.GetFieldNames(qctx, filter, filterIgnoreCase)
 	if err != nil {
 		httpserver.Errorf(w, r, "cannot obtain field names with filter=%q: %s", filter, err)
 		return
@@ -474,6 +475,7 @@ func ProcessFieldValuesRequest(ctx context.Context, w http.ResponseWriter, r *ht
 
 	// Filter is used for filtering the returned field values by the given filter substring
 	filter := r.FormValue("filter")
+	filterIgnoreCase := httputil.GetBool(r, "filter_ignore_case")
 
 	// Parse limit query arg
 	limit, err := getPositiveInt(r, "limit")
@@ -487,7 +489,7 @@ func ProcessFieldValuesRequest(ctx context.Context, w http.ResponseWriter, r *ht
 
 	// Obtain unique values for the given field
 	startTime := time.Now()
-	values, err := vlstorage.GetFieldValues(qctx, fieldName, filter, uint64(limit))
+	values, err := vlstorage.GetFieldValues(qctx, fieldName, filter, filterIgnoreCase, uint64(limit))
 	if err != nil {
 		httpserver.Errorf(w, r, "cannot obtain values for field %q with filter %q: %s", fieldName, filter, err)
 		return
@@ -515,13 +517,14 @@ func ProcessStreamFieldNamesRequest(ctx context.Context, w http.ResponseWriter, 
 
 	// Filter is used for filtering the returned field names by the given filter substring
 	filter := r.FormValue("filter")
+	filterIgnoreCase := httputil.GetBool(r, "filter_ignore_case")
 
 	qctx := ca.newQueryContext(ctx)
 	defer ca.updatePerQueryStatsMetrics()
 
 	// Obtain stream field names for the given query
 	startTime := time.Now()
-	names, err := vlstorage.GetStreamFieldNames(qctx, filter)
+	names, err := vlstorage.GetStreamFieldNames(qctx, filter, filterIgnoreCase)
 	if err != nil {
 		httpserver.Errorf(w, r, "cannot obtain stream field names with filter %q: %s", filter, err)
 		return
@@ -556,6 +559,7 @@ func ProcessStreamFieldValuesRequest(ctx context.Context, w http.ResponseWriter,
 
 	// Filter is used for filtering the returned field values by the given filter substring
 	filter := r.FormValue("filter")
+	filterIgnoreCase := httputil.GetBool(r, "filter_ignore_case")
 
 	// Parse limit query arg
 	limit, err := getPositiveInt(r, "limit")
@@ -569,7 +573,7 @@ func ProcessStreamFieldValuesRequest(ctx context.Context, w http.ResponseWriter,
 
 	// Obtain stream field values for the given query and the given fieldName
 	startTime := time.Now()
-	values, err := vlstorage.GetStreamFieldValues(qctx, fieldName, filter, uint64(limit))
+	values, err := vlstorage.GetStreamFieldValues(qctx, fieldName, filter, filterIgnoreCase, uint64(limit))
 	if err != nil {
 		httpserver.Errorf(w, r, "cannot obtain stream field values for field %q with filter %q: %s", fieldName, filter, err)
 		return
@@ -1332,7 +1336,7 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 		if !ok {
 			// Slow path - detect the fields by scanning the logs for the given query.
 			qctx := ca.newQueryContext(ctx)
-			fieldNames, err := vlstorage.GetFieldNames(qctx, "")
+			fieldNames, err := vlstorage.GetFieldNames(qctx, "", false)
 			if err != nil {
 				httpserver.Errorf(w, r, "cannot obtain field names for returning query results in csv format: %s", err)
 				return

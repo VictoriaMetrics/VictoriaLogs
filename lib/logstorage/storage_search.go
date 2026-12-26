@@ -367,30 +367,40 @@ func runPipes(qctx *QueryContext, pipes []pipe, search searchFunc, writeBlock wr
 	return errFlush
 }
 
+type substringFilter struct {
+	substring  string
+	ignoreCase bool
+}
+
+func newSubstringFilter(s string, ignoreCase bool) substringFilter {
+	if ignoreCase {
+		s = strings.ToLower(s)
+	}
+	return substringFilter{substring: s, ignoreCase: ignoreCase}
+}
+
+func (sf substringFilter) match(s string) bool {
+	if sf.substring == "" {
+		return true
+	}
+	if sf.ignoreCase {
+		s = strings.ToLower(s)
+	}
+	return strings.Contains(s, sf.substring)
+}
+
 // GetFieldNames returns field names for the given qctx.
 //
 // If the filter is non-empty, then only the field names containing the filter substring are returned.
-func (s *Storage) GetFieldNames(qctx *QueryContext, filter string) ([]ValueWithHits, error) {
+func (s *Storage) GetFieldNames(qctx *QueryContext, filter string, filterIgnoreCase bool) ([]ValueWithHits, error) {
 	q := qctx.Query
 
 	pipes := append([]pipe{}, q.pipes...)
-	pipeStr := "field_names"
-	if filter != "" {
-		pipeStr += " filter " + quoteTokenIfNeeded(filter)
+	pf := &pipeFieldNames{
+		resultName:  "name",
+		isFirstPipe: len(pipes) == 0,
+		filter:      newSubstringFilter(filter, filterIgnoreCase),
 	}
-	lex := newLexer(pipeStr, q.timestamp)
-
-	p, err := parsePipeFieldNames(lex)
-	if err != nil {
-		logger.Panicf("BUG: unexpected error when parsing 'field_names' pipe at [%s]: %s", pipeStr, err)
-	}
-	pf := p.(*pipeFieldNames)
-	pf.isFirstPipe = len(pipes) == 0
-
-	if !lex.isEnd() {
-		logger.Panicf("BUG: unexpected tail left after parsing pipes [%s]: %q", pipeStr, lex.s)
-	}
-
 	pipes = append(pipes, pf)
 
 	qNew := q.cloneShallow()
@@ -559,28 +569,15 @@ func isLastPipeUniq(pipes []pipe) bool {
 // If the filter is non-empty, then only the field values containing the filter substring are returned.
 //
 // If limit > 0, then up to limit unique values are returned.
-func (s *Storage) GetFieldValues(qctx *QueryContext, fieldName, filter string, limit uint64) ([]ValueWithHits, error) {
+func (s *Storage) GetFieldValues(qctx *QueryContext, fieldName, filter string, filterIgnoreCase bool, limit uint64) ([]ValueWithHits, error) {
 	q := qctx.Query
 
 	pipes := append([]pipe{}, q.pipes...)
-	pipeStr := "field_values " + quoteTokenIfNeeded(fieldName)
-	if filter != "" {
-		pipeStr += " filter " + quoteTokenIfNeeded(filter)
+	pu := &pipeFieldValues{
+		field:  getCanonicalColumnName(fieldName),
+		limit:  limit,
+		filter: newSubstringFilter(filter, filterIgnoreCase),
 	}
-	if limit > 0 {
-		pipeStr += fmt.Sprintf(" limit %d", limit)
-	}
-	lex := newLexer(pipeStr, q.timestamp)
-
-	pu, err := parsePipeFieldValues(lex)
-	if err != nil {
-		logger.Panicf("BUG: unexpected error when parsing 'field_values' pipe at [%s]: %s", pipeStr, err)
-	}
-
-	if !lex.isEnd() {
-		logger.Panicf("BUG: unexpected tail left after parsing pipes [%s]: %q", pipeStr, lex.s)
-	}
-
 	pipes = append(pipes, pu)
 
 	qNew := q.cloneShallow()
@@ -640,15 +637,16 @@ func toValuesWithHits(m map[string]*uint64) []ValueWithHits {
 // GetStreamFieldNames returns stream field names for the given qctx.
 //
 // If the filter is non-empty, then only the field names containing the filter substring are returned.
-func (s *Storage) GetStreamFieldNames(qctx *QueryContext, filter string) ([]ValueWithHits, error) {
+func (s *Storage) GetStreamFieldNames(qctx *QueryContext, filter string, filterIgnoreCase bool) ([]ValueWithHits, error) {
 	streams, err := s.GetStreams(qctx, math.MaxUint64)
 	if err != nil {
 		return nil, err
 	}
 
+	sf := newSubstringFilter(filter, filterIgnoreCase)
 	m := make(map[string]*uint64)
 	forEachStreamField(streams, func(f Field, hits uint64) {
-		if filter != "" && !strings.Contains(f.Name, filter) {
+		if !sf.match(f.Name) {
 			return
 		}
 
@@ -670,15 +668,16 @@ func (s *Storage) GetStreamFieldNames(qctx *QueryContext, filter string) ([]Valu
 // If the filter is non-empty, then only the field values containing the filter substring are returned.
 //
 // If limit > 0, then up to limit unique values are returned.
-func (s *Storage) GetStreamFieldValues(qctx *QueryContext, fieldName, filter string, limit uint64) ([]ValueWithHits, error) {
+func (s *Storage) GetStreamFieldValues(qctx *QueryContext, fieldName, filter string, filterIgnoreCase bool, limit uint64) ([]ValueWithHits, error) {
 	streams, err := s.GetStreams(qctx, math.MaxUint64)
 	if err != nil {
 		return nil, err
 	}
 
+	sf := newSubstringFilter(filter, filterIgnoreCase)
 	m := make(map[string]*uint64)
 	forEachStreamField(streams, func(f Field, hits uint64) {
-		if filter != "" && !strings.Contains(f.Value, filter) {
+		if !sf.match(f.Value) {
 			return
 		}
 
@@ -706,14 +705,14 @@ func (s *Storage) GetStreamFieldValues(qctx *QueryContext, fieldName, filter str
 //
 // If limit > 0, then up to limit unique streams are returned.
 func (s *Storage) GetStreams(qctx *QueryContext, limit uint64) ([]ValueWithHits, error) {
-	return s.GetFieldValues(qctx, "_stream", "", limit)
+	return s.GetFieldValues(qctx, "_stream", "", false, limit)
 }
 
 // GetStreamIDs returns stream_id field values from qctx results.
 //
 // If limit > 0, then up to limit unique streams are returned.
 func (s *Storage) GetStreamIDs(qctx *QueryContext, limit uint64) ([]ValueWithHits, error) {
-	return s.GetFieldValues(qctx, "_stream_id", "", limit)
+	return s.GetFieldValues(qctx, "_stream_id", "", false, limit)
 }
 
 // GetTenantIDs returns sorted tenantIDs on the given [start..end] time range.

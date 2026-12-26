@@ -1,7 +1,6 @@
 package logstorage
 
 import (
-	"strings"
 	"sync"
 	"unsafe"
 
@@ -49,7 +48,7 @@ func (hma *hitsMapAdaptive) reset() {
 	*hma = hitsMapAdaptive{}
 }
 
-func (hma *hitsMapAdaptive) init(concurrency uint, filter string, stateSizeBudget *int) {
+func (hma *hitsMapAdaptive) init(concurrency uint, filter substringFilter, stateSizeBudget *int) {
 	hma.reset()
 	hma.stateSizeBudget = stateSizeBudget
 	hma.concurrency = concurrency
@@ -190,7 +189,7 @@ func (hma *hitsMapAdaptive) getShardByString(v []byte) *hitsMap {
 
 type hitsMap struct {
 	// if the filter is non-empty then only the values containing the given filter substring are taken into account.
-	filter string
+	filter substringFilter
 
 	// tmpBuf is used in needSkipKey*()
 	tmpBuf []byte
@@ -226,17 +225,17 @@ func (hm *hitsMap) stateSize() int {
 }
 
 func (hm *hitsMap) needSkipKeyInt64(n int64) bool {
-	if hm.filter == "" {
+	if hm.filter.substring == "" {
 		return false
 	}
 
 	hm.tmpBuf = marshalInt64String(hm.tmpBuf[:0], n)
 	key := bytesutil.ToUnsafeString(hm.tmpBuf)
-	return !strings.Contains(key, hm.filter)
+	return !hm.filter.match(key)
 }
 
 func (hm *hitsMap) needSkipKeyUint64(n uint64) bool {
-	if hm.filter == "" {
+	if hm.filter.substring == "" {
 		return false
 	}
 
@@ -246,11 +245,7 @@ func (hm *hitsMap) needSkipKeyUint64(n uint64) bool {
 }
 
 func (hm *hitsMap) needSkipKeyString(key string) bool {
-	if hm.filter == "" {
-		return false
-	}
-
-	return !strings.Contains(key, hm.filter)
+	return !hm.filter.match(key)
 }
 
 func (hm *hitsMap) updateStateUint64(a *chunkedAllocator, n, hits uint64) int {
