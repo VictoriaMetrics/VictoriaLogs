@@ -19,6 +19,10 @@ func TestParsePipeExtractRegexpSuccess(t *testing.T) {
 	f(`extract_regexp if (x:y) "foo(?P<bar>.*)" from baz`)
 	f(`extract_regexp if (x:y) "foo(?P<bar>.*)" from baz skip_empty_results`)
 	f(`extract_regexp if (x:y) "foo(?P<bar>.*)" from baz keep_original_fields`)
+
+	f(`extract_regexp_all "foo(?P<bar>[0-9]+)"`)
+	f(`extract_regexp_all "foo(?P<bar>[0-9]+)" from x skip_empty_results`)
+	f(`extract_regexp_all if (x:y) "foo(?P<bar>[0-9]+)" from baz keep_original_fields`)
 }
 
 func TestParsePipeExtractRegexpFailure(t *testing.T) {
@@ -41,6 +45,9 @@ func TestParsePipeExtractRegexpFailure(t *testing.T) {
 	f(`extract_regexp "foo(?P<bar*>.*)"`)
 	f(`extract_regexp "foo(?P<bar>.*)" from *`)
 	f(`extract_regexp "foo(?P<bar>.*)" from x*`)
+
+	f(`extract_regexp_all`)
+	f(`extract_regexp_all "(foo)"`)
 }
 
 func TestPipeExtractRegexp(t *testing.T) {
@@ -287,6 +294,110 @@ func TestPipeExtractRegexp(t *testing.T) {
 			{"query", "SELECT * FROM public.feed_posts"},
 		},
 	})
+
+	// extract_regexp_all, multiple matches
+	f(`extract_regexp_all "name: '(?P<name>[^']+)"`, [][]Field{
+		{
+			{"_msg", `blahblahblah [name: 'SomeName1'] [name: 'SomeName2'] [name: 'SomeName3']`},
+		},
+	}, [][]Field{
+		{
+			{"_msg", `blahblahblah [name: 'SomeName1'] [name: 'SomeName2'] [name: 'SomeName3']`},
+			{"name", `["SomeName1","SomeName2","SomeName3"]`},
+		},
+	})
+
+	// extract_regexp_all, multiple fields with empty and non-participating groups
+	f(`extract_regexp_all "(?P<user>[a-z]+)=(?P<code>[0-9]*)|(?P<err>timeout)" from x`, [][]Field{
+		{
+			{"x", `alice=200 bob= timeout carol=404`},
+		},
+	}, [][]Field{
+		{
+			{"x", `alice=200 bob= timeout carol=404`},
+			{"user", `["alice","bob","","carol"]`},
+			{"code", `["200","","","404"]`},
+			{"err", `["","","timeout",""]`},
+		},
+	})
+
+	// extract_regexp_all, no matches
+	f(`extract_regexp_all "ip=(?P<ip>[0-9.]+)"`, [][]Field{
+		{
+			{"_msg", `connection refused`},
+			{"ip", "1.2.3.4"},
+		},
+	}, [][]Field{
+		{
+			{"_msg", `connection refused`},
+			{"ip", ""},
+		},
+	})
+
+	// extract_regexp_all, skip empty results
+	f(`extract_regexp_all "ip=(?P<ip>[0-9.]+)" skip_empty_results`, [][]Field{
+		{
+			{"_msg", `connection refused`},
+			{"ip", "1.2.3.4"},
+		},
+		{
+			{"_msg", `ip=10.0.0.1 ip=10.0.0.2`},
+			{"ip", "1.2.3.4"},
+		},
+	}, [][]Field{
+		{
+			{"_msg", `connection refused`},
+			{"ip", "1.2.3.4"},
+		},
+		{
+			{"_msg", `ip=10.0.0.1 ip=10.0.0.2`},
+			{"ip", `["10.0.0.1","10.0.0.2"]`},
+		},
+	})
+
+	// extract_regexp_all, if filter
+	f(`extract_regexp_all if (level:error) "ip=(?P<ip>[0-9.]+)"`, [][]Field{
+		{
+			{"_msg", `ip=10.0.0.1 ip=10.0.0.2`},
+			{"level", "error"},
+		},
+		{
+			{"_msg", `ip=10.0.0.3 ip=10.0.0.4`},
+			{"level", "info"},
+			{"ip", "1.2.3.4"},
+		},
+	}, [][]Field{
+		{
+			{"_msg", `ip=10.0.0.1 ip=10.0.0.2`},
+			{"level", "error"},
+			{"ip", `["10.0.0.1","10.0.0.2"]`},
+		},
+		{
+			{"_msg", `ip=10.0.0.3 ip=10.0.0.4`},
+			{"level", "info"},
+			{"ip", "1.2.3.4"},
+		},
+	})
+
+	// extract_regexp_all, keep original fields
+	f(`extract_regexp_all "ip=(?P<ip>[0-9.]+)" keep_original_fields`, [][]Field{
+		{
+			{"_msg", `ip=10.0.0.1 ip=10.0.0.2`},
+			{"ip", "1.2.3.4"},
+		},
+		{
+			{"_msg", `ip=10.0.0.1 ip=10.0.0.2`},
+		},
+	}, [][]Field{
+		{
+			{"_msg", `ip=10.0.0.1 ip=10.0.0.2`},
+			{"ip", "1.2.3.4"},
+		},
+		{
+			{"_msg", `ip=10.0.0.1 ip=10.0.0.2`},
+			{"ip", `["10.0.0.1","10.0.0.2"]`},
+		},
+	})
 }
 
 func TestPipeExtractRegexpUpdateNeededFields(t *testing.T) {
@@ -300,6 +411,7 @@ func TestPipeExtractRegexpUpdateNeededFields(t *testing.T) {
 	f("extract_regexp if (foo:bar) '(?P<foo>.*)' from x", "*", "", "*", "")
 	f("extract_regexp if (foo:bar) '(?P<foo>.*)' from x keep_original_fields", "*", "", "*", "")
 	f("extract_regexp if (foo:bar) '(?P<foo>.*)' from x skip_empty_results", "*", "", "*", "")
+	f("extract_regexp_all '(?P<foo>[0-9]+)' from x", "*", "", "*", "foo")
 
 	// unneeded fields do not intersect with pattern and output fields
 	f("extract_regexp '(?P<foo>.*)' from x", "*", "f1,f2", "*", "f1,f2,foo")

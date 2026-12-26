@@ -1988,7 +1988,10 @@ LogsQL supports the following pipes:
 - [`drop_empty_fields`](https://docs.victoriametrics.com/victorialogs/logsql/#drop_empty_fields-pipe) drops [log fields](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model)
   with empty values.
 - [`extract`](https://docs.victoriametrics.com/victorialogs/logsql/#extract-pipe) extracts the specified text into the given log fields.
+- [`extract_all`](https://docs.victoriametrics.com/victorialogs/logsql/#extract_all-pipe) extracts all the matches of the specified text into JSON arrays.
 - [`extract_regexp`](https://docs.victoriametrics.com/victorialogs/logsql/#extract_regexp-pipe) extracts the specified text into the given log fields
+  via [RE2 regular expressions](https://github.com/google/re2/wiki/Syntax).
+- [`extract_regexp_all`](https://docs.victoriametrics.com/victorialogs/logsql/#extract_regexp_all-pipe) extracts all the matches of the specified text into JSON arrays
   via [RE2 regular expressions](https://github.com/google/re2/wiki/Syntax).
 - [`facets`](https://docs.victoriametrics.com/victorialogs/logsql/#facets-pipe) returns the most frequently seen [log fields](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model)
   across the selected logs.
@@ -2326,6 +2329,7 @@ See also:
 
 - [Format for extract pipe pattern](https://docs.victoriametrics.com/victorialogs/logsql/#format-for-extract-pipe-pattern)
 - [Conditional extract](https://docs.victoriametrics.com/victorialogs/logsql/#conditional-extract)
+- [`extract_all` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#extract_all-pipe)
 - [`extract_regexp` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#extract_regexp-pipe)
 - [`unpack_json` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#unpack_json-pipe)
 - [`unpack_logfmt` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#unpack_logfmt-pipe)
@@ -2416,6 +2420,36 @@ For example, the following query is equivalent to the previous one:
 _time:5m | extract "ip=<ip> " keep_original_fields
 ```
 
+### extract_all pipe
+
+`<q> | extract_all "pattern" from field_name` [pipe](https://docs.victoriametrics.com/victorialogs/logsql/#pipes){{% available_from "#" %}} works the same way as [`extract` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#extract-pipe),
+but it extracts all the non-overlapping matches of the [`pattern`](https://docs.victoriametrics.com/victorialogs/logsql/#format-for-extract-pipe-pattern) instead of the first match only.
+Every output field contains a JSON array with the values extracted from every match.
+
+For example, the following query extracts all the names from the `blah [name: 'SomeName1'] [name: 'SomeName2']` message into the `name` field
+with the `["SomeName1","SomeName2"]` value:
+
+```logsql
+_time:5m | extract_all "[name: '<name>'"
+```
+
+The resulting JSON arrays can be unrolled into separate log entries with [`unroll` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#unroll-pipe):
+
+```logsql
+_time:5m | extract_all "[name: '<name>'" | unroll (name)
+```
+
+The `pattern` should end with some text after the last placeholder. Otherwise the last placeholder captures the rest of the field value at the first match.
+
+If the `pattern` doesn't match the field value, then empty strings are written to the output fields instead of empty JSON arrays.
+`extract_all` supports `if (...)`, `keep_original_fields` and `skip_empty_results` in the same way as [`extract` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#extract-pipe).
+
+See also:
+
+- [`extract` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#extract-pipe)
+- [`extract_regexp_all` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#extract_regexp_all-pipe)
+- [`unroll` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#unroll-pipe)
+
 ### extract_regexp pipe
 
 `<q> | extract_regexp "pattern" from field_name` [pipe](https://docs.victoriametrics.com/victorialogs/logsql/#pipes) extracts substrings from the [`field_name` field](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model)
@@ -2456,6 +2490,7 @@ Performance tip: it is recommended using [`extract` pipe](https://docs.victoriam
 See also:
 
 - [Conditional `extract_regexp`](https://docs.victoriametrics.com/victorialogs/logsql/#conditional-extract_regexp)
+- [`extract_regexp_all` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#extract_regexp_all-pipe)
 - [`extract` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#extract-pipe)
 - [`replace_regexp` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#replace_regexp-pipe)
 - [`unpack_json` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#unpack_json-pipe)
@@ -2477,6 +2512,29 @@ For example, the following query is equivalent to the previous one:
 ```logsql
 _time:5m | extract_regexp "ip=(?P<ip>([0-9]+[.]){3}[0-9]+)" keep_original_fields
 ```
+
+### extract_regexp_all pipe
+
+`<q> | extract_regexp_all "pattern" from field_name` [pipe](https://docs.victoriametrics.com/victorialogs/logsql/#pipes){{% available_from "#" %}} works the same way as [`extract_regexp` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#extract_regexp-pipe),
+but it extracts all the non-overlapping matches of the `pattern` instead of the first match only.
+Every named capturing group is written into the output field with the group name as a JSON array with the values captured at every match.
+If the group doesn't participate in some match, then an empty string is put into the JSON array for this match.
+
+For example, the following query extracts all the names from the `blah [name: 'SomeName1'] [name: 'SomeName2']` message into the `name` field
+with the `["SomeName1","SomeName2"]` value:
+
+```logsql
+_time:5m | extract_regexp_all "name: '(?P<name>[^']+)"
+```
+
+If the `pattern` doesn't match the field value, then empty strings are written to the output fields instead of empty JSON arrays.
+`extract_regexp_all` supports `if (...)`, `keep_original_fields` and `skip_empty_results` in the same way as [`extract_regexp` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#extract_regexp-pipe).
+
+See also:
+
+- [`extract_regexp` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#extract_regexp-pipe)
+- [`extract_all` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#extract_all-pipe)
+- [`unroll` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#unroll-pipe)
 
 ### facets pipe
 

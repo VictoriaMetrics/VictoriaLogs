@@ -23,6 +23,8 @@ according to the following docs:
 
 ## tip
 
+* FEATURE: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): add [`extract_all`](https://docs.victoriametrics.com/victorialogs/logsql/#extract_all-pipe) and [`extract_regexp_all`](https://docs.victoriametrics.com/victorialogs/logsql/#extract_regexp_all-pipe) pipes. They extract all the matches of the given pattern into JSON arrays instead of the first match only. See [#562](https://github.com/VictoriaMetrics/VictoriaLogs/issues/562).
+
 ## [v1.57.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.57.0)
 
 Released at 2026-12-25

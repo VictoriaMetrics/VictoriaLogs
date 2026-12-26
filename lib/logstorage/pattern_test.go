@@ -115,12 +115,30 @@ func TestParsePatternStepsSuccess(t *testing.T) {
 	})
 
 	f("<>", []patternStep{
-		{},
+		{
+			isAnonymousField: true,
+		},
 	})
 
 	f("foo<>", []patternStep{
 		{
-			prefix: "foo",
+			prefix:           "foo",
+			isAnonymousField: true,
+		},
+	})
+
+	f("foo< >", []patternStep{
+		{
+			prefix:           "foo",
+			isAnonymousField: true,
+		},
+	})
+
+	f("foo<plain:>", []patternStep{
+		{
+			prefix:           "foo",
+			fieldOpt:         "plain",
+			isAnonymousField: true,
 		},
 	})
 
@@ -147,7 +165,9 @@ func TestParsePatternStepsSuccess(t *testing.T) {
 		},
 	})
 	f("<>bar<foo>", []patternStep{
-		{},
+		{
+			isAnonymousField: true,
+		},
 		{
 			prefix: "bar",
 			field:  "foo",
@@ -174,7 +194,8 @@ func TestParsePatternStepsSuccess(t *testing.T) {
 			field:  "foo",
 		},
 		{
-			prefix: "abc",
+			prefix:           "abc",
+			isAnonymousField: true,
 		},
 	})
 	f("<foo>bar<baz>", []patternStep{
