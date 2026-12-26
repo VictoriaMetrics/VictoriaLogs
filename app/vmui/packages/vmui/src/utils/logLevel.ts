@@ -36,7 +36,8 @@ const normalizeLogLevel = (value: unknown): LogLevel | null => {
     return null;
   }
 
-  return LEVEL_NORMALIZE[value.trim().toLowerCase()] ?? null;
+  const key = value.trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(LEVEL_NORMALIZE, key) ? LEVEL_NORMALIZE[key] : null;
 };
 
 const getOtlpLogLevel = (value: unknown): LogLevel | null => {
@@ -52,22 +53,28 @@ const getOtlpLogLevel = (value: unknown): LogLevel | null => {
   return OTLP_SEVERITY_LEVELS[Math.floor((n - 1) / 4)];
 };
 
-export const getLogLevel = (log: Logs): LogLevel => {
+export const detectLogLevel = (log: Logs): { level: LogLevel; fields: string[] } => {
   const otlpLevel = getOtlpLogLevel(log.severity_number);
   if (otlpLevel) {
-    return otlpLevel;
+    const fields = ["severity_number"];
+    if (normalizeLogLevel(log.severity_text) === otlpLevel) {
+      fields.push("severity_text");
+    }
+    return { level: otlpLevel, fields };
   }
 
   for (const field of LOG_LEVEL_FIELDS) {
     const level = normalizeLogLevel(log[field]);
 
     if (level) {
-      return level;
+      return { level, fields: [field] };
     }
   }
 
-  return LOG_LEVEL_UNKNOWN;
+  return { level: LOG_LEVEL_UNKNOWN, fields: [] };
 };
+
+export const getLogLevel = (log: Logs): LogLevel => detectLogLevel(log).level;
 
 export const getLogLevelColor = (log: Logs): LogLevelColor => {
   return LOG_LEVEL_COLORS[getLogLevel(log)];
