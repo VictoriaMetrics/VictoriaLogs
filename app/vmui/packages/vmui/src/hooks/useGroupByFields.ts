@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "preact/compat";
-import { useTenants } from "./useTenants";
+import { useTenants } from "../components/Configurators/GlobalSettings/TenantsConfiguration/hooks/useTenants";
 import { useExtraFilters } from "../components/ExtraFilters/hooks/useExtraFilters";
 import { useHitsChartConfig } from "../pages/QueryPage/HitsPanel/hooks/useHitsChartConfig";
 import { getFieldNamesCacheKey, useFetchFieldNames } from "../pages/OverviewPage/hooks/useFetchFieldNames";

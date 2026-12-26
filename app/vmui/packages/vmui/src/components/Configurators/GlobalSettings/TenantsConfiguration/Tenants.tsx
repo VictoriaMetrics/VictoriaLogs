@@ -10,12 +10,13 @@ import Popper from "../../../Main/Popper/Popper";
 import { ArrowDownIcon, SpinnerIcon, StorageIcon } from "../../../Main/Icons";
 import "./style.scss";
 import "../../ExecutionControls/AutoRefreshControl/style.scss";
-import { useTenants } from "../../../../hooks/useTenants";
+import { useTenants } from "./hooks/useTenants";
 import { useCallback } from "react";
 import Alert from "../../../Main/Alert/Alert";
 import { TenantMode, useTenantMode } from "./hooks/useTenantMode";
-import { DEFAULT_TENANT_ID } from "../../../../constants/logs";
+import { ALL_TENANTS, DEFAULT_TENANT_ID } from "../../../../constants/logs";
 import { formatNumber } from "../../../../utils/number";
+import { isEmptyTenantSelection } from "./utils";
 
 export type TenantType = {
   accountId: string;
@@ -35,12 +36,13 @@ const Tenants: FC = () => {
   const buttonRef = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState("");
 
-  const hasTenants = tenants.length > 0 || selectedTenants.length > 0;
+  const isAllSelected = selectedTenants.includes(ALL_TENANTS);
   const isSingleMode = tenantMode === "single";
+  const isTenantSelectionEmpty = isEmptyTenantSelection(tenantMode, selectedTenants);
 
-  const singleLabel = selectedTenants[0] || DEFAULT_TENANT_ID;
+  const singleLabel = selectedTenants.find(tenant => tenant !== ALL_TENANTS) || DEFAULT_TENANT_ID;
   const selectedLabel = selectedTenants.length === 1 ? selectedTenants[0] : `${selectedTenants.length} tenants`;
-  const multiLabel = !selectedTenants.length ? "All" : selectedLabel;
+  const multiLabel = isAllSelected ? "All" : selectedLabel;
   const label = isSingleMode ? singleLabel : multiLabel;
 
   const {
@@ -50,12 +52,13 @@ const Tenants: FC = () => {
   } = useBoolean(false);
 
   const missingTenants = useMemo(() => {
-    if (!selectedTenants.length) return [];
+    if (isAllSelected) return [];
     return selectedTenants.filter((tenant) => !tenants.includes(tenant));
-  }, [selectedTenants, tenants]);
+  }, [isAllSelected, selectedTenants, tenants]);
 
   const allTenants = useMemo(() => [...missingTenants, ...tenants], [missingTenants, tenants]);
-  const showSearchInput = allTenants.length > TENANT_SEARCH_THRESHOLD;
+  const hasTenants = allTenants.length > 0;
+  const showSearchInput = allTenants.length > TENANT_SEARCH_THRESHOLD || Boolean(search);
 
   const filteredTenants: string[] = useMemo(() => {
     if (!search) return allTenants;
@@ -89,12 +92,12 @@ const Tenants: FC = () => {
       return;
     }
 
-    handleSetTenants([...selectedTenants, tenant]);
-  }, [selectedTenants, handleSetTenants]);
+    handleSetTenants(isAllSelected ? [tenant] : [...selectedTenants, tenant]);
+  }, [isAllSelected, selectedTenants, handleSetTenants]);
 
   const handleSelectAll = useCallback(() => {
-    handleSetTenants([]);
-  }, [selectedTenants, tenants, handleSetTenants]);
+    handleSetTenants([ALL_TENANTS]);
+  }, [handleSetTenants]);
 
   useEffect(() => {
     if (openPopup) {
@@ -165,11 +168,13 @@ const Tenants: FC = () => {
         buttonRef={buttonRef}
         title={isMobile ? "Define Tenant ID" : undefined}
       >
+
         {!isLoading && (
           <TenantsSelect
             tenants={limitedTenants}
             missingTenants={missingTenants}
             selectedTenants={selectedTenants}
+            isAllSelected={isAllSelected}
             search={{ show: showSearchInput, value: search, onChange: setSearch }}
             mode={{ value: tenantMode, onChange: setTenantMode }}
             onSelectAll={handleSelectAll}
@@ -192,6 +197,12 @@ const Tenants: FC = () => {
               Showing the first {formatNumber(MAX_TENANTS_DISPLAY)} results.<br/>
               Refine your search to find a specific tenant.
             </Alert>
+          </div>
+        )}
+
+        {isTenantSelectionEmpty && (
+          <div className="vm-tenant-input__alert">
+            <Alert variant="warning">Select at least one tenant</Alert>
           </div>
         )}
 

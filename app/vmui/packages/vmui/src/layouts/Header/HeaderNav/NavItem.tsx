@@ -1,6 +1,6 @@
 import { FC } from "preact/compat";
 import { NavLink, useSearchParams } from "react-router-dom";
-import { getTenantSearchParams } from "../../../hooks/useTenants";
+import { getTenantSearchParams } from "../../../components/Configurators/GlobalSettings/TenantsConfiguration/utils";
 import classNames from "classnames";
 import { NavigationItemType } from "../../../router/navigation";
 

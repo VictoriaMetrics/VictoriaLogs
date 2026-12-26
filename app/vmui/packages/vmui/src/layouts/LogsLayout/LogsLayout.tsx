@@ -1,4 +1,4 @@
-import { FC, useEffect } from "preact/compat";
+import { FC, useEffect, useState } from "preact/compat";
 import Header from "../Header/Header";
 import { matchPath, Navigate, Outlet, useLocation } from "react-router-dom";
 import "./style.scss";
@@ -15,17 +15,27 @@ import {
   useBrowserTabSync
 } from "../../components/Configurators/GlobalSettings/BrowserTabController/hooks/useBrowserTabSync";
 import {
+  getStoredTenantIds,
   getTenantModeRedirectSearch
-} from "../../components/Configurators/GlobalSettings/TenantsConfiguration/hooks/useTenantMode";
+} from "../../components/Configurators/GlobalSettings/TenantsConfiguration/utils";
 
 const LogsLayout: FC = () => {
   const appModeEnable = getAppModeEnable();
   const { isMobile } = useDeviceDetect();
-  const { pathname, search, hash, state } = useLocation();
+  const { pathname, search, hash, state, key } = useLocation();
   const { isDarkTheme } = useAppState();
   useBrowserTabSync();
 
-  const nextSearch = getTenantModeRedirectSearch(search);
+  const [initialTenantSelection] = useState(() => ({
+    locationKey: key,
+    tenantIds: getStoredTenantIds(),
+  }));
+
+  const nextSearch = getTenantModeRedirectSearch(
+    search,
+    initialTenantSelection.tenantIds,
+    key === initialTenantSelection.locationKey,
+  );
 
   const setDocumentTitle = () => {
     const matchedEntry = Object.entries(routerOptions).find(([path]) => {

@@ -2,14 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/compat
 import { getLogsUrl } from "../../../api/logs";
 import { ErrorTypes, TimeParams } from "../../../types";
 import { Logs } from "../../../api/types";
-import { useTenants } from "../../../hooks/useTenants";
+import {
+  useTenants
+} from "../../../components/Configurators/GlobalSettings/TenantsConfiguration/hooks/useTenants";
 import { useSearchParams } from "react-router-dom";
 import { useAppState } from "../../../state/common/StateContext";
 import { mergeSearchParams } from "../../../utils/query-string";
 import { TenantType } from "../../../components/Configurators/GlobalSettings/TenantsConfiguration/Tenants";
 import { nanosToIsoString, secondsToMilliseconds } from "../../../utils/time";
 import { useFetchWithTenants } from "../../../hooks/useFetchWithTenants";
-import { DEFAULT_TENANT_ID } from "../../../constants/logs";
+import { ALL_TENANTS, DEFAULT_TENANT_ID, LOGS_URL_PARAMS } from "../../../constants/logs";
 
 export interface FetchLogsParams {
   query: string;
@@ -39,14 +41,14 @@ export type FetchLogsResult = {
 
 export const useFetchLogs = () => {
   const { serverUrl } = useAppState();
-  const { fetchWithTenants } = useFetchWithTenants();
+  const { fetchWithTenants, isMultitenant, tenantRequestKey, isTenantSelectionEmpty } = useFetchWithTenants();
   const [searchParams, setSearchParams] = useSearchParams();
   const setSearchParamsRef = useRef(setSearchParams);
   setSearchParamsRef.current = setSearchParams;
 
-  const { tenants, tenantsKey } = useTenants();
-  const tenantsKeyRef = useRef(tenantsKey);
-  tenantsKeyRef.current = tenantsKey;
+  const { tenants } = useTenants();
+  const tenantsKeyRef = useRef(tenantRequestKey);
+  tenantsKeyRef.current = tenantRequestKey;
 
   const [logs, setLogs] = useState<Logs[]>([]);
   const [queryParams, setQueryParams] = useState<Record<string, string>>({});
@@ -92,13 +94,16 @@ export const useFetchLogs = () => {
 
   const updateTenant = ({ accountId, projectId }: TenantType) => {
     setSearchParamsRef.current(prev => {
+      if (prev.get(LOGS_URL_PARAMS.TENANT_MODE) === "multitenant" && prev.getAll(LOGS_URL_PARAMS.TENANT).includes(ALL_TENANTS)) {
+        return prev;
+      }
       const next = new URLSearchParams(prev);
 
       // remove legacy accountID and projectID params, and set the new tenant param
       next.delete("accountID");
       next.delete("projectID");
 
-      next.set("tenant", `${accountId}:${projectId}`);
+      next.set(LOGS_URL_PARAMS.TENANT, `${accountId}:${projectId}`);
 
       return next;
     }, { replace: true });
@@ -113,6 +118,10 @@ export const useFetchLogs = () => {
     isDownload = false,
     onStart,
   }: FetchLogsParams): Promise<FetchLogsResult> => {
+    if (isTenantSelectionEmpty) {
+      return { status: "aborted" };
+    }
+
     const controller = new AbortController();
     abortControllerRef.current = controller;
     const { signal } = controller;
@@ -157,8 +166,12 @@ export const useFetchLogs = () => {
       const responseAccountId = response.headers.get("AccountID");
       const responseProjectId = response.headers.get("ProjectID");
       const responseHasTenant = (responseAccountId !== null || responseProjectId !== null);
-      if (!signal.aborted && tenantsKeyRef.current === tenantsKey && responseHasTenant) {
-        const [accountId, projectId] = (tenants[0] || DEFAULT_TENANT_ID).split(":");
+      const requestedAllTenants = isMultitenant && tenants.includes(ALL_TENANTS);
+      const isCurrentTenantRequest = tenantsKeyRef.current === tenantRequestKey;
+
+      if (!signal.aborted && !requestedAllTenants && isCurrentTenantRequest && responseHasTenant) {
+        const selectedTenant = tenants.find(tenant => tenant !== ALL_TENANTS) || DEFAULT_TENANT_ID;
+        const [accountId, projectId] = selectedTenant.split(":");
 
         const hasTenantChanged = (accountId !== responseAccountId || projectId !== responseProjectId);
         if (hasTenantChanged) {
@@ -205,7 +218,7 @@ export const useFetchLogs = () => {
       });
 
     }
-  }, [url, tenantsKey, fetchWithTenants]);
+  }, [url, tenantRequestKey, fetchWithTenants, isMultitenant]);
 
   const resetLogs = () => {
     setLogs([]);

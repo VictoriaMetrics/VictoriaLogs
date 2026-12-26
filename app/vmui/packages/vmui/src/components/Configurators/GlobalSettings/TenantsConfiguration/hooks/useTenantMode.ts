@@ -1,59 +1,30 @@
 import { useSearchParams } from "react-router-dom";
-import { getFromStorage, saveToStorage } from "../../../../../utils/storage";
-import { useCallback, useRef } from "preact/compat";
-import { useTenants } from "../../../../../hooks/useTenants";
+import { useCallback } from "preact/compat";
+import { useTenants } from "./useTenants";
+import { ALL_TENANTS, DEFAULT_TENANT_ID, LOGS_URL_PARAMS } from "../../../../../constants/logs";
+import { getStoredTenantMode, isValidTenantMode } from "../utils";
 
 export type TenantMode = "single" | "multitenant";
 
-const DEFAULT_TENANT_MODE: TenantMode = "single";
-const URL_KEY = "tenant_mode";
-const STORAGE_KEY = "TENANT_MODE";
-
-const isValidTenantMode = (mode: unknown): mode is TenantMode => {
-  return mode === "single" || mode === "multitenant";
-};
-
-const getStoredTenantMode = (): TenantMode => {
-  const mode = getFromStorage(STORAGE_KEY);
-  return isValidTenantMode(mode) ? mode : DEFAULT_TENANT_MODE;
-};
-
-export const getTenantModeRedirectSearch = (search: string): string | undefined => {
-  const params = new URLSearchParams(search);
-  if (isValidTenantMode(params.get(URL_KEY))) return undefined;
-
-  params.set(URL_KEY, getStoredTenantMode());
-  return `?${params.toString()}`;
-};
-
 export const useTenantMode = (availableTenants?: string[]) => {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
+  const { tenants, setTenants } = useTenants();
 
-  const { tenants } = useTenants();
-  const selectedTenantsRef = useRef(tenants);
-  selectedTenantsRef.current = tenants;
-
-  const availableTenantsRef = useRef(availableTenants);
-  availableTenantsRef.current = availableTenants;
-
-  const fromUrl = searchParams.get(URL_KEY);
+  const fromUrl = searchParams.get(LOGS_URL_PARAMS.TENANT_MODE);
   const tenantMode = isValidTenantMode(fromUrl) ? fromUrl : getStoredTenantMode();
 
   const setTenantMode = useCallback((mode: TenantMode): void => {
     if (mode === tenantMode) return;
 
-    saveToStorage(STORAGE_KEY, mode);
-
-    const nextSearchParams = new URLSearchParams(searchParams);
-    nextSearchParams.set(URL_KEY, mode);
+    let nextTenants = tenants;
 
     if (mode === "single") {
-      const value = selectedTenantsRef.current[0] || availableTenantsRef.current?.[0];
-      value ? nextSearchParams.set("tenant", value) : nextSearchParams.delete("tenant");
+      const selectedTenant = tenants.find(id => id !== ALL_TENANTS);
+      nextTenants = [selectedTenant || availableTenants?.[0] || DEFAULT_TENANT_ID];
     }
 
-    setSearchParams(nextSearchParams, { replace: true });
-  }, [searchParams, setSearchParams, tenantMode]);
+    setTenants(nextTenants, mode, { replace: true });
+  }, [tenantMode, tenants, availableTenants, setTenants]);
 
   return {
     tenantMode,

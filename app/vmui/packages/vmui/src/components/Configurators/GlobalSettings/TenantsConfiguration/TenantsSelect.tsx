@@ -13,6 +13,7 @@ interface Props {
   tenants: string[];
   missingTenants: string[];
   selectedTenants: string[];
+  isAllSelected: boolean;
   search: {
     show: boolean;
     value: string;
@@ -30,6 +31,7 @@ const TenantsSelect: FC<Props> = ({
   tenants,
   missingTenants,
   selectedTenants,
+  isAllSelected,
   search,
   mode,
   onSelectAll,
@@ -71,18 +73,18 @@ const TenantsSelect: FC<Props> = ({
         {!search.value && isMultitenantMode && (
           <button
             type="button"
-            aria-pressed={!selectedTenants.length}
+            aria-pressed={isAllSelected}
             className={classNames({
               "vm-tenant-input-list-item": true,
               "vm-tenant-input-list-item_all": true,
               "vm-list-item": true,
               "vm-list-item_mobile": isMobile,
-              "vm-list-item_active": !selectedTenants.length
+              "vm-list-item_active": isAllSelected
             })}
             onClick={onSelectAll}
           >
             <Checkbox
-              checked={!selectedTenants.length}
+              checked={isAllSelected}
               color="primary"
             />
             Select all

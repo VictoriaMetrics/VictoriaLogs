@@ -13,13 +13,14 @@ import Button from "../../../components/Main/Button/Button";
 import { CopyIcon, DoneIcon, ExternalLinkIcon } from "../../../components/Main/Icons";
 import useCopyToClipboard from "../../../hooks/useCopyToClipboard";
 import router from "../../../router";
-import { getTenantSearchParams } from "../../../hooks/useTenants";
+import { getTenantSearchParams } from "../../../components/Configurators/GlobalSettings/TenantsConfiguration/utils";
 import { escapeForLogsQLString } from "../../../utils/regexp";
 import { filterToExpr } from "../../../components/ExtraFilters/utils/buildExprFromExtraFilters";
 import { useTimePeriod } from "../../QueryPage/hooks/useTimePeriod";
 import { TimeParams, TimePeriod } from "../../../types";
 import { timeParamsToDateRange } from "../../../utils/time";
 import { useFetchWithTenants } from "../../../hooks/useFetchWithTenants";
+import { DEFAULT_TENANT_ID, LOGS_URL_PARAMS } from "../../../constants/logs";
 
 const operator = ExtraFilterOperator.Equals;
 
@@ -87,7 +88,13 @@ const OverviewLogs: FC<Props> = ({ period }) => {
       params.set(key, value);
     });
 
-    getTenantSearchParams(searchParams).forEach((val, key) => params.append(key, val));
+    const tenantParams = getTenantSearchParams(searchParams);
+
+    if (tenantParams.get(LOGS_URL_PARAMS.TENANT_MODE) === "single" && !tenantParams.has(LOGS_URL_PARAMS.TENANT)) {
+      tenantParams.set(LOGS_URL_PARAMS.TENANT, DEFAULT_TENANT_ID);
+    }
+
+    tenantParams.forEach((value, key) => params.append(key, value));
 
     return `${router.home}?${params.toString()}`;
   }, [query, period, relativeTime, searchParams]);

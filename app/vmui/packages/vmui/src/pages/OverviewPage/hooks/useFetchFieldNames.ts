@@ -111,6 +111,7 @@ export const useFetchFieldNames = () => {
         payload: { rows: data.values, key: cacheKey }
       });
     } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
       if (signal.aborted || !isLatestRequest()) return;
       console.error(err);
       setError(err as Error);

@@ -1,6 +1,7 @@
 import { DATE_TIME_FORMAT } from "./date";
 import { getIsMobile } from "../hooks/useDeviceDetect";
 import { MSG_FIELD, STREAM_FIELD, STREAM_ID_FIELD, TIME_FIELD } from "./logFields";
+import { TenantMode } from "../components/Configurators/GlobalSettings/TenantsConfiguration/hooks/useTenantMode";
 
 export const LOGS_STREAM_CONTEXT_KEYS = [STREAM_ID_FIELD, TIME_FIELD];
 export const LOGS_DOCS_URL = "https://docs.victoriametrics.com/victorialogs";
@@ -33,6 +34,8 @@ export const LOGS_URL_PARAMS = {
   COMPACT_GROUP_HEADER: "compactGroupHeader",
   ROWS_PER_PAGE: "rows_per_page",
   COLUMNS: "columns",
+  TENANT: "tenant",
+  TENANT_MODE: "tenant_mode",
 };
 
 // Maximum values for the logs autocomplete.
@@ -49,3 +52,6 @@ export const LOADING_HITS_LABEL = "__vmui_loading_hits__";
 
 // Default tenant ID for single-tenant mode.
 export const DEFAULT_TENANT_ID = "0:0";
+export const ALL_TENANTS = "all";
+
+export const DEFAULT_TENANT_MODE: TenantMode = "single";
