@@ -23,7 +23,7 @@ according to the following docs:
 
 ## tip
 
-* FEATURE: support `filter_ignore_case=1` for case-insensitive substring matching in the [field names](https://docs.victoriametrics.com/victorialogs/querying/#querying-field-names), [field values](https://docs.victoriametrics.com/victorialogs/querying/#querying-field-values), [stream field names](https://docs.victoriametrics.com/victorialogs/querying/#querying-stream-field-names) and [stream field values](https://docs.victoriametrics.com/victorialogs/querying/#querying-stream-field-values) APIs. See [issue #1968](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1968).
+* FEATURE: [querying](https://docs.victoriametrics.com/victorialogs/querying/): support `filter_ignore_case=1` for case-insensitive substring matching in the [field names](https://docs.victoriametrics.com/victorialogs/querying/#querying-field-names), [field values](https://docs.victoriametrics.com/victorialogs/querying/#querying-field-values), [stream field names](https://docs.victoriametrics.com/victorialogs/querying/#querying-stream-field-names) and [stream field values](https://docs.victoriametrics.com/victorialogs/querying/#querying-stream-field-values) APIs. See [issue #1968](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1968).
 
 ## [v1.57.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.57.0)
 

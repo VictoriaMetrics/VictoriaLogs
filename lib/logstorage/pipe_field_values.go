@@ -21,7 +21,7 @@ type pipeFieldValues struct {
 func (pf *pipeFieldValues) String() string {
 	s := "field_values " + quoteTokenIfNeeded(pf.field)
 	if pf.filter.substring != "" {
-		s += " filter " + quoteTokenIfNeeded(pf.filter.substring)
+		s += pf.filter.pipeString()
 	}
 	if pf.limit > 0 {
 		s += fmt.Sprintf(" limit %d", pf.limit)
@@ -92,13 +92,14 @@ func parsePipeFieldValues(lex *lexer) (pipe, error) {
 	}
 
 	var filter substringFilter
-	if lex.isKeyword("filter") {
+	if lex.isKeyword("filter", "ifilter") {
+		ignoreCase := lex.isKeyword("ifilter")
 		lex.nextToken()
 		f, err := lex.nextCompoundToken()
 		if err != nil {
 			return nil, fmt.Errorf("cannot parse filter for 'field_values': %w", err)
 		}
-		filter.substring = f
+		filter = newSubstringFilter(f, ignoreCase)
 	}
 
 	limit := uint64(0)

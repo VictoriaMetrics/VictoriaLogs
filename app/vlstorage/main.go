@@ -569,7 +569,7 @@ func RunQuery(qctx *logstorage.QueryContext, writeBlock logstorage.WriteDataBloc
 // If the filter isn't empty, then only the field names containing the filter substring are returned.
 func GetFieldNames(qctx *logstorage.QueryContext, filter string, filterIgnoreCase bool) ([]logstorage.ValueWithHits, error) {
 	if localStorage != nil {
-		return localStorage.GetFieldNames(qctx, filter, filterIgnoreCase)
+		return localStorage.GetFieldNamesWithOptions(qctx, filter, filterIgnoreCase)
 	}
 	return netstorageSelect.GetFieldNames(qctx, filter, filterIgnoreCase)
 }
@@ -581,7 +581,7 @@ func GetFieldNames(qctx *logstorage.QueryContext, filter string, filterIgnoreCas
 // If limit > 0, then up to limit unique values are returned.
 func GetFieldValues(qctx *logstorage.QueryContext, fieldName, filter string, filterIgnoreCase bool, limit uint64) ([]logstorage.ValueWithHits, error) {
 	if localStorage != nil {
-		return localStorage.GetFieldValues(qctx, fieldName, filter, filterIgnoreCase, limit)
+		return localStorage.GetFieldValuesWithOptions(qctx, fieldName, filter, filterIgnoreCase, limit)
 	}
 	return netstorageSelect.GetFieldValues(qctx, fieldName, filter, filterIgnoreCase, limit)
 }
@@ -591,7 +591,7 @@ func GetFieldValues(qctx *logstorage.QueryContext, fieldName, filter string, fil
 // If the filter is non-empty, then only the field names containing the filter substring are returned.
 func GetStreamFieldNames(qctx *logstorage.QueryContext, filter string, filterIgnoreCase bool) ([]logstorage.ValueWithHits, error) {
 	if localStorage != nil {
-		return localStorage.GetStreamFieldNames(qctx, filter, filterIgnoreCase)
+		return localStorage.GetStreamFieldNamesWithOptions(qctx, filter, filterIgnoreCase)
 	}
 	return netstorageSelect.GetStreamFieldNames(qctx, filter, filterIgnoreCase)
 }
@@ -603,7 +603,7 @@ func GetStreamFieldNames(qctx *logstorage.QueryContext, filter string, filterIgn
 // If limit > 0, then up to limit unique stream field values are returned.
 func GetStreamFieldValues(qctx *logstorage.QueryContext, fieldName, filter string, filterIgnoreCase bool, limit uint64) ([]logstorage.ValueWithHits, error) {
 	if localStorage != nil {
-		return localStorage.GetStreamFieldValues(qctx, fieldName, filter, filterIgnoreCase, limit)
+		return localStorage.GetStreamFieldValuesWithOptions(qctx, fieldName, filter, filterIgnoreCase, limit)
 	}
 	return netstorageSelect.GetStreamFieldValues(qctx, fieldName, filter, filterIgnoreCase, limit)
 }

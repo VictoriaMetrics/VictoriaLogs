@@ -116,3 +116,40 @@ func TestPipeFieldNamesUpdateNeededFields(t *testing.T) {
 	// needed fields intersect with src
 	f("field_names as f1", "s1,f1,f2", "", "*", "")
 }
+
+func TestFieldFilterClone(t *testing.T) {
+	for _, ignore := range []bool{false, true} {
+		filter := newSubstringFilter("AbC", ignore)
+		for _, p := range []pipe{
+			&pipeFieldNames{resultName: "column", filter: filter},
+			&pipeFieldValues{field: "host", filter: filter, limit: 3},
+		} {
+			q, err := ParseQuery("*")
+			if err != nil {
+				t.Fatal(err)
+			}
+			q.pipes = []pipe{p}
+			clone := q.Clone(0)
+			var got substringFilter
+			switch v := clone.pipes[0].(type) {
+			case *pipeFieldNames:
+				got = v.filter
+			case *pipeFieldValues:
+				got = v.filter
+			}
+			if got != filter || got.match("ABC") != ignore || q.String() != clone.String() {
+				t.Errorf("%s: cloned filter %+v, want %+v", q, got, filter)
+			}
+		}
+	}
+}
+
+func TestFieldNamesIFilterAlias(t *testing.T) {
+	q, err := ParseQuery("* | field_names ifilter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := q.pipes[0].(*pipeFieldNames).resultName; got != "ifilter" {
+		t.Fatalf("unexpected alias %q", got)
+	}
+}

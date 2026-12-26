@@ -26,7 +26,7 @@ type pipeFieldNames struct {
 func (pf *pipeFieldNames) String() string {
 	s := "field_names"
 	if pf.filter.substring != "" {
-		s += " filter " + quoteTokenIfNeeded(pf.filter.substring)
+		s += pf.filter.pipeString()
 	}
 	if pf.resultName != "name" {
 		s += " as " + quoteTokenIfNeeded(pf.resultName)
@@ -249,13 +249,14 @@ func parsePipeFieldNames(lex *lexer) (pipe, error) {
 	lex.nextToken()
 
 	var filter substringFilter
-	if lex.isKeyword("filter") {
+	if lex.isKeyword("filter") || isFieldNamesIFilter(lex) {
+		ignoreCase := lex.isKeyword("ifilter")
 		lex.nextToken()
 		f, err := lex.nextCompoundToken()
 		if err != nil {
 			return nil, fmt.Errorf("cannot parse filter inside 'field_names' pipe: %w", err)
 		}
-		filter.substring = f
+		filter = newSubstringFilter(f, ignoreCase)
 	}
 
 	resultName := "name"
@@ -279,4 +280,16 @@ func parsePipeFieldNames(lex *lexer) (pipe, error) {
 		filter:     filter,
 	}
 	return pf, nil
+}
+
+// A bare ifilter can also be a legacy result column name.
+func isFieldNamesIFilter(lex *lexer) bool {
+	if !lex.isKeyword("ifilter") {
+		return false
+	}
+	state := lex.backupState()
+	lex.nextToken()
+	ok := !lex.isQueryPartTrailer()
+	lex.restoreState(state)
+	return ok
 }
