@@ -21,7 +21,7 @@ To start ingesting logs from DataDog agent please specify a custom URL instead o
 ```yaml
 logs_enabled: true
 logs_config:
-  logs_dd_url: `http://victoria-logs-host:9428/`
+  logs_dd_url: http://victoria-logs-host:9428/
   use_http: true
 ```
 
@@ -35,7 +35,7 @@ custom:
     apiKey: fakekey                 # Set any key, otherwise plugin fails
 provider:
   environment:
-    DD_DD_URL: `http://victoria-logs-host:9428/`
+    DD_DD_URL: http://victoria-logs-host:9428/
 ```
 
 Replace `victoria-logs-host` with the real hostname for the VictoriaLogs.

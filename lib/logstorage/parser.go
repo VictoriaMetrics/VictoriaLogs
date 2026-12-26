@@ -2054,7 +2054,7 @@ func parseQueryOptions(dstOpts *queryOptions, lex *lexer) error {
 		case "global_filter":
 			q, err := parseQueryInParens(lex)
 			if err != nil {
-				return fmt.Errorf("cannot parse global_filter at 'options'; it must have the the following format: global_filter=(_time:5m); error: %w", err)
+				return fmt.Errorf("cannot parse global_filter at 'options'; it must have the following format: global_filter=(_time:5m); error: %w", err)
 			}
 			if len(q.pipes) > 0 {
 				return fmt.Errorf("global_filter at 'options' cannot contain pipes; it must contain only filters; got global_filter=(%s)", q)

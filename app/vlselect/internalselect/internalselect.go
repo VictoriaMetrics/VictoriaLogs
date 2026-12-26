@@ -63,7 +63,7 @@ func RequestHandler(ctx context.Context, w http.ResponseWriter, r *http.Request,
 			}
 		}
 	case <-ctx.Done():
-		// Unconditionally measure the wait time until the the request is canceled by the client.
+		// Unconditionally measure the wait time until the request is canceled by the client.
 		concurrentRequestsWaitDuration.UpdateDuration(startTime)
 	}
 }

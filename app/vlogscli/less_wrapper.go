@@ -70,7 +70,7 @@ func readWithLess(r io.Reader, disableColors, wrapLongLines bool) error {
 		// Wait for 'less' process to finish.
 		ps, err := p.Wait()
 		if err != nil {
-			fatalf("unexpected error when waiting for 'less' process: %w", err)
+			fatalf("unexpected error when waiting for 'less' process: %s", err)
 		}
 		_ = pr.Close()
 		waitch <- ps

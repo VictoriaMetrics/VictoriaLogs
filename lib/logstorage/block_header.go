@@ -226,7 +226,7 @@ type columnHeaderRef struct {
 	// columnNameID is the ID of the column name. The column name can be obtained from part.columnNames.
 	columnNameID uint64
 
-	// offset is the offset of the the corresponding columnHeader inside marshaled columnsHeader.
+	// offset is the offset of the corresponding columnHeader inside marshaled columnsHeader.
 	offset uint64
 }
 
