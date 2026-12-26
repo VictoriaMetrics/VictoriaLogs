@@ -4511,6 +4511,11 @@ func TestQueryGetStatsLabelsAddGroupingByTime_Failure(t *testing.T) {
 
 	f(`*`)
 
+	// _time cannot be used as result name, since it conflicts with the grouping by _time
+	f(`* | by (x) min(_time) as _time`)
+	f(`* | by (x) count() hits, max(_time) as _time`)
+	f(`* | by (x) min(_time) as _time | count()`)
+
 	// verify invalid pipes after the stats pipe
 	f(`* | count() | running_stats by (x) sum(a) b`)
 	f(`* | by (x) count() | running_stats sum(a) b`)

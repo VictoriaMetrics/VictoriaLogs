@@ -1094,6 +1094,22 @@ func (q *Query) GetStatsLabelsAddGroupingByTime(step, offset int64) ([]string, e
 		}
 	}
 
+	// Verify that stats functions do not store results in the `_time` field,
+	// since it conflicts with the `_time:step` field, which is added to by (...) below.
+	if step > 0 {
+		for _, p := range q.pipes[:idx+1] {
+			ps, ok := p.(*pipeStats)
+			if !ok {
+				continue
+			}
+			for _, f := range ps.funcs {
+				if f.resultName == "_time" {
+					return nil, fmt.Errorf("the `_time` cannot be used as result name for [%s] in range queries, since results are grouped by `_time`; use another result name", f.f)
+				}
+			}
+		}
+	}
+
 	// add _time:step to by (...) list at stats pipes.
 	q.addByTimeFieldToStatsPipes(step, offset)
 
