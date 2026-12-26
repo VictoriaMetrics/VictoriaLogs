@@ -3,6 +3,7 @@ package vlselect
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -72,6 +73,8 @@ func Init() {
 
 	vmalertproxy.Init(*vmalertProxyURL)
 
+	initVMUIConfig()
+
 	internalselect.Init(*logSlowQueryDuration)
 
 	queryMemoryMetrics = metrics.NewSet()
@@ -118,6 +121,28 @@ func writeQueryMemoryMetrics(w io.Writer) {
 var vmuiFiles embed.FS
 
 var vmuiFileServer = http.FileServer(http.FS(vmuiFiles))
+
+// vmuiConfig is the response for /select/vmui/config.json
+var vmuiConfig []byte
+
+// initVMUIConfig must be called after flag.Parse(), since it uses command-line flags.
+func initVMUIConfig() {
+	data, err := vmuiFiles.ReadFile("vmui/config.json")
+	if err != nil {
+		logger.Panicf("BUG: cannot read the embedded vmui/config.json: %s", err)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		logger.Panicf("BUG: cannot parse the embedded vmui/config.json: %s", err)
+	}
+	cfg["vmalert"] = map[string]any{
+		"enabled": *vmalertProxyURL != "",
+	}
+	vmuiConfig, err = json.Marshal(cfg)
+	if err != nil {
+		logger.Panicf("BUG: cannot marshal vmui config: %s", err)
+	}
+}
 
 // IsAuthKeyProtectedPath returns true for paths, which verify the corresponding -*AuthKey flag
 // on their own at RequestHandler().
@@ -220,6 +245,11 @@ func selectHandler(w http.ResponseWriter, r *http.Request, path string) bool {
 		_ = r.ParseForm()
 		newURL := "vmui/?" + r.Form.Encode()
 		httpserver.Redirect(w, newURL)
+		return true
+	}
+	if path == "/select/vmui/config.json" {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(vmuiConfig)
 		return true
 	}
 	if strings.HasPrefix(path, "/select/vmui/") {

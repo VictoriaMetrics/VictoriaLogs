@@ -16,7 +16,7 @@ export interface NavigationItem {
 /**
  * VictoriaLogs navigation menu
  */
-export const getLogsNavigation = (): NavigationItem[] => [
+export const getLogsNavigation = (showAlerting: boolean): NavigationItem[] => [
   {
     label: routerOptions[router.home].title,
     value: router.home,
@@ -24,5 +24,13 @@ export const getLogsNavigation = (): NavigationItem[] => [
   {
     label: routerOptions[router.overview].title,
     value: router.overview,
+  },
+  {
+    label: "Alerting",
+    hide: !showAlerting,
+    submenu: [
+      { value: router.rules },
+      { value: router.notifiers },
+    ],
   },
 ];

@@ -624,6 +624,9 @@ is set to vmalert url. For example, the following command instructs proxying `ht
 This allows accessing [vmalert web UI](https://docs.victoriametrics.com/victoriametrics/vmalert/#web) via VictoriaLogs
 at the `/select/vmalert/*` paths.
 
+It also adds the `Alerting` tab to the [built-in web UI](https://docs.victoriametrics.com/victorialogs/querying/#web-ui). The tab shows `vlogs` alerting and recording rules
+with their state and the last evaluation error, and the status of [notifiers](https://docs.victoriametrics.com/victoriametrics/vmalert/#notifier-configuration-file).
+
 > Currently, Grafana Alerting UI cannot display datasource-managed rules through the VictoriaLogs datasource plugin, even when `-vmalert.proxyURL` is configured. This is because Grafana currently supports datasource-managed rules only for the `Prometheus` and `Loki` datasource types. See [this issue](https://github.com/VictoriaMetrics/victoriametrics-datasource/issues/59#issuecomment-2694191642) for details.
 
 ## List of command-line flags
