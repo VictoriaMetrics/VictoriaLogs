@@ -239,6 +239,10 @@ func (lf *logFile) dropTail() {
 
 var tailByteBufferPool bytesutil.ByteBufferPool
 
+func (lf *logFile) hasTail() bool {
+	return lf.tail != nil
+}
+
 func (lf *logFile) addLine(p Processor, line []byte) {
 	if lf.offset == 0 {
 		// This is the first line of the current file.
@@ -275,7 +279,8 @@ type logFileStatus byte
 
 const (
 	logFileStatusNotRotated logFileStatus = iota
-	logFileStatusRotated
+	logFileStatusRenamed
+	logFileStatusTruncated
 	logFileStatusDeleted
 )
 
@@ -315,14 +320,15 @@ func (lf *logFile) status() logFileStatus {
 		// Consider the file is not rotated, as it may be appended to during the rotation process.
 		return logFileStatusNotRotated
 	}
-	if size < lf.offset {
-		// The file was truncated.
-		return logFileStatusRotated
-	}
 
+	// Compare inodes before sizes, since the new file is usually smaller than the rotated one.
 	newInode := getInode(stat)
 	if lf.inode != newInode {
-		return logFileStatusRotated
+		return logFileStatusRenamed
+	}
+
+	if size < lf.offset {
+		return logFileStatusTruncated
 	}
 
 	return logFileStatusNotRotated

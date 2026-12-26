@@ -211,8 +211,12 @@ func (fc *Tailer) process(lf *logFile, proc Processor) {
 			// No more lines to read and file hasn't rotated - wait before checking again.
 			proc.Flush()
 			bt.Wait(fc.stopCh)
-			continue
-		case logFileStatusRotated:
+		case logFileStatusTruncated:
+			// The file was truncated in place, so the unread data is lost. Start reading from the beginning.
+			dropIncompleteLine(lf)
+			lf.setOffset(0)
+			fc.checkpointsDB.set(lf.checkpoint())
+		case logFileStatusRenamed:
 			// Ensure all remaining lines are flushed to the rotated file and read from it.
 			// Do not use fc.stopCh here to finish reading from the rotated file even if vlagent is shutting down.
 			var neverStopCh chan struct{}
@@ -226,12 +230,7 @@ func (fc *Tailer) process(lf *logFile, proc Processor) {
 				}
 			}
 
-			if lf.tail != nil {
-				rowsDroppedIncompleteLine.Inc()
-				logger.Warnf("dropping incomplete log line %q from file %q during handling rotation "+
-					"because it does not end with a newline", lf.tail.B, lf.path)
-				lf.dropTail()
-			}
+			dropIncompleteLine(lf)
 
 			if lf.tryReopen() {
 				fc.checkpointsDB.set(lf.checkpoint())
@@ -239,16 +238,9 @@ func (fc *Tailer) process(lf *logFile, proc Processor) {
 				// Cannot reopen the file right now - wait before retrying.
 				bt.Wait(fc.stopCh)
 			}
-			continue
 		case logFileStatusDeleted:
 			fc.forgetFile(lf.path)
-
-			if lf.tail != nil {
-				rowsDroppedIncompleteLine.Inc()
-				logger.Warnf("dropping incomplete log line %q from file %q "+
-					"because it does not end with a newline", lf.tail.B, lf.path)
-				lf.dropTail()
-			}
+			dropIncompleteLine(lf)
 			return
 		default:
 			logger.Panicf("BUG: unexpected log file status")
@@ -404,6 +396,16 @@ func tryResolveSymlink(symlink string) string {
 		return symlink
 	}
 	return resolvedPath
+}
+
+func dropIncompleteLine(lf *logFile) {
+	if !lf.hasTail() {
+		return
+	}
+	rowsDroppedIncompleteLine.Inc()
+	logger.Warnf("dropping incomplete log line %q from file %q "+
+		"because it does not end with a newline", lf.tail.B, lf.path)
+	lf.dropTail()
 }
 
 var tooLongLinesSkipped = metrics.GetOrCreateCounter("vl_too_long_lines_skipped_total")
