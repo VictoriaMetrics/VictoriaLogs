@@ -23,7 +23,7 @@ according to the following docs:
 
 ## tip
 
-* BUGFIX: [`sort` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#sort-pipe): do not merge the following `| offset ...` and `| limit ...` pipes into `sort ... partition by (...)`, since `offset` and `limit` inside such `sort` apply per partition, while the following pipes apply globally. See [#2076](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2076).
+* BUGFIX: [`sort` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#sort-pipe): do not merge the following `| offset ...` and `| limit ...` pipes into `sort ... partition by (...)`, since `offset` and `limit` inside such `sort` apply per partition, while the following pipes apply globally. Previously queries such as `sort by (a) partition by (b) limit 1 | offset 1` applied the `offset` to every partition and could return wrong results. See [#2076](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2076).
 
 ## [v1.57.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.57.0)
 
