@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/cgroup"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/timeutil"
 
 	"github.com/VictoriaMetrics/VictoriaLogs/lib/prefixfilter"
@@ -2850,6 +2851,30 @@ func TestParseQuery_Success(t *testing.T) {
 	f(`a:in(x | keep a;) | stats count() if (x;) y;`, `a:in(x | fields a) | stats count(*) if (x) as y`)
 }
 
+func TestQueryGetConcurrency(t *testing.T) {
+	f := func(qStr string, concurrencyExpected int) {
+		t.Helper()
+
+		q, err := ParseQuery(qStr)
+		if err != nil {
+			t.Fatalf("cannot parse query: %s", err)
+		}
+		if n := q.GetConcurrency(); n != concurrencyExpected {
+			t.Fatalf("unexpected concurrency; got %d; want %d", n, concurrencyExpected)
+		}
+	}
+
+	cpus := cgroup.AvailableCPUs()
+
+	f(`*`, cpus)
+	f(`options(concurrency=1) *`, 1)
+
+	// too big values must be limited by the number of available CPU cores
+	f(`options(concurrency=1000000) *`, cpus)
+	f(`options(concurrency=9223372036854775808) *`, cpus)
+	f(`options(concurrency=18446744073709551615) *`, cpus)
+}
+
 func TestParseQuery_Failure(t *testing.T) {
 	f := func(s string) {
 		t.Helper()
@@ -3639,10 +3664,6 @@ func TestParseQuery_Failure(t *testing.T) {
 	f(`options(time_offset=foo)`)
 	f(`options(ignore_global_time_filter=123)`)
 	f(`options(allow_partial_response=123)`)
-
-	// too big option values, which do not fit int
-	f(`options(concurrency=9223372036854775808) *`)
-	f(`options(parallel_readers=9223372036854775808) *`)
 
 	// valid options, but missing query filter
 	f(`options(concurrency=12)`)

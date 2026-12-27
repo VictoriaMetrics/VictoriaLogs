@@ -23,7 +23,7 @@ according to the following docs:
 
 ## tip
 
-* BUGFIX: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): return an error instead of crashing when a query sets the [`concurrency` option](https://docs.victoriametrics.com/victorialogs/logsql/#concurrency-query-option) to a too big value, such as `options(concurrency=9223372036854775808)`. See [#2074](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2074).
+* BUGFIX: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): fix a crash when a query sets the [`concurrency` option](https://docs.victoriametrics.com/victorialogs/logsql/#concurrency-query-option) to a too big value, such as `options(concurrency=9223372036854775808)`. See [#2074](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2074).
 
 ## [v1.57.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.57.0)
 

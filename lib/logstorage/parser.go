@@ -497,7 +497,7 @@ func (q *Query) GetParallelReaders(defaultParallelReaders int) int {
 // See https://docs.victoriametrics.com/victorialogs/logsql/#query-options
 func (q *Query) GetConcurrency() int {
 	concurrency := cgroup.AvailableCPUs()
-	if q.opts.concurrency > 0 && int(q.opts.concurrency) < concurrency {
+	if q.opts.concurrency > 0 && q.opts.concurrency < uint(concurrency) {
 		// Limit the number of workers by the number of available CPU cores,
 		// since bigger number of workers won't improve CPU-bound query performance -
 		// they just increase RAM usage and slow down query execution because
@@ -2004,9 +2004,6 @@ func parseQueryOptions(dstOpts *queryOptions, lex *lexer) error {
 			if !ok {
 				return fmt.Errorf("cannot parse 'concurrency=%q' option as unsigned integer", v)
 			}
-			if n > math.MaxInt {
-				return fmt.Errorf("'concurrency' value cannot be bigger than %d; got %d", math.MaxInt, n)
-			}
 			dstOpts.concurrency = uint(n)
 			dstOpts.needPrint = true
 		case "parallel_readers":
@@ -2017,9 +2014,6 @@ func parseQueryOptions(dstOpts *queryOptions, lex *lexer) error {
 			n, ok := tryParseUint64(v)
 			if !ok {
 				return fmt.Errorf("cannot parse 'parallel_readers=%q' option as unsigned integer", v)
-			}
-			if n > math.MaxInt {
-				return fmt.Errorf("'parallel_readers' value cannot be bigger than %d; got %d", math.MaxInt, n)
 			}
 			dstOpts.parallelReaders = uint(n)
 			dstOpts.needPrint = true
