@@ -1567,6 +1567,14 @@ func optimizeOffsetLimitPipes(pipes []pipe) []pipe {
 	}
 }
 
+func addRowCounts(a, b uint64) uint64 {
+	// Both offset and limit accept inf as math.MaxUint64.
+	if b > math.MaxUint64-a {
+		return math.MaxUint64
+	}
+	return a + b
+}
+
 func optimizeOffsetLimitPipesInternal(pipes []pipe) []pipe {
 	// Replace '| offset X | limit Y' with '| limit X+Y | offset X'.
 	// This reduces the number of rows processed by remote storage.
@@ -1581,7 +1589,7 @@ func optimizeOffsetLimitPipesInternal(pipes []pipe) []pipe {
 			continue
 		}
 
-		pl.limit += po.offset
+		pl.limit = addRowCounts(pl.limit, po.offset)
 		pipes[i] = pl
 		pipes[i+1] = po
 	}
@@ -1596,7 +1604,7 @@ func optimizeOffsetLimitPipesInternal(pipes []pipe) []pipe {
 			continue
 		}
 
-		po1.offset += po2.offset
+		po1.offset = addRowCounts(po1.offset, po2.offset)
 		pipes = append(pipes[:i], pipes[i+1:]...)
 	}
 
@@ -1663,7 +1671,7 @@ func optimizeSortOffsetPipes(pipes []pipe) []pipe {
 			continue
 		}
 
-		ps.offset += po.offset
+		ps.offset = addRowCounts(ps.offset, po.offset)
 		if ps.limit > 0 {
 			ps.limit -= po.offset
 		}
@@ -1683,6 +1691,9 @@ func optimizeSortLimitPipes(pipes []pipe) []pipe {
 			continue
 		}
 
+		// Keep offset + limit representable for remote and top-k sorts.
+		// A zero limit on pipeSort means unlimited, so retain pipeLimit in that case.
+		pl.limit = min(pl.limit, math.MaxUint64-ps.offset)
 		if pl.limit == 0 {
 			pipes = append(pipes[:i-1], pipes[i:]...)
 			continue

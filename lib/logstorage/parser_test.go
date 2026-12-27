@@ -560,6 +560,14 @@ func TestParseQuery_OptimizeOffsetLimitPipes(t *testing.T) {
 	// Multiple offset pipes
 	f(`* | offset 10 | offset 30 | offset 50`, `* | offset 90`)
 
+	// Offset and limit sums must saturate instead of wrapping around.
+	f(`* | offset 1 | limit inf`, `* | limit 18446744073709551615 | offset 1`)
+	f(`* | offset 2 | limit 18446744073709551614`, `* | limit 18446744073709551615 | offset 2`)
+	f(`* | offset +inf | offset 1`, `* | offset 18446744073709551615`)
+	f(`* | sort by (x) offset 1 | offset inf`, `* | sort by (x) offset 18446744073709551615`)
+	f(`* | sort by (x) offset 1 | limit inf`, `* | sort by (x) offset 1 limit 18446744073709551614`)
+	f(`* | sort by (x) offset 18446744073709551615 | limit 1`, `* | limit 0`)
+
 	// Multiple limit pipes
 	f(`* | limit 50 | limit 5 | limit 20`, `* | limit 5`)
 
@@ -569,6 +577,35 @@ func TestParseQuery_OptimizeOffsetLimitPipes(t *testing.T) {
 	f(`* | offset 3 | limit 10 | offset 5 | limit 30 | limit 4`, `* | limit 12 | offset 8`)
 	f(`* | offset 3 | limit 10 | offset 5 | limit 30 | limit 1`, `* | limit 9 | offset 8`)
 	f(`* | offset 3 | limit 10 | offset 5 | limit 30 | limit 0`, `* | limit 0`)
+}
+
+func TestOptimizeOffsetLimitPipesResults(t *testing.T) {
+	search := func(_ <-chan struct{}, writeBlock writeBlockResultFunc) error {
+		var br blockResult
+		br.setResultColumns([]resultColumn{{name: "x", values: []string{"a", "b", "c"}}}, 3)
+		writeBlock(0, &br)
+		return nil
+	}
+	f := func(s string, want [][]Field) {
+		t.Helper()
+		q, err := ParseQuery(s)
+		if err != nil {
+			t.Fatalf("cannot parse %q: %s", s, err)
+		}
+		result := newTestPipeProcessor()
+		if err := runPipes(newTestQueryContext(nil, q), q.pipes, search, result.writeBlock, 1); err != nil {
+			t.Fatalf("cannot run %q: %s", s, err)
+		}
+		result.expectRows(t, want)
+	}
+
+	remaining := [][]Field{{{"x", "b"}}, {{"x", "c"}}}
+	f(`* | offset 1 | limit inf`, remaining)
+	f(`* | sort by (x) | offset 1 | limit +inf`, remaining)
+	f(`* | sort by (x) offset 1 | limit inf`, remaining)
+	f(`* | sort by (x) offset 1 | offset 1 | limit inf`, [][]Field{{{"x", "c"}}})
+	f(`* | offset inf | offset 1`, nil)
+	f(`* | sort by (x) offset 1 | offset inf`, nil)
 }
 
 func TestParseQuery_EqStringFilter(t *testing.T) {
