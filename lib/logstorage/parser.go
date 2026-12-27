@@ -2934,6 +2934,7 @@ func parseFilterRange(lex *lexer, fieldName string) (filter, error) {
 }
 
 func parseNumber(lex *lexer) (float64, string, error) {
+	isQuoted := lex.isQuotedToken()
 	s, err := lex.nextCompoundToken()
 	if err != nil {
 		return 0, "", fmt.Errorf("cannot read number: %w", err)
@@ -2941,6 +2942,11 @@ func parseNumber(lex *lexer) (float64, string, error) {
 
 	f := parseMathNumber(s)
 	if !math.IsNaN(f) || strings.EqualFold(s, "nan") {
+		if isQuoted {
+			// Keep the quotes, so the number can be parsed again from the query string.
+			// For example, "2026-11-20 10:00:00" without quotes is parsed as two filters.
+			s = strconv.Quote(s)
+		}
 		return f, s, nil
 	}
 

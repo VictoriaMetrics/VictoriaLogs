@@ -1815,6 +1815,12 @@ func TestParseQuery_Success(t *testing.T) {
 	f(`_time:[2023-06-07T23:56:34.3456-02:30, now)`, `_time:[2023-06-07T23:56:34.3456-02:30,now)`)
 	f(`_time:("2024-01-02+02:00", now)`, `_time:(2024-01-02+02:00,now)`)
 	f(`_time:now`, `_time:now`)
+
+	// quoted numbers and timestamps must remain quoted
+	f(`foo:>"2026-11-20 10:00:00"`, `foo:>"2026-11-20 10:00:00"`)
+	f(`foo:<='2026-11-20 10:00:00'`, `foo:<="2026-11-20 10:00:00"`)
+	f(`foo:range["2026-11-20 10:00:00", "2026-11-20 11:00:00Z")`, `foo:range["2026-11-20 10:00:00", "2026-11-20 11:00:00Z")`)
+
 	f(`_time:>now`, `_time:>now`)
 	f(`_time:>=now`, `_time:>=now`)
 	f(`_time:<=now`, `_time:<=now`)
@@ -2157,7 +2163,7 @@ func TestParseQuery_Success(t *testing.T) {
 	f(`range(-1.234e-5  , 2.34E+3)`, `range(-1.234e-5, 2.34E+3)`)
 	f(`range[123, 456)`, `range[123, 456)`)
 	f(`range(123, 445]`, `range(123, 445]`)
-	f(`range("1.234e-4", -23)`, `range(1.234e-4, -23)`)
+	f(`range("1.234e-4", -23)`, `range("1.234e-4", -23)`)
 	f(`range(1_000, 0o7532)`, `range(1_000, 0o7532)`)
 	f(`range(0x1ff, inf)`, `range(0x1ff, inf)`)
 	f(`range(-INF,+inF)`, `range(-INF, +inF)`)
@@ -2206,12 +2212,12 @@ func TestParseQuery_Success(t *testing.T) {
 	f(`string_range(foo, bar)`, `string_range(foo, bar)`)
 	f(`foo:string_range("foo, bar", baz)`, `foo:string_range("foo, bar", baz)`)
 	f(`foo:>bar`, `foo:>bar`)
-	f(`foo:>"1234"`, `foo:>1234`)
+	f(`foo:>"1234"`, `foo:>"1234"`)
 	f(`>="abc"`, `>=abc`)
 	f(`>"-"`, `>"-"`)
 	f(`x:<="-"`, `x:<="-"`)
 	f(`foo:<bar`, `foo:<bar`)
-	f(`foo:<"-12.34"`, `foo:<-12.34`)
+	f(`foo:<"-12.34"`, `foo:<"-12.34"`)
 	f(`<="abc < de"`, `<="abc < de"`)
 
 	// reserved field names

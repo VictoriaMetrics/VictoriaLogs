@@ -24,6 +24,7 @@ according to the following docs:
 ## tip
 
 * BUGFIX: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): fix a crash when a query sets the [`concurrency` option](https://docs.victoriametrics.com/victorialogs/logsql/#concurrency-query-option) to a too big value, such as `options(concurrency=9223372036854775808)`. See [#2074](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2074).
+* BUGFIX: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): fix wrong results and `vlselect` crash in [VictoriaLogs cluster](https://docs.victoriametrics.com/victorialogs/cluster/) when a [range filter](https://docs.victoriametrics.com/victorialogs/logsql/#range-filter) contains a quoted timestamp with a space, such as `created_at:>"2026-11-20 10:00:00"`.
 
 ## [v1.57.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.57.0)
 
