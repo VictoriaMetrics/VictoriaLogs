@@ -42,7 +42,8 @@ type processor struct {
 	extraFieldsJSONLen int
 	tenantID           logstorage.TenantID
 
-	logRows *logstorage.LogRows
+	logRows       *logstorage.LogRows
+	prevTimestamp int64
 
 	rowsIngestedLocal  int
 	bytesIngestedLocal int
@@ -84,6 +85,10 @@ func newProcessor(argIdx int, filePath string, storage insertutil.LogRowsStorage
 	}
 }
 
+// maxTimestampShiftNsecs is the maximum shift back in time for a log timestamp that is still raised to prevTimestamp+1.
+// Logs shifted back by a bigger value keep their original timestamps.
+const maxTimestampShiftNsecs = 1e6
+
 func (p *processor) TryAddLine(line []byte) bool {
 	if len(line) == 0 {
 		// Skip empty lines to avoid zero-value logs with the content "missing _msg field".
@@ -113,6 +118,11 @@ func (p *processor) TryAddLine(line []byte) bool {
 	if err != nil {
 		timestamp = time.Now().UnixNano()
 	}
+	if timestamp <= p.prevTimestamp && p.prevTimestamp-timestamp < maxTimestampShiftNsecs {
+		// Make timestamps unique and increasing, so logs with identical timestamps keep their original order.
+		timestamp = p.prevTimestamp + 1
+	}
+	p.prevTimestamp = timestamp
 
 	if len(parser.Fields) > 1000 {
 		line := logstorage.MarshalFieldsToJSON(nil, parser.Fields)

@@ -1025,7 +1025,7 @@ func (s *Storage) processDeleteTask(ctx context.Context, dt *DeleteTask) bool {
 
 	// reset fieldsFilter in order to avoid loading all the log fields
 	// during search for parts which contain rows to delete, since these fields aren't needed.
-	sso.fieldsFilter.Reset()
+	sso.cso.fieldsFilter.Reset()
 
 	// delete rows matching q.f
 	stopCh := ctx.Done()
@@ -1051,7 +1051,8 @@ func (s *Storage) processDeleteTask(ctx context.Context, dt *DeleteTask) bool {
 }
 
 func (s *Storage) deleteRows(sso *storageSearchOptions, stopCh <-chan struct{}) bool {
-	ptws, ptwsDecRef := s.getPartitionsForTimeRange(sso.minTimestamp, sso.maxTimestamp)
+	cso := sso.cso
+	ptws, ptwsDecRef := s.getPartitionsForTimeRange(cso.minTimestamp, cso.maxTimestamp)
 	defer ptwsDecRef()
 
 	// Delete rows sequentially in every partition in order to limit resource usage needed for the logs' deletion.

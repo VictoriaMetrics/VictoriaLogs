@@ -140,7 +140,7 @@ func (f *Filter) AddDenyFilters(filters []string) {
 	}
 }
 
-// AddDenyFilter adds the the given filter to denylist at f.
+// AddDenyFilter adds the given filter to denylist at f.
 //
 // Every filter may end with '*'. In this case it stops matching all the strings starting with the prefix before '*'.
 func (f *Filter) AddDenyFilter(filter string) {

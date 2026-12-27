@@ -171,9 +171,7 @@ func (pep *pipeExtractRegexpProcessor) writeBlock(workerID uint, br *blockResult
 
 	bm := &shard.bm
 	if iff := pe.iff; iff != nil {
-		bm.init(br.rowsLen)
-		bm.setBits()
-		iff.f.applyToBlockResult(br, bm)
+		applyFilterToBlockResult(iff.f, br, bm)
 		if bm.isZero() {
 			pep.ppNext.writeBlock(workerID, br)
 			return

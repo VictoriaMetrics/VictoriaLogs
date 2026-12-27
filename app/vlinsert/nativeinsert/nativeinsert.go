@@ -87,7 +87,7 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) {
 	requestDuration.UpdateDuration(startTime)
 }
 
-var unsupportedOptionsLogger = logger.WithThrottler("unsuppoted_options", 5*time.Second)
+var unsupportedOptionsLogger = logger.WithThrottler("unsupported_options", 5*time.Second)
 
 func parseData(irp insertutil.InsertRowProcessor, data []byte, tenantID logstorage.TenantID) error {
 	var zeroTenantID logstorage.TenantID

@@ -47,6 +47,7 @@ const BarHitsPlot: FC<Props> = ({
   const [uPlotInst, setUPlotInst] = useState<uPlot>();
 
   const [containerSize, setContainerSize] = useState<Size>({ width: 0, height: 0 });
+  const [hiddenSeriesIdx, setHiddenSeriesIdx] = useState<Set<number>>(new Set());
 
   const { xRange, setPlotScale } = usePlotScale({ period, setPeriod });
   const { onReadyChart, isPanning } = useReadyChart(setPlotScale);
@@ -64,13 +65,18 @@ const BarHitsPlot: FC<Props> = ({
   }, [graphOptions.cumulative, _data, logHits]);
 
   const { data, bands } = useMemo(() => {
-    if (graphOptions.stacked) {
-      // filter out loading series from stack calculation, but keep them in the data for rendering
-      return stack(transformedData, i => !!logHits[i - 1]?._isLoading);
-    }
+    if (!graphOptions.stacked) return { data: transformedData, bands: [] };
 
-    return { data: transformedData, bands: [] };
-  }, [graphOptions.stacked, transformedData, logHits]);
+    // filter out loading series from stack calculation, but keep them in the data for rendering
+    return stack(transformedData, i => {
+      return hiddenSeriesIdx.has(i) || !!logHits[i - 1]?._isLoading;
+    });
+  }, [graphOptions.stacked, transformedData, logHits, hiddenSeriesIdx]);
+
+  const setSeries = (u: uPlot) => {
+    const nextHiddenIdx = u.series.flatMap((s, i) => s.show ? [] : [i]);
+    setHiddenSeriesIdx(new Set(nextHiddenIdx));
+  };
 
   const { options, series, focusDataIdx, getLoadingBarRect } = useBarHitsOptions({
     data,
@@ -80,6 +86,7 @@ const BarHitsPlot: FC<Props> = ({
     containerSize,
     onReadyChart,
     setPlotScale,
+    setSeries,
     graphOptions,
     timezone,
     setPeriod
@@ -116,6 +123,12 @@ const BarHitsPlot: FC<Props> = ({
     const syncedSeries = series.map(s => {
       const old = oldSeriesMap.get(s.label);
       return old ? { ...s, show: old.show } : s;
+    });
+
+    const nextHiddenIdx = syncedSeries.flatMap((s, i) => s.show ? [] : [i]);
+    setHiddenSeriesIdx(prev => {
+      const isEqual = prev.size === nextHiddenIdx.length && nextHiddenIdx.every(i => prev.has(i));
+      return isEqual ? prev : new Set(nextHiddenIdx);
     });
 
     delSeries(uPlotInst);

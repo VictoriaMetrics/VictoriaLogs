@@ -217,7 +217,7 @@ of Syslog logs into `-syslog.listenAddr.tcp`, `-syslog.listenAddr.udp` and `-sys
 For example, the following command starts VictoriaLogs, which drops `proc_id` and `msg_id` fields from logs received at TCP port 514:
 
 ```sh
-./victoria-logs -syslog.listenAddr.tcp=:514 -syslog.ignoreFields.tcp='["prod_id","msg_id"]'
+./victoria-logs -syslog.listenAddr.tcp=:514 -syslog.ignoreFields.tcp='["proc_id","msg_id"]'
 ```
 
 The list may contain field name prefixes ending with `*` such as `some-prefix*`. In this case all the log fields starting with this prefix

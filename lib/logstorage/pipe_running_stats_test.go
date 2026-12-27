@@ -34,6 +34,8 @@ func TestParsePipeRunningStatsFailure(t *testing.T) {
 	f(`running_stats by(x) foo`)
 	f(`running_stats by (*) count()`)
 	f(`running_stats by (x*) count()`)
+
+	f(`running_stats count() by (x)`)
 	f(`running_stats count() as *`)
 	f(`running_stats count() as x*`)
 

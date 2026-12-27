@@ -12,6 +12,7 @@ import (
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/atomicutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/stringsutil"
 	"github.com/valyala/quicktemplate"
 
@@ -41,6 +42,68 @@ type pipeSort struct {
 
 	// partitionByFields contains fields for partitioning the sorted rows.
 	partitionByFields []string
+
+	// timeSortedNThreshold is an optional _time threshold for the topk processor (limit > 0).
+	// If set, the pipe skips rows with _time worse than it, and updates it with the _time of kept rows.
+	timeSortedNThreshold *timeSortedNThreshold
+}
+
+// initTimeSortedNThreshold attaches a new threshold to the `sort`, `first` or `last` pipe, which orders rows by _time and has a limit.
+//
+// It returns the updated pipes and the threshold.
+//
+// The threshold is attached only if the pipes in front of such a pipe process every row independently of other rows and keep _time values,
+// so these values can be compared to the _time values in the storage.
+//
+// pipes and nil are returned if the threshold cannot be attached.
+func initTimeSortedNThreshold(pipes []pipe) ([]pipe, *timeSortedNThreshold) {
+	for i, p := range pipes {
+		if p.canReturnTimeSortedNResults() {
+			continue
+		}
+
+		var ps *pipeSort
+		switch t := p.(type) {
+		case *pipeSort:
+			ps = t
+		case *pipeFirst:
+			ps = t.ps
+		case *pipeLast:
+			ps = t.ps
+		default:
+			return pipes, nil
+		}
+		if ps.limit == 0 || len(ps.partitionByFields) > 0 || len(ps.byFields) != 1 || ps.byFields[0].name != "_time" {
+			return pipes, nil
+		}
+
+		tsnt := newTimeSortedNThreshold(ps.byFields[0].isDesc != ps.isDesc)
+		pipesNew := slices.Clone(pipes)
+		pipesNew[i] = withTimeSortedNThreshold(p, tsnt)
+		return pipesNew, tsnt
+	}
+	return pipes, nil
+}
+
+// withTimeSortedNThreshold returns a copy of the `sort`, `first` or `last` pipe p with the tsnt attached.
+func withTimeSortedNThreshold(p pipe, tsnt *timeSortedNThreshold) pipe {
+	switch pt := p.(type) {
+	case *pipeSort:
+		ps := *pt
+		ps.timeSortedNThreshold = tsnt
+		return &ps
+	case *pipeFirst:
+		ps := *pt.ps
+		ps.timeSortedNThreshold = tsnt
+		return &pipeFirst{ps: &ps}
+	case *pipeLast:
+		ps := *pt.ps
+		ps.timeSortedNThreshold = tsnt
+		return &pipeLast{ps: &ps}
+	default:
+		logger.Panicf("BUG: unexpected pipe %T", p)
+		return nil
+	}
 }
 
 func (ps *pipeSort) String() string {
@@ -841,6 +904,9 @@ func parsePipeSort(lex *lexer) (pipe, error) {
 		default:
 			if len(ps.partitionByFields) > 0 && ps.limit <= 0 {
 				return nil, fmt.Errorf("missing 'limit' for 'partition by'")
+			}
+			if ps.offset > math.MaxUint64-ps.limit {
+				return nil, fmt.Errorf("offset (%d) + limit (%d) cannot exceed %d", ps.offset, ps.limit, uint64(math.MaxUint64))
 			}
 			return &ps, nil
 		}

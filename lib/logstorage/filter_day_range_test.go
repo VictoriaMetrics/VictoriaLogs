@@ -58,4 +58,7 @@ func TestFilterDayRange(t *testing.T) {
 
 	ft = newFilterDayRange(790, 1000, 0, "")
 	testFilterMatchForTimestamps(t, timestamps, ft, nil)
+
+	ft = newFilterDayRange(10, 9, 0, "")
+	testFilterMatchForTimestamps(t, timestamps, ft, nil)
 }

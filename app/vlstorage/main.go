@@ -69,7 +69,7 @@ var (
 
 	storageNodeAddrs = flagutil.NewArrayString("storageNode", "Comma-separated list of TCP addresses for storage nodes to route the ingested logs to and to send select queries to. "+
 		"If the list is empty, then the ingested logs are stored and queried locally from -storageDataPath")
-	insertConcurrency        = flag.Int("insert.concurrency", 2, "The average number of concurrent data ingestion requests, which can be sent to every -storageNode")
+	insertConcurrency        = flag.Int("insert.concurrency", 2, "The maximum number of concurrent data ingestion requests, which can be sent to every -storageNode; requests above this limit are re-routed to other -storageNode nodes")
 	insertDisableCompression = flag.Bool("insert.disableCompression", false, "Whether to disable compression when sending the ingested data to -storageNode nodes. "+
 		"Disabled compression reduces CPU usage at the cost of higher network usage")
 	insertDrainTimeout = flag.Duration("insert.drainTimeout", 5*time.Second, "The maximum duration for draining the in-memory buffered logs to -storageNode nodes on graceful shutdown; "+
@@ -279,8 +279,7 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 
-	if strings.HasPrefix(path, "/internal/") && r.Method != "POST" {
-		http.Error(w, fmt.Sprintf("Only POST method is allowed; got %s.", r.Method), http.StatusMethodNotAllowed)
+	if strings.HasPrefix(path, "/internal/") && !httpserver.CheckCSRF(w, r) {
 		return true
 	}
 
@@ -289,7 +288,7 @@ func RequestHandler(w http.ResponseWriter, r *http.Request) bool {
 		return processLogNewStreams(w, r)
 	case "/internal/force_merge":
 		return processForceMerge(w, r)
-	case "/internal/force_flush":
+	case "/internal/force_flush", "/internal/rpc/force_flush":
 		return processForceFlush(w, r)
 	case "/internal/partition/attach":
 		return processPartitionAttach(w, r)
@@ -537,7 +536,7 @@ func (*Storage) CanWriteData() error {
 		return &httpserver.ErrorWithStatusCode{
 			Err: fmt.Errorf("cannot add rows into storage in read-only mode; the storage can be in read-only mode "+
 				"because of lack of free disk space at -storageDataPath=%s", *storageDataPath),
-			StatusCode: http.StatusTooManyRequests,
+			StatusCode: http.StatusServiceUnavailable,
 		}
 	}
 	return nil
@@ -559,17 +558,6 @@ func (*Storage) MustAddRows(lr *logstorage.LogRows) {
 // RunQuery runs the given qctx and calls writeBlock for the returned data blocks
 func RunQuery(qctx *logstorage.QueryContext, writeBlock logstorage.WriteDataBlockFunc) error {
 	if localStorage != nil {
-		// Optimize the query, which returns N rows with the biggest or the smallest timestamps,
-		// only at the leaf vlstorage nodes. There is no need in optimizing the query
-		// at vlselect because the optimization usually leads in 20-30 sequentially run
-		// queries - this is slow because of network latencies between vlselect and vlstorage.
-		// See https://github.com/VictoriaMetrics/VictoriaLogs/issues/1602
-		qOpt, offset, limit, isDesc := qctx.Query.GetTimeSortedNResultsQuery()
-		if qOpt != nil {
-			qctxOpt := qctx.WithQuery(qOpt)
-			return runOptimizedTimeSortedNResultsQuery(localStorage, qctxOpt, offset, limit, isDesc, writeBlock)
-		}
-
 		return localStorage.RunQuery(qctx, writeBlock)
 	}
 

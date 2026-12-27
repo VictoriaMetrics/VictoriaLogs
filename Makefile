@@ -356,7 +356,10 @@ remove-golangci-lint:
 	rm -rf `which golangci-lint`
 
 govulncheck: install-govulncheck
-	govulncheck ./...
+	@# Pin the toolchain to the Go version from go.mod, so standard library vulnerabilities
+	@# are checked against the version used for building releases instead of the locally installed Go.
+	GO_VERSION=$$(go list -m -f '{{.GoVersion}}'); \
+	GOTOOLCHAIN=go$$GO_VERSION govulncheck ./...
 
 install-govulncheck:
 	which govulncheck || go install golang.org/x/vuln/cmd/govulncheck@latest

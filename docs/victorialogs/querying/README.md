@@ -155,6 +155,7 @@ with [`vl_http_requests_total{path="/select/logsql/query"}`](https://docs.victor
 The `/select/logsql/query` returns the following additional HTTP response headers:
 
 - `VL-Request-Duration-Seconds` - the duration of the query until the first response byte.
+- `VL-Partial-Response` - `false` if the response is complete, `true` if it is [partial](https://docs.victoriametrics.com/victorialogs/querying/#partial-responses) because of unavailable storage nodes, and `unknown` if this cannot be determined, e.g. for unbuffered streaming queries.
 - `AccountID` and `ProjectID` - the requested [tenant](https://docs.victoriametrics.com/victorialogs/#multitenancy).
 
 See also:
@@ -207,6 +208,10 @@ The `<query>` must conform the following rules:
 
 - It is recommended to return [`_stream_id`](https://docs.victoriametrics.com/victorialogs/keyconcepts/#stream-fields) field for more accurate live tailing
   across multiple streams.
+
+- It isn't recommended to use the following [pipes](https://docs.victoriametrics.com/victorialogs/logsql/#pipes), since they may result in returning the same logs multiple times:
+  - [`join`](https://docs.victoriametrics.com/victorialogs/logsql/#join-pipe) with a subquery, which returns different results over time
+  - [`math`](https://docs.victoriametrics.com/victorialogs/logsql/#math-pipe) with `now()` or `rand()` functions
 
 The log fields are returned in alphabetical order unless the query ends with [pipes](https://docs.victoriametrics.com/victorialogs/logsql/#pipes),
 which explicitly set the order of the returned fields, such as [`fields`](https://docs.victoriametrics.com/victorialogs/logsql/#fields-pipe)
@@ -373,6 +378,7 @@ curl http://localhost:9428/select/logsql/hits -H 'AccountID: 12' -H 'ProjectID: 
 The `/select/logsql/hits` returns the following additional HTTP response headers:
 
 - `VL-Request-Duration-Seconds` - the duration of the query until the first response byte.
+- `VL-Partial-Response` - `false` if the response is complete, `true` if it is [partial](https://docs.victoriametrics.com/victorialogs/querying/#partial-responses) because of unavailable storage nodes, and `unknown` if this cannot be determined, e.g. for unbuffered streaming queries.
 - `AccountID` and `ProjectID` - the requested [tenant](https://docs.victoriametrics.com/victorialogs/#multitenancy).
 
 See also:
@@ -474,6 +480,7 @@ curl http://localhost:9428/select/logsql/facets -d 'query=_time:1h' -d 'keep_con
 The `/select/logsql/facets` returns the following additional HTTP response headers:
 
 - `VL-Request-Duration-Seconds` - the duration of the query until the first response byte.
+- `VL-Partial-Response` - `false` if the response is complete, `true` if it is [partial](https://docs.victoriametrics.com/victorialogs/querying/#partial-responses) because of unavailable storage nodes, and `unknown` if this cannot be determined, e.g. for unbuffered streaming queries.
 - `AccountID` and `ProjectID` - the requested [tenant](https://docs.victoriametrics.com/victorialogs/#multitenancy).
 
 See also:
@@ -562,6 +569,7 @@ It is used by [vmalert](https://docs.victoriametrics.com/victorialogs/vmalert/).
 The `/select/logsql/stats_query` returns the following additional HTTP response headers:
 
 - `VL-Request-Duration-Seconds` - the duration of the query until the first response byte.
+- `VL-Partial-Response` - `false` if the response is complete, `true` if it is [partial](https://docs.victoriametrics.com/victorialogs/querying/#partial-responses) because of unavailable storage nodes, and `unknown` if this cannot be determined, e.g. for unbuffered streaming queries.
 - `AccountID` and `ProjectID` - the requested [tenant](https://docs.victoriametrics.com/victorialogs/#multitenancy).
 
 See also:
@@ -683,6 +691,7 @@ It is used by [Grafana plugin for VictoriaLogs](https://docs.victoriametrics.com
 The `/select/logsql/stats_query_range` returns the following additional HTTP response headers:
 
 - `VL-Request-Duration-Seconds` - the duration of the query until the first response byte.
+- `VL-Partial-Response` - `false` if the response is complete, `true` if it is [partial](https://docs.victoriametrics.com/victorialogs/querying/#partial-responses) because of unavailable storage nodes, and `unknown` if this cannot be determined, e.g. for unbuffered streaming queries.
 - `AccountID` and `ProjectID` - the requested [tenant](https://docs.victoriametrics.com/victorialogs/#multitenancy).
 
 See also:
@@ -749,6 +758,7 @@ curl http://localhost:9428/select/logsql/stream_ids -H 'AccountID: 12' -H 'Proje
 The `/select/logsql/stream_ids` returns the following additional HTTP response headers:
 
 - `VL-Request-Duration-Seconds` - the duration of the query until the first response byte.
+- `VL-Partial-Response` - `false` if the response is complete, `true` if it is [partial](https://docs.victoriametrics.com/victorialogs/querying/#partial-responses) because of unavailable storage nodes, and `unknown` if this cannot be determined, e.g. for unbuffered streaming queries.
 - `AccountID` and `ProjectID` - the requested [tenant](https://docs.victoriametrics.com/victorialogs/#multitenancy).
 
 See also:
@@ -814,6 +824,7 @@ curl http://localhost:9428/select/logsql/streams -H 'AccountID: 12' -H 'ProjectI
 The `/select/logsql/streams` returns the following additional HTTP response headers:
 
 - `VL-Request-Duration-Seconds` - the duration of the query until the first response byte.
+- `VL-Partial-Response` - `false` if the response is complete, `true` if it is [partial](https://docs.victoriametrics.com/victorialogs/querying/#partial-responses) because of unavailable storage nodes, and `unknown` if this cannot be determined, e.g. for unbuffered streaming queries.
 - `AccountID` and `ProjectID` - the requested [tenant](https://docs.victoriametrics.com/victorialogs/#multitenancy).
 
 See also:
@@ -878,6 +889,7 @@ curl http://localhost:9428/select/logsql/stream_field_names -H 'AccountID: 12' -
 The `/select/logsql/stream_field_names` returns the following additional HTTP response headers:
 
 - `VL-Request-Duration-Seconds` - the duration of the query until the first response byte.
+- `VL-Partial-Response` - `false` if the response is complete, `true` if it is [partial](https://docs.victoriametrics.com/victorialogs/querying/#partial-responses) because of unavailable storage nodes, and `unknown` if this cannot be determined, e.g. for unbuffered streaming queries.
 - `AccountID` and `ProjectID` - the requested [tenant](https://docs.victoriametrics.com/victorialogs/#multitenancy).
 
 See also:
@@ -941,6 +953,7 @@ curl http://localhost:9428/select/logsql/stream_field_values -H 'AccountID: 12' 
 The `/select/logsql/stream_field_values` returns the following additional HTTP response headers:
 
 - `VL-Request-Duration-Seconds` - the duration of the query until the first response byte.
+- `VL-Partial-Response` - `false` if the response is complete, `true` if it is [partial](https://docs.victoriametrics.com/victorialogs/querying/#partial-responses) because of unavailable storage nodes, and `unknown` if this cannot be determined, e.g. for unbuffered streaming queries.
 - `AccountID` and `ProjectID` - the requested [tenant](https://docs.victoriametrics.com/victorialogs/#multitenancy).
 
 See also:
@@ -1024,6 +1037,7 @@ curl http://localhost:9428/select/logsql/field_names -H 'AccountID: 12' -H 'Proj
 The `/select/logsql/field_names` returns the following additional HTTP response headers:
 
 - `VL-Request-Duration-Seconds` - the duration of the query until the first response byte.
+- `VL-Partial-Response` - `false` if the response is complete, `true` if it is [partial](https://docs.victoriametrics.com/victorialogs/querying/#partial-responses) because of unavailable storage nodes, and `unknown` if this cannot be determined, e.g. for unbuffered streaming queries.
 - `AccountID` and `ProjectID` - the requested [tenant](https://docs.victoriametrics.com/victorialogs/#multitenancy).
 
 See also:
@@ -1092,6 +1106,7 @@ curl http://localhost:9428/select/logsql/field_values -H 'AccountID: 12' -H 'Pro
 The `/select/logsql/field_values` returns the following additional HTTP response headers:
 
 - `VL-Request-Duration-Seconds` - the duration of the query until the first response byte.
+- `VL-Partial-Response` - `false` if the response is complete, `true` if it is [partial](https://docs.victoriametrics.com/victorialogs/querying/#partial-responses) because of unavailable storage nodes, and `unknown` if this cannot be determined, e.g. for unbuffered streaming queries.
 - `AccountID` and `ProjectID` - the requested [tenant](https://docs.victoriametrics.com/victorialogs/#multitenancy).
 
 See also:
@@ -1175,6 +1190,10 @@ are unavailable in the cluster. This can be done by the following ways:
   This option overrides the `-search.allowPartialResponse` command-line flag.
 - To pass `allow_partial_response` option to the query according to [these docs](https://docs.victoriametrics.com/victorialogs/logsql/#query-options).
   This option overrides the `allow_partial_response=1` query arg.
+
+[HTTP querying APIs](https://docs.victoriametrics.com/victorialogs/querying/#http-api) return the `VL-Partial-Response` response header,
+which is set to `true` if the response is partial, to `false` if the response is complete, and to `unknown` if this cannot be determined,
+e.g. for unbuffered streaming queries. If partial responses are disabled, the header is always set to `false`.
 
 See [high availability docs for VictoriaLogs cluster](https://docs.victoriametrics.com/victorialogs/cluster/#high-availability) for more details.
 

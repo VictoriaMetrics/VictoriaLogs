@@ -107,9 +107,7 @@ func (psp *pipeSetStreamFieldsProcessor) writeBlock(workerID uint, br *blockResu
 
 	bm := &shard.bm
 	if iff := ps.iff; iff != nil {
-		bm.init(br.rowsLen)
-		bm.setBits()
-		iff.f.applyToBlockResult(br, bm)
+		applyFilterToBlockResult(iff.f, br, bm)
 		if bm.isZero() {
 			psp.ppNext.writeBlock(workerID, br)
 			return

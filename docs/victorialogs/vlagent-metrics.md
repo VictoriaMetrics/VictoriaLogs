@@ -53,8 +53,9 @@ These metrics follow the Prometheus exposition format and can be used for monito
 
 **Labels:**
 - `path`: endpoint path
+- `format`: request format when applicable (e.g. `protobuf`)
 
-**Description:** Complete time spent processing each HTTP request from start to finish. Includes all processing steps: parsing request data, validating parameters, storing logs, and sending responses. Captured when requests complete successfully.
+**Description:** Time spent processing successful HTTP requests. For `/insert/*` endpoints, it covers reading, parsing and storing the request data, and usually excludes sending the response.
 
 ## Data Ingestion Metrics
 

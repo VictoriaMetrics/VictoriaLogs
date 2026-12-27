@@ -64,6 +64,9 @@ type pipeTopkProcessorShard struct {
 	byColumnsIsTime []bool
 	otherColumns    []Field
 
+	// parsedTimestamps is a temporary buffer for the _time values parsed from a string _time column.
+	parsedTimestamps []int64
+
 	// stateSizeBudget is the remaining budget for the whole state size for the shard.
 	// The per-shard budget is provided in chunks from the parent pipeTopkProcessor.
 	stateSizeBudget int
@@ -124,9 +127,21 @@ func (r *pipeTopkRow) init(byColumns []string, byColumnsIsTime []bool, timestamp
 }
 
 func (r *pipeTopkRow) clone() *pipeTopkRow {
+	// Preallocate memory for copied strings in order to reduce memory allocations.
+	n := 0
+	for _, v := range r.byColumns {
+		n += len(v)
+	}
+	for i := range r.otherColumns {
+		f := &r.otherColumns[i]
+		n += len(f.Name) + len(f.Value)
+	}
+	var a arena
+	a.preallocate(n)
+
 	byColumnsCopy := make([]string, len(r.byColumns))
 	for i := range byColumnsCopy {
-		byColumnsCopy[i] = strings.Clone(r.byColumns[i])
+		byColumnsCopy[i] = a.copyString(r.byColumns[i])
 	}
 
 	byColumnsIsTime := append([]bool{}, r.byColumnsIsTime...)
@@ -135,8 +150,8 @@ func (r *pipeTopkRow) clone() *pipeTopkRow {
 	for i := range otherColumnsCopy {
 		src := &r.otherColumns[i]
 		dst := &otherColumnsCopy[i]
-		dst.Name = strings.Clone(src.Name)
-		dst.Value = strings.Clone(src.Value)
+		dst.Name = a.copyString(src.Name)
+		dst.Value = a.copyString(src.Value)
 	}
 
 	return &pipeTopkRow{
@@ -201,7 +216,7 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 			byColumns[0] = bytesutil.ToUnsafeString(bb.B)
 			byColumnsIsTime[0] = false
 
-			shard.addRow(br, byColumns, byColumnsIsTime, cs, rowIdx, 0)
+			shard.addRow(br, byColumns, byColumnsIsTime, cs, rowIdx, 0, nil)
 		}
 		bbPool.Put(bb)
 		shard.byColumns = byColumns
@@ -246,6 +261,22 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 		if slices.Contains(byColumnsIsTime, true) {
 			timestamps = br.getTimestamps()
 		}
+
+		tsnt := shard.ps.timeSortedNThreshold
+		if tsnt != nil && !byColumnsIsTime[0] {
+			// The rows are sorted by the _time field only. The pipes in front of the sort pipe keep _time values,
+			// but they may convert _time to a string column in some blocks (unpack_*, unroll, split, drop_empty_fields).
+			// Parse the values back, so rows from all the blocks are compared by timestamps and update tsnt.
+			var ok bool
+			shard.parsedTimestamps, ok = tryParseTimestamps(shard.parsedTimestamps[:0], byColumnValues[0])
+			if ok {
+				timestamps = shard.parsedTimestamps
+				byColumnsIsTime[0] = true
+			} else {
+				tsnt = nil
+			}
+		}
+
 		for rowIdx := range br.rowsLen {
 			for i, values := range byColumnValues {
 				v := ""
@@ -260,13 +291,14 @@ func (shard *pipeTopkProcessorShard) writeBlock(br *blockResult) {
 				timestamp = timestamps[rowIdx]
 			}
 
-			shard.addRow(br, byColumns, byColumnsIsTime, csOther, rowIdx, timestamp)
+			shard.addRow(br, byColumns, byColumnsIsTime, csOther, rowIdx, timestamp, tsnt)
 		}
 		shard.byColumns = byColumns
 	}
 }
 
-func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string, byColumnsIsTime []bool, csOther []*blockResultColumn, rowIdx int, timestamp int64) {
+// addRow adds the given row to shard if it is among the best rows.
+func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string, byColumnsIsTime []bool, csOther []*blockResultColumn, rowIdx int, timestamp int64, tsnt *timeSortedNThreshold) {
 	// Construct partition key
 	b := shard.partitionKey[:0]
 	for _, c := range shard.partitionColumns {
@@ -312,6 +344,10 @@ func (shard *pipeTopkProcessorShard) addRow(br *blockResult, byColumns []string,
 		shard.stateSizeBudget += rs.rows[0].sizeBytes()
 		rs.rows[0] = r
 		heap.Fix(rs, 0)
+	}
+
+	if uint64(len(rs.rows)) == maxRows {
+		tsnt.updateThreshold(rs.rows[0].timestamp)
 	}
 }
 

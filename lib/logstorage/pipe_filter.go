@@ -86,9 +86,7 @@ func (pfp *pipeFilterProcessor) writeBlock(workerID uint, br *blockResult) {
 	shard := pfp.shards.Get(workerID)
 
 	bm := &shard.bm
-	bm.init(br.rowsLen)
-	bm.setBits()
-	pfp.pf.f.applyToBlockResult(br, bm)
+	applyFilterToBlockResult(pfp.pf.f, br, bm)
 	if bm.areAllBitsSet() {
 		// Fast path - the filter didn't filter out anything - send br to the next pipe as is.
 		pfp.ppNext.writeBlock(workerID, br)

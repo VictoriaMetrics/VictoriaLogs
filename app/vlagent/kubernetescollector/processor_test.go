@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/VictoriaMetrics/VictoriaLogs/lib/logstorage"
 )
@@ -128,6 +129,64 @@ func TestProcessor(t *testing.T) {
 		`{"_msg":"foobar","_stream":"{}","_time":"2025-10-16T15:37:36Z","level":"INFO","output_stream":"stderr","source_line":"serving.go:374","thread_id":"94"}`,
 	}
 	f(in, expectedContents)
+}
+
+func TestProcessorSetIdenticalTimestamps(t *testing.T) {
+	f := func(timestamps, timestampsExpected []int64) {
+		t.Helper()
+
+		storage := newTestLogRowsStorage()
+		proc := newLogFileProcessor(storage, nil)
+		for _, timestamp := range timestamps {
+			timeStr := time.Unix(0, timestamp).UTC().Format(time.RFC3339Nano)
+			line := fmt.Sprintf(`{"time":%q,"log":"foo","stream":"stderr"}`, timeStr)
+			proc.TryAddLine([]byte(line))
+		}
+
+		var resultsExpected []string
+		for _, timestamp := range timestampsExpected {
+			timeStr := time.Unix(0, timestamp).UTC().Format(time.RFC3339Nano)
+			result := fmt.Sprintf(`{"_msg":"foo","_stream":"{}","_time":%q,"output_stream":"stderr"}`, timeStr)
+			resultsExpected = append(resultsExpected, result)
+		}
+		expected := strings.Join(resultsExpected, "\n")
+		if err := storage.verify(expected); err != nil {
+			t.Fatalf("unexpected result: %s", err)
+		}
+	}
+
+	ts := time.Date(2026, 12, 9, 10, 0, 0, 5e8, time.UTC).UnixNano()
+	const ms = 1e6
+	const sec = 1e9
+
+	// Distinct increasing timestamps are kept as is
+	f([]int64{ts, ts + 1, ts + ms}, []int64{ts, ts + 1, ts + ms})
+
+	// Identical timestamps
+	f([]int64{ts, ts, ts}, []int64{ts, ts + 1, ts + 2})
+
+	// Many identical timestamps
+	var in, expected []int64
+	for n := range int64(100) {
+		in = append(in, ts)
+		expected = append(expected, ts+n)
+	}
+	f(in, expected)
+
+	// Identical timestamps followed by the timestamp, which is smaller than the previous raised timestamp
+	f([]int64{ts, ts, ts, ts + 1}, []int64{ts, ts + 1, ts + 2, ts + 3})
+
+	// Identical timestamps followed by bigger timestamp
+	f([]int64{ts, ts, ts + ms}, []int64{ts, ts + 1, ts + ms})
+
+	// Timestamp shifted back in time by less than maxTimestampShift
+	f([]int64{ts, ts - ms + 1}, []int64{ts, ts + 1})
+
+	// Timestamp shifted back in time by maxTimestampShift
+	f([]int64{ts, ts - ms}, []int64{ts, ts - ms})
+
+	// Timestamp shifted back in time by a second
+	f([]int64{ts, ts - sec, ts - sec}, []int64{ts, ts - sec, ts - sec + 1})
 }
 
 func TestParseKlog(t *testing.T) {

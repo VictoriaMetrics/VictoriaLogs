@@ -90,7 +90,7 @@
       }
     ]
   },
-  "description": "Overview for cluster version of VictoriaLogs v1.29.0 or higher",
+  "description": "Overview for cluster version of VictoriaLogs v1.56.0 or higher",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 0,
@@ -1106,7 +1106,7 @@
         "type": "victoriametrics-metrics-datasource",
         "uid": "$DS_PROMETHEUS"
       },
-      "description": "Ingestion rate in number of log entries and bytes per second.\n\nNote: this panel excludes `type=\"internalinsert\"` (traffic via `/internal/insert`), since `/internal/*` APIs are used for internal (in-cluster) communication",
+      "description": "Ingestion rate in number of log entries and bytes per second.\n\nNote: this panel excludes `type=\"internalinsert\"` (traffic via `/internal/rpc/insert`), since `/internal/*` APIs are used for internal (in-cluster) communication",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2449,7 +2449,7 @@
         "type": "victoriametrics-metrics-datasource",
         "uid": "$DS_PROMETHEUS"
       },
-      "description": "Helps troubleshoot high CPU usage or throttling:\n\n- waiting: The percentage of time at least one task in the VictoriaLogs process was ready to run (runnable) but couldn't get scheduled on the CPU.\n- stalled: The percentage of time all tasks in the process (except idle ones) were unable to get CPU time — a full CPU stall.\n\nIf there's a CPU burst, it's normal to see waiting or stalled > 1%. It only becomes a concern if it consistently climbs above 5–10% and aligns with latency spikes or GC slowdowns.",
+      "description": "Helps troubleshoot high CPU usage or throttling:\n\n- waiting: The percentage of time at least one task in the VictoriaLogs process was ready to run (runnable) but couldn't get scheduled on the CPU.\n- stalled: The percentage of time all tasks in the process (except idle ones) were unable to get CPU time — a full CPU stall.\n\nIf there's a CPU burst, it's normal to see waiting or stalled > 1%. It only becomes a concern if it consistently climbs above 5–10% and aligns with latency spikes or GC slowdowns.\n\n- throttled: The time per second the container (cgroup) was throttled by the [cgroup CPU controller](https://docs.kernel.org/admin-guide/cgroup-v2.html#cpu-interface-files) because it used up its CPU quota. It is summed over CPUs, so it may exceed 100%. If it stays above zero, consider increasing the CPU limit.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -2586,9 +2586,24 @@
           "legendFormat": "{{job}}: stalled",
           "range": true,
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "victoriametrics-metrics-datasource",
+            "uid": "$DS_PROMETHEUS"
+          },
+          "editorMode": "code",
+          "expr": "max(rate(process_cgroup_cpu_throttled_seconds_total{job=~\"$job_cluster\"}[$__rate_interval])) by (job)",
+          "format": "time_series",
+          "hide": false,
+          "interval": "",
+          "intervalFactor": 2,
+          "legendFormat": "{{job}}: throttled",
+          "range": true,
+          "refId": "C"
         }
       ],
-      "title": "CPU pressure",
+      "title": "CPU pressure and throttling",
       "type": "timeseries"
     },
     {
@@ -3928,12 +3943,135 @@
       "type": "timeseries"
     },
     {
+      "datasource": {
+        "type": "victoriametrics-metrics-datasource",
+        "uid": "$DS_PROMETHEUS"
+      },
+      "description": "The number of memory-mapped files and the `vm.max_map_count` limit set in the OS. VictoriaLogs crashes with the `cannot mmap` error when the number of memory-mapped files reaches the limit. A single query over a long time range may map many files at once.\n\nIncrease `/proc/sys/vm/max_map_count` before the number gets close to the limit. The `vm_max_map_count` metric is exposed only on Linux.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "axisBorderShow": false,
+            "axisCenteredZero": false,
+            "axisColorMode": "text",
+            "axisLabel": "",
+            "axisPlacement": "auto",
+            "barAlignment": 0,
+            "barWidthFactor": 0.6,
+            "drawStyle": "line",
+            "fillOpacity": 0,
+            "gradientMode": "none",
+            "hideFrom": {
+              "legend": false,
+              "tooltip": false,
+              "viz": false
+            },
+            "insertNulls": false,
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "pointSize": 5,
+            "scaleDistribution": {
+              "type": "linear"
+            },
+            "showPoints": "never",
+            "showValues": false,
+            "spanNulls": false,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            },
+            "thresholdsStyle": {
+              "mode": "off"
+            }
+          },
+          "links": [],
+          "mappings": [],
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": 0
+              }
+            ]
+          },
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 107
+      },
+      "id": 223,
+      "options": {
+        "legend": {
+          "calcs": [
+            "mean",
+            "lastNotNull",
+            "max"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "sortBy": "Max",
+          "sortDesc": true
+        },
+        "tooltip": {
+          "hideZeros": false,
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "pluginVersion": "12.3.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "victoriametrics-metrics-datasource",
+            "uid": "$DS_PROMETHEUS"
+          },
+          "editorMode": "code",
+          "expr": "max(max_over_time(vm_mmapped_files{job=~\"$job_cluster\", instance=~\"$instance_storage\"}[$__rate_interval])) by (job)",
+          "format": "time_series",
+          "hide": false,
+          "interval": "",
+          "intervalFactor": 2,
+          "legendFormat": "{{job}}",
+          "range": true,
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "victoriametrics-metrics-datasource",
+            "uid": "$DS_PROMETHEUS"
+          },
+          "editorMode": "code",
+          "expr": "min(vm_max_map_count{job=~\"$job_cluster\", instance=~\"$instance_storage\"})",
+          "format": "time_series",
+          "hide": false,
+          "interval": "",
+          "intervalFactor": 2,
+          "legendFormat": "max",
+          "range": true,
+          "refId": "B"
+        }
+      ],
+      "title": "Memory-mapped files ($instance)",
+      "type": "timeseries"
+    },
+    {
       "collapsed": true,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 107
+        "y": 115
       },
       "id": 218,
       "panels": [
@@ -4008,7 +4146,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 108
+            "y": 116
           },
           "id": 62,
           "options": {
@@ -4116,7 +4254,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 108
+            "y": 116
           },
           "id": 71,
           "options": {
@@ -4253,7 +4391,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 116
+            "y": 124
           },
           "id": 70,
           "options": {
@@ -4382,7 +4520,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 116
+            "y": 124
           },
           "id": 26,
           "options": {
@@ -4489,7 +4627,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 124
+            "y": 132
           },
           "id": 159,
           "options": {
@@ -4538,7 +4676,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 108
+        "y": 116
       },
       "id": 89,
       "panels": [
@@ -4613,7 +4751,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 191
+            "y": 199
           },
           "id": 117,
           "options": {
@@ -4753,7 +4891,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 191
+            "y": 199
           },
           "id": 213,
           "options": {
@@ -4893,7 +5031,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 199
+            "y": 207
           },
           "id": 220,
           "options": {
@@ -5045,7 +5183,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 199
+            "y": 207
           },
           "id": 209,
           "options": {
@@ -5177,7 +5315,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 207
+            "y": 215
           },
           "id": 221,
           "options": {
@@ -5310,7 +5448,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 207
+            "y": 215
           },
           "id": 129,
           "options": {
@@ -5443,7 +5581,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 215
+            "y": 223
           },
           "id": 101,
           "options": {
@@ -5590,7 +5728,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 215
+            "y": 223
           },
           "id": 102,
           "options": {
@@ -5735,7 +5873,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 223
+            "y": 231
           },
           "id": 100,
           "options": {
@@ -5845,7 +5983,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 223
+            "y": 231
           },
           "id": 202,
           "options": {
@@ -5956,7 +6094,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 231
+            "y": 239
           },
           "id": 112,
           "options": {
@@ -6080,7 +6218,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 231
+            "y": 239
           },
           "id": 98,
           "options": {
@@ -6212,7 +6350,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 239
+            "y": 247
           },
           "id": 118,
           "options": {
@@ -6325,7 +6463,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 239
+            "y": 247
           },
           "id": 103,
           "options": {
@@ -6458,7 +6596,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 247
+            "y": 255
           },
           "id": 104,
           "options": {
@@ -6488,7 +6626,7 @@
                 "uid": "$DS_PROMETHEUS"
               },
               "editorMode": "code",
-              "expr": "sum(rate(vl_http_requests_total{job=~\"$job_cluster\", instance=~\"$instance_storage\",path=~\"^/(internal/)?select.*\"}[$__rate_interval])) by (path)",
+              "expr": "sum(rate(vl_http_requests_total{job=~\"$job_cluster\", instance=~\"$instance_storage\",path=~\"^/(internal/(rpc/)?)?select.*\"}[$__rate_interval])) by (path)",
               "format": "time_series",
               "interval": "",
               "intervalFactor": 1,
@@ -6569,7 +6707,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 247
+            "y": 255
           },
           "id": 93,
           "options": {
@@ -6700,7 +6838,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 255
+            "y": 263
           },
           "id": 200,
           "options": {
@@ -6809,7 +6947,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 255
+            "y": 263
           },
           "id": 95,
           "options": {
@@ -6880,7 +7018,7 @@
             "h": 8,
             "w": 3,
             "x": 0,
-            "y": 263
+            "y": 271
           },
           "id": 90,
           "maxDataPoints": 100,
@@ -6990,7 +7128,7 @@
             "h": 8,
             "w": 9,
             "x": 3,
-            "y": 263
+            "y": 271
           },
           "id": 91,
           "options": {
@@ -7100,7 +7238,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 263
+            "y": 271
           },
           "id": 94,
           "options": {
@@ -7207,7 +7345,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 271
+            "y": 279
           },
           "id": 222,
           "options": {
@@ -7259,7 +7397,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 109
+        "y": 117
       },
       "id": 109,
       "panels": [
@@ -7333,7 +7471,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 592
+            "y": 600
           },
           "id": 206,
           "options": {
@@ -7467,7 +7605,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 592
+            "y": 600
           },
           "id": 214,
           "options": {
@@ -7607,7 +7745,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 600
+            "y": 608
           },
           "id": 211,
           "options": {
@@ -7766,7 +7904,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 600
+            "y": 608
           },
           "id": 127,
           "options": {
@@ -7897,7 +8035,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 608
+            "y": 616
           },
           "id": 130,
           "options": {
@@ -8045,7 +8183,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 608
+            "y": 616
           },
           "id": 113,
           "options": {
@@ -8169,7 +8307,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 616
+            "y": 624
           },
           "id": 207,
           "options": {
@@ -8291,7 +8429,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 616
+            "y": 624
           },
           "id": 203,
           "options": {
@@ -8395,7 +8533,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 624
+            "y": 632
           },
           "id": 114,
           "options": {
@@ -8540,7 +8678,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 624
+            "y": 632
           },
           "id": 119,
           "options": {
@@ -8650,7 +8788,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 632
+            "y": 640
           },
           "id": 120,
           "options": {
@@ -8761,7 +8899,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 632
+            "y": 640
           },
           "id": 121,
           "options": {
@@ -8812,7 +8950,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 110
+        "y": 118
       },
       "id": 122,
       "panels": [
@@ -8886,7 +9024,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 641
+            "y": 649
           },
           "id": 216,
           "options": {
@@ -9020,7 +9158,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 641
+            "y": 649
           },
           "id": 215,
           "options": {
@@ -9158,7 +9296,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 649
+            "y": 657
           },
           "id": 212,
           "options": {
@@ -9319,7 +9457,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 649
+            "y": 657
           },
           "id": 126,
           "options": {
@@ -9450,7 +9588,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 657
+            "y": 665
           },
           "id": 125,
           "options": {
@@ -9560,7 +9698,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 657
+            "y": 665
           },
           "id": 204,
           "options": {
@@ -9679,7 +9817,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 665
+            "y": 673
           },
           "id": 208,
           "options": {
@@ -9791,7 +9929,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 665
+            "y": 673
           },
           "id": 133,
           "options": {
@@ -9842,7 +9980,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 111
+        "y": 119
       },
       "id": 151,
       "panels": [
@@ -9915,7 +10053,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 1042
+            "y": 1050
           },
           "id": 152,
           "options": {
@@ -10026,7 +10164,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 1042
+            "y": 1050
           },
           "id": 150,
           "options": {
@@ -10137,7 +10275,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 1050
+            "y": 1058
           },
           "id": 153,
           "options": {
@@ -10248,7 +10386,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 1050
+            "y": 1058
           },
           "id": 154,
           "options": {
@@ -10359,7 +10497,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 1058
+            "y": 1066
           },
           "id": 155,
           "options": {
@@ -10470,7 +10608,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 1058
+            "y": 1066
           },
           "id": 156,
           "options": {
@@ -10581,7 +10719,7 @@
             "h": 8,
             "w": 12,
             "x": 0,
-            "y": 1066
+            "y": 1074
           },
           "id": 157,
           "options": {
@@ -10692,7 +10830,7 @@
             "h": 8,
             "w": 12,
             "x": 12,
-            "y": 1066
+            "y": 1074
           },
           "id": 158,
           "options": {
@@ -10824,6 +10962,7 @@
         "type": "query"
       },
       {
+        "allValue": ".*",
         "current": {},
         "datasource": {
           "type": "victoriametrics-metrics-datasource",
@@ -10870,7 +11009,7 @@
           "query": "label_values(vl_merges_total{instance=~\"$instance\"},instance)",
           "refId": "VariableQueryEditor-VariableQuery"
         },
-        "refresh": 1,
+        "refresh": 2,
         "regex": "",
         "type": "query"
       },
@@ -10892,7 +11031,7 @@
           "query": "label_values(vlinsert_backend_conn_bytes_read_total{instance=~\"$instance\"},instance)",
           "refId": "VariableQueryEditor-VariableQuery"
         },
-        "refresh": 1,
+        "refresh": 2,
         "regex": "",
         "type": "query"
       },
@@ -10915,7 +11054,7 @@
           "query": "label_values(vlselect_backend_conn_reads_total{instance=~\"$instance\"},instance)",
           "refId": "VariableQueryEditor-VariableQuery"
         },
-        "refresh": 1,
+        "refresh": 2,
         "regex": "",
         "type": "query"
       }
@@ -10929,7 +11068,7 @@
   "timezone": "",
   "title": "VictoriaLogs - cluster (VM)",
   "uid": "XqCOFEX4z_vm",
-  "version": 7,
+  "version": 8,
   "weekStart": "",
   "id": null
 }

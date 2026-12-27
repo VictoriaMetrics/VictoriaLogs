@@ -1,4 +1,4 @@
-import { FC, useEffect, useMemo, useRef, useCallback, useState, Fragment } from "preact/compat";
+import { FC, useEffect, useMemo, useRef, useCallback, useState } from "preact/compat";
 import { useFilterSidebarSticky } from "./hooks/useFilterSidebarSticky";
 import LineLoader from "../Main/LineLoader/LineLoader";
 import FilterSidebarField from "./FilterSidebarField/FilterSidebarField";
@@ -78,32 +78,14 @@ const FilterSidebar: FC<Props> = ({
   const isSearchRequired = isStreamsLimitExceeded || (isServerSearch && !search.trim());
   const showInputSearch = isServerSearch || allFields.length > SIDEBAR_SEARCH_THRESHOLD.field || search.length > 0;
 
-  const selectedFilters = useMemo(() => {
-    return new Set(extraFilters.filter(isStreamFilter).map(filter => filter.field));
-  }, [extraFilters]);
-
   const fields = useMemo(() => {
-    if (isSearchRequired) {
-      return search.trim()
-        ? []
-        : sortSidebarItems(
-          allFields.filter(f => selectedFilters.has(f.value)),
-          DEFAULT_FILTER_SIDEBAR_SORT,
-          selectedFilters,
-        );
-    }
+    const targetFields = isServerSearch && search.trim() ? streamFieldNames : allFields;
+    const sortedValues = sortSidebarItems(targetFields, DEFAULT_FILTER_SIDEBAR_SORT);
+    return isServerSearch ? sortedValues : filterSidebarItemsBySearch(sortedValues, search);
+  }, [allFields, streamFieldNames, search, isServerSearch]);
 
-    if (isServerSearch) {
-      return sortSidebarItems(streamFieldNames, DEFAULT_FILTER_SIDEBAR_SORT, selectedFilters);
-    }
-
-    const sorted = sortSidebarItems(allFields, DEFAULT_FILTER_SIDEBAR_SORT, selectedFilters);
-    return filterSidebarItemsBySearch(sorted, search);
-  }, [allFields, streamFieldNames, search, isServerSearch, isSearchRequired, selectedFilters]);
-
-  const firstAvailableIndex = fields.findIndex(f => !selectedFilters.has(f.value));
-  const selectedCount = firstAvailableIndex === -1 ? fields.length : firstAvailableIndex;
-  const availableCount = fields.length - selectedCount;
+  const visibleFields = fields.slice(0, SIDEBAR_ITEMS_LIMIT);
+  const isFieldsTruncated = visibleFields.length < fields.length;
 
   const handleSearchKeyDown = (event: TextFieldKeyboardEvent) => {
     if (event.key === "Escape") setSearch("");
@@ -147,7 +129,7 @@ const FilterSidebar: FC<Props> = ({
 
   useEffect(() => {
     const filter = search.trim();
-    if (!isServerSearch || !filter) return;
+    if (!isServerSearch) return;
 
     debouncedSearchStreams(filter);
 
@@ -203,32 +185,23 @@ const FilterSidebar: FC<Props> = ({
       />
 
       <FilterSidebarAlert
-        isVisible={isReady && isSearchRequired}
+        isVisible={isReady && isFieldsTruncated}
         variant="warning"
-        title={`More than ${formatNumber(SIDEBAR_ITEMS_LIMIT)} fields found`}
-        message="Start typing to narrow the search."
+        title={`Showing the first ${formatNumber(SIDEBAR_ITEMS_LIMIT)} of ${fields.length} fields`}
+        message="Search to narrow the results."
       />
 
       <div className="vm-filter-sidebar-list">
-        {fields.map((field, index) => (
-          <Fragment key={field.value}>
-            {index === 0 && selectedCount > 0 && (
-              <p className="vm-filter-sidebar-list__title">Selected ({selectedCount})</p>
-            )}
-
-            {index === firstAvailableIndex && (
-              <p className="vm-filter-sidebar-list__title">Available ({availableCount})</p>
-            )}
-
-            <FilterSidebarField
-              query={query}
-              field={field}
-              extraFilters={extraFilters}
-              onAddFilter={onAddFilter}
-              onRemoveByValue={onRemoveByValue}
-              onReplaceFiltersByField={onReplaceFiltersByField}
-            />
-          </Fragment>
+        {visibleFields.map((field) => (
+          <FilterSidebarField
+            key={field.value}
+            query={query}
+            field={field}
+            extraFilters={extraFilters}
+            onAddFilter={onAddFilter}
+            onRemoveByValue={onRemoveByValue}
+            onReplaceFiltersByField={onReplaceFiltersByField}
+          />
         ))}
       </div>
 
