@@ -2004,6 +2004,9 @@ func parseQueryOptions(dstOpts *queryOptions, lex *lexer) error {
 			if !ok {
 				return fmt.Errorf("cannot parse 'concurrency=%q' option as unsigned integer", v)
 			}
+			if n > math.MaxInt {
+				return fmt.Errorf("'concurrency' value cannot be bigger than %d; got %d", math.MaxInt, n)
+			}
 			dstOpts.concurrency = uint(n)
 			dstOpts.needPrint = true
 		case "parallel_readers":
@@ -2014,6 +2017,9 @@ func parseQueryOptions(dstOpts *queryOptions, lex *lexer) error {
 			n, ok := tryParseUint64(v)
 			if !ok {
 				return fmt.Errorf("cannot parse 'parallel_readers=%q' option as unsigned integer", v)
+			}
+			if n > math.MaxInt {
+				return fmt.Errorf("'parallel_readers' value cannot be bigger than %d; got %d", math.MaxInt, n)
 			}
 			dstOpts.parallelReaders = uint(n)
 			dstOpts.needPrint = true

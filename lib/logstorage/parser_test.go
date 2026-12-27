@@ -3640,6 +3640,10 @@ func TestParseQuery_Failure(t *testing.T) {
 	f(`options(ignore_global_time_filter=123)`)
 	f(`options(allow_partial_response=123)`)
 
+	// too big option values, which do not fit int
+	f(`options(concurrency=9223372036854775808) *`)
+	f(`options(parallel_readers=9223372036854775808) *`)
+
 	// valid options, but missing query filter
 	f(`options(concurrency=12)`)
 	f(`options(concurrency=12) | count()`)
