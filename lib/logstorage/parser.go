@@ -2012,7 +2012,7 @@ func parseQueryOptions(dstOpts *queryOptions, lex *lexer) error {
 			if !ok {
 				return fmt.Errorf("cannot parse 'concurrency=%q' option as unsigned integer", v)
 			}
-			dstOpts.concurrency = uint(n)
+			dstOpts.concurrency = uint(min(n, math.MaxUint))
 			dstOpts.needPrint = true
 		case "parallel_readers":
 			v, err := lex.nextCompoundToken()
@@ -2023,7 +2023,7 @@ func parseQueryOptions(dstOpts *queryOptions, lex *lexer) error {
 			if !ok {
 				return fmt.Errorf("cannot parse 'parallel_readers=%q' option as unsigned integer", v)
 			}
-			dstOpts.parallelReaders = uint(n)
+			dstOpts.parallelReaders = uint(min(n, math.MaxUint))
 			dstOpts.needPrint = true
 		case "ignore_global_time_filter":
 			v, err := lex.nextCompoundToken()

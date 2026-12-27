@@ -23,7 +23,7 @@ according to the following docs:
 
 ## tip
 
-* BUGFIX: fix a panic with `makeslice: len out of range` when [`options(concurrency=...)`](https://docs.victoriametrics.com/victorialogs/logsql/#query-options) or `parallel_readers` is set to a value that does not fit into a signed 64-bit integer, such as `9223372036854775808`. See [#2074](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2074).
+* BUGFIX: fix a panic with `makeslice: len out of range` when [`options(concurrency=...)`](https://docs.victoriametrics.com/victorialogs/logsql/#query-options) is set to a value that does not fit into a signed 64-bit integer, such as `9223372036854775808`. Such `concurrency` values and too big `parallel_readers` values are now limited to the maximum supported number of parallel readers instead of being silently ignored or truncated. See [#2074](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2074).
 
 ## [v1.57.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.57.0)
 
