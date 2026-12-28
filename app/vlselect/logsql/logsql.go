@@ -193,6 +193,10 @@ func ProcessFacetsRequest(ctx context.Context, w http.ResponseWriter, r *http.Re
 		httpserver.Errorf(w, r, "cannot execute query [%s]: %s", ca.q, err)
 		return
 	}
+	if ctx.Err() != nil {
+		// The query is interrupted. The caller returns the error to the client.
+		return
+	}
 
 	// Write response header
 	h := w.Header()
@@ -299,6 +303,10 @@ func ProcessHitsRequest(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	startTime := time.Now()
 	if err := vlstorage.RunQuery(qctx, writeBlock); err != nil {
 		httpserver.Errorf(w, r, "cannot execute query [%s]: %s", ca.q, err)
+		return
+	}
+	if ctx.Err() != nil {
+		// The query is interrupted. The caller returns the error to the client.
 		return
 	}
 
@@ -444,6 +452,10 @@ func ProcessFieldNamesRequest(ctx context.Context, w http.ResponseWriter, r *htt
 		httpserver.Errorf(w, r, "cannot obtain field names with filter=%q: %s", filter, err)
 		return
 	}
+	if ctx.Err() != nil {
+		// The query is interrupted. The caller returns the error to the client.
+		return
+	}
 
 	// Write response headers
 	h := w.Header()
@@ -492,6 +504,10 @@ func ProcessFieldValuesRequest(ctx context.Context, w http.ResponseWriter, r *ht
 		httpserver.Errorf(w, r, "cannot obtain values for field %q with filter %q: %s", fieldName, filter, err)
 		return
 	}
+	if ctx.Err() != nil {
+		// The query is interrupted. The caller returns the error to the client.
+		return
+	}
 
 	// Write response headers
 	h := w.Header()
@@ -524,6 +540,10 @@ func ProcessStreamFieldNamesRequest(ctx context.Context, w http.ResponseWriter, 
 	names, err := vlstorage.GetStreamFieldNames(qctx, filter)
 	if err != nil {
 		httpserver.Errorf(w, r, "cannot obtain stream field names with filter %q: %s", filter, err)
+		return
+	}
+	if ctx.Err() != nil {
+		// The query is interrupted. The caller returns the error to the client.
 		return
 	}
 
@@ -574,6 +594,10 @@ func ProcessStreamFieldValuesRequest(ctx context.Context, w http.ResponseWriter,
 		httpserver.Errorf(w, r, "cannot obtain stream field values for field %q with filter %q: %s", fieldName, filter, err)
 		return
 	}
+	if ctx.Err() != nil {
+		// The query is interrupted. The caller returns the error to the client.
+		return
+	}
 
 	// Write response headers
 	h := w.Header()
@@ -612,6 +636,10 @@ func ProcessStreamIDsRequest(ctx context.Context, w http.ResponseWriter, r *http
 		httpserver.Errorf(w, r, "cannot obtain stream_ids: %s", err)
 		return
 	}
+	if ctx.Err() != nil {
+		// The query is interrupted. The caller returns the error to the client.
+		return
+	}
 
 	// Write response headers
 	h := w.Header()
@@ -648,6 +676,10 @@ func ProcessStreamsRequest(ctx context.Context, w http.ResponseWriter, r *http.R
 	streams, err := vlstorage.GetStreams(qctx, uint64(limit))
 	if err != nil {
 		httpserver.Errorf(w, r, "cannot obtain streams: %s", err)
+		return
+	}
+	if ctx.Err() != nil {
+		// The query is interrupted. The caller returns the error to the client.
 		return
 	}
 
@@ -1092,6 +1124,10 @@ func ProcessStatsQueryRangeRequest(ctx context.Context, w http.ResponseWriter, r
 		sendPrometheusError(w, r, err)
 		return
 	}
+	if ctx.Err() != nil {
+		// The query is interrupted. The caller returns the error to the client.
+		return
+	}
 
 	// Sort the collected stats by _time
 	rows := make([]*statsSeries, 0, len(m))
@@ -1228,6 +1264,10 @@ func ProcessStatsQueryRequest(ctx context.Context, w http.ResponseWriter, r *htt
 		sendPrometheusError(w, r, err)
 		return
 	}
+	if ctx.Err() != nil {
+		// The query is interrupted. The caller returns the error to the client.
+		return
+	}
 
 	// Write response headers
 	h := w.Header()
@@ -1337,6 +1377,10 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 				httpserver.Errorf(w, r, "cannot obtain field names for returning query results in csv format: %s", err)
 				return
 			}
+			if ctx.Err() != nil {
+				// The query is interrupted. The caller returns the error to the client.
+				return
+			}
 			if len(fieldNames) == 0 {
 				writeResponseHeadersOnce()
 				return
@@ -1400,6 +1444,10 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 	// Execute the query
 	if err := vlstorage.RunQuery(qctx, writeBlock); err != nil {
 		httpserver.Errorf(w, r, "cannot execute query [%s]: %s", ca.q, err)
+		return
+	}
+	if ctx.Err() != nil {
+		// The query is interrupted. The caller returns the error to the client.
 		return
 	}
 
@@ -1497,6 +1545,10 @@ func ProcessTenantIDsRequest(ctx context.Context, w http.ResponseWriter, r *http
 	tenantIDs, err := vlstorage.GetTenantIDs(ctx, start, end)
 	if err != nil {
 		httpserver.Errorf(w, r, "cannot obtain tenantIDs: %s", err)
+		return
+	}
+	if ctx.Err() != nil {
+		// The query is interrupted. The caller returns the error to the client.
 		return
 	}
 
