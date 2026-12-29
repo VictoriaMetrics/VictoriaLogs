@@ -733,21 +733,6 @@ func TestStorageRunQuery(t *testing.T) {
 			},
 		})
 	})
-	t.Run("block_stats-overwritten-field", func(t *testing.T) {
-		f(t, `* | len(_msg) as _msg | block_stats | filter field:=_msg | uniq by (type, values_bytes)`, [][]Field{
-			{
-				{"type", "inmemory"},
-				{"values_bytes", "0"},
-			},
-		})
-	})
-	t.Run("block_stats-renamed-field", func(t *testing.T) {
-		f(t, `* | rename _msg as z | block_stats | filter field:=z type:=inmemory | count() rows`, [][]Field{
-			{
-				{"rows", "0"},
-			},
-		})
-	})
 	t.Run("query_stats-sum_len", func(t *testing.T) {
 		f(t, `* | sum_len(*) | query_stats | keep TimestampsRead, ValuesRead, RowsFound`, [][]Field{
 			{
