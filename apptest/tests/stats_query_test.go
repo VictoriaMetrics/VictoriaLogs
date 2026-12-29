@@ -25,7 +25,7 @@ func TestVlclusterStatsQuery_Success(t *testing.T) {
 	testStatsQuery_Success(t, sut)
 }
 
-func testStatsQuery_Success(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testStatsQuery_Success(t *testing.T, sut *apptest.Vlinstance) {
 	// The {app="a"} and {app="b"} streams are stored at distinct storage nodes in cluster.
 	records := []string{
 		`{"_msg":"a","_time":"2025-01-01T00:00:00Z","app":"a","x":"1"}`,
@@ -99,7 +99,7 @@ func TestVlclusterStatsQueryRateWithTimeBucket(t *testing.T) {
 	testStatsQueryRateWithTimeBucket(t, sut)
 }
 
-func testStatsQueryRateWithTimeBucket(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testStatsQueryRateWithTimeBucket(t *testing.T, sut *apptest.Vlinstance) {
 	records := []string{
 		`{"_msg":"a","_time":"2025-01-01T00:00:00Z","status":"400","bytes":400}`,
 		`{"_msg":"b","_time":"2025-01-01T00:00:01Z","status":"400","bytes":400}`,
@@ -141,7 +141,7 @@ func TestVlclusterStatsQuery_Failure(t *testing.T) {
 	testStatsQuery_Failure(t, sut)
 }
 
-func testStatsQuery_Failure(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testStatsQuery_Failure(t *testing.T, sut *apptest.Vlinstance) {
 	records := []string{
 		`{"_msg":"a","_time":"2025-01-01T00:00:00Z","x":"1"}`,
 		`{"_msg":"b","_time":"2025-01-01T00:00:01Z","x":"5"}`,
@@ -184,7 +184,7 @@ func TestVlclusterStatsQueryHistogram(t *testing.T) {
 	testStatsQueryHistogram(t, sut)
 }
 
-func testStatsQueryHistogram(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testStatsQueryHistogram(t *testing.T, sut *apptest.Vlinstance) {
 	// The {app="a"} and {app="b"} streams are stored at distinct storage nodes in cluster.
 	records := []string{
 		`{"_time":"2025-01-01T00:00:01Z","size":1,"x":"a","app":"a"}`,
@@ -247,7 +247,7 @@ func TestVlclusterStatsQueryRelativeTime(t *testing.T) {
 	testStatsQueryRelativeTime(t, sut)
 }
 
-func testStatsQueryRelativeTime(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testStatsQueryRelativeTime(t *testing.T, sut *apptest.Vlinstance) {
 	records := []string{
 		`{"app":"foo","ts":"2026-03-27T11:54:59.999999999Z","msg":"11:54:59.999999999"}`,
 		`{"app":"foo","ts":"2026-03-27T11:55:00.000000000Z","msg":"11:55:00.000000000"}`,

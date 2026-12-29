@@ -28,7 +28,7 @@ func TestVlclusterLiveTailing_Success(t *testing.T) {
 	testLiveTailing_Success(t, sut)
 }
 
-func testLiveTailing_Success(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testLiveTailing_Success(t *testing.T, sut *apptest.Vlinstance) {
 	// ingest returns the live tailing line for the ingested log
 	ingest := func(msg string) string {
 		t.Helper()
@@ -85,7 +85,7 @@ func TestVlclusterLiveTailing_TooManyLogs(t *testing.T) {
 	testLiveTailing_TooManyLogs(t, sut)
 }
 
-func testLiveTailing_TooManyLogs(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testLiveTailing_TooManyLogs(t *testing.T, sut *apptest.Vlinstance) {
 	// live tailing can select up to 10000 logs per query
 	ts := time.Now().UTC().Format(time.RFC3339Nano)
 	records := make([]string, 10_001)

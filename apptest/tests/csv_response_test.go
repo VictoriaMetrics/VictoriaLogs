@@ -24,7 +24,7 @@ func TestVlclusterQueryCSVResponse(t *testing.T) {
 	testQueryCSVResponse(t, sut)
 }
 
-func testQueryCSVResponse(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testQueryCSVResponse(t *testing.T, sut *apptest.Vlinstance) {
 	ingestRecords := []string{
 		`{"_msg":"case 1\",2","_time": "2025-06-05T14:30:19.088007Z", "host": {"name": "foobar","os": {"version": "1.2.3"}}}`,
 		`{"_msg":"case 2","_time": "2025-06-06T14:30:19.088007Z", "tags": ["foo", "bar"], "offset": 12345, "is_error": false}`,

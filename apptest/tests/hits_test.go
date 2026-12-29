@@ -24,7 +24,7 @@ func TestVlclusterHits(t *testing.T) {
 	testHits(t, sut)
 }
 
-func testHits(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testHits(t *testing.T, sut *apptest.Vlinstance) {
 	// Test https://github.com/VictoriaMetrics/VictoriaLogs/issues/1278
 	records := []string{
 		`{"_time":"2026-03-27T11:54:59Z","hits":"foo"}`,

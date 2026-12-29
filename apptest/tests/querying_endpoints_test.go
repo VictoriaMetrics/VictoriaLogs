@@ -24,7 +24,7 @@ func TestVlclusterFacetsResponse(t *testing.T) {
 	testFacetsResponse(t, sut)
 }
 
-func testFacetsResponse(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testFacetsResponse(t *testing.T, sut *apptest.Vlinstance) {
 	ingestRecords := []string{
 		`{"_msg":"abc","x":"y","_time":"2025-01-01T01:00:00Z"}`,
 		`{"_msg":"def","x":"y","_time":"2025-01-01T01:00:00Z"}`,
@@ -62,7 +62,7 @@ func TestVlclusterFieldNamesResponse(t *testing.T) {
 	testFieldNamesResponse(t, sut)
 }
 
-func testFieldNamesResponse(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testFieldNamesResponse(t *testing.T, sut *apptest.Vlinstance) {
 	ingestRecords := []string{
 		`{"_time":"2025-06-05T14:30:19.088007Z","foo":"bar","x":"y"}`,
 		`{"_time":"2025-06-06T14:30:19.088007Z","foo":"bar","x":"z"}`,
@@ -132,7 +132,7 @@ func TestVlclusterFieldValuesResponse(t *testing.T) {
 	testFieldValuesResponse(t, sut)
 }
 
-func testFieldValuesResponse(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testFieldValuesResponse(t *testing.T, sut *apptest.Vlinstance) {
 	ingestRecords := []string{
 		`{"_time":"2025-06-05T14:30:19.088007Z","foo":"bar","x":"y"}`,
 		`{"_time":"2025-06-06T14:30:19.088007Z","foo":"bar","x":"z"}`,
@@ -221,7 +221,7 @@ func TestVlclusterStreamFieldNamesResponse(t *testing.T) {
 	testStreamFieldNamesResponse(t, sut)
 }
 
-func testStreamFieldNamesResponse(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testStreamFieldNamesResponse(t *testing.T, sut *apptest.Vlinstance) {
 	ingestRecords := []string{
 		`{"_time":"2025-06-05T14:30:19.088007Z","foo":"bar","x":"y"}`,
 		`{"_time":"2025-06-06T14:30:19.088007Z","foo":"bar","x":"z"}`,
@@ -293,7 +293,7 @@ func TestVlclusterStreamFieldValuesResponse(t *testing.T) {
 	testStreamFieldValuesResponse(t, sut)
 }
 
-func testStreamFieldValuesResponse(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testStreamFieldValuesResponse(t *testing.T, sut *apptest.Vlinstance) {
 	ingestRecords := []string{
 		`{"_time":"2025-06-05T14:30:19.088007Z","foo":"bar","x":"y"}`,
 		`{"_time":"2025-06-06T14:30:19.088007Z","foo":"bar","x":"z"}`,
@@ -370,7 +370,7 @@ func TestVlclusterStreamsResponse(t *testing.T) {
 	testStreamsResponse(t, sut)
 }
 
-func testStreamsResponse(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testStreamsResponse(t *testing.T, sut *apptest.Vlinstance) {
 	ingestRecords := []string{
 		`{"_time":"2025-06-05T14:30:19.088007Z","foo":"bar","x":"y"}`,
 		`{"_time":"2025-06-06T14:30:19.088007Z","foo":"bar","x":"z"}`,

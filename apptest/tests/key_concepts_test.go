@@ -29,7 +29,7 @@ func TestVlclusterKeyConcepts(t *testing.T) {
 }
 
 // testKeyConcepts verifies cases from https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model
-func testKeyConcepts(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testKeyConcepts(t *testing.T, sut *apptest.Vlinstance) {
 	type opts struct {
 		ingestRecords   []string
 		ingestQueryArgs apptest.IngestOpts

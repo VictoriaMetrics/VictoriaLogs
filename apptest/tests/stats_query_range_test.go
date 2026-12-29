@@ -25,7 +25,7 @@ func TestVlclusterStatsQueryRange_Success(t *testing.T) {
 	testStatsQueryRange_Success(t, sut)
 }
 
-func testStatsQueryRange_Success(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testStatsQueryRange_Success(t *testing.T, sut *apptest.Vlinstance) {
 	// The {app="a"} and {app="b"} streams are stored at distinct storage nodes in cluster.
 	records := []string{
 		`{"_msg":"a","_time":"2025-01-01T00:00:00Z","app":"a","x":"1"}`,
@@ -91,7 +91,7 @@ func TestVlclusterStatsQueryRangeRate(t *testing.T) {
 	testStatsQueryRangeRate(t, sut)
 }
 
-func testStatsQueryRangeRate(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testStatsQueryRangeRate(t *testing.T, sut *apptest.Vlinstance) {
 	records := []string{
 		`{"_msg":"a","_time":"2025-01-01T00:00:00Z","status":"400","bytes":400}`,
 		`{"_msg":"b","_time":"2025-01-01T00:00:01Z","status":"400","bytes":400}`,
@@ -140,7 +140,7 @@ func TestVlclusterStatsQueryRange_Failure(t *testing.T) {
 	testStatsQueryRange_Failure(t, sut)
 }
 
-func testStatsQueryRange_Failure(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testStatsQueryRange_Failure(t *testing.T, sut *apptest.Vlinstance) {
 	records := []string{
 		`{"_msg":"a","_time":"2025-01-01T00:00:00Z","x":"1"}`,
 		`{"_msg":"b","_time":"2025-01-01T00:00:01Z","x":"2"}`,
@@ -201,7 +201,7 @@ func TestVlclusterStatsQueryRangeTotalStatsBySubsetLabels(t *testing.T) {
 // which are a subset of labels from the preceding `stats` pipe.
 //
 // The test also verifies that `total_stats by (_time)` returns the same per-step total for every original series.
-func testStatsQueryRangeTotalStatsBySubsetLabels(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testStatsQueryRangeTotalStatsBySubsetLabels(t *testing.T, sut *apptest.Vlinstance) {
 	// The {app="a"} and {app="b"} streams are stored at distinct storage nodes in cluster.
 	records := []string{
 		`{"_msg":"a1","_time":"2025-01-01T00:00:10Z","service.name":"prefixA","app":"a"}`,
@@ -252,7 +252,7 @@ func TestVlclusterStatsQueryRangeHistogram(t *testing.T) {
 	testStatsQueryRangeHistogram(t, sut)
 }
 
-func testStatsQueryRangeHistogram(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testStatsQueryRangeHistogram(t *testing.T, sut *apptest.Vlinstance) {
 	// The {app="a"} and {app="b"} streams are stored at distinct storage nodes in cluster.
 	records := []string{
 		`{"_time":"2025-01-01T00:00:01Z","size":1,"x":"a","app":"a"}`,

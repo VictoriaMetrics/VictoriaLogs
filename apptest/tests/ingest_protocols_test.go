@@ -25,7 +25,7 @@ func TestVlclusterIngestionProtocols(t *testing.T) {
 	testIngestionProtocols(t, sut)
 }
 
-func testIngestionProtocols(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testIngestionProtocols(t *testing.T, sut *apptest.Vlinstance) {
 	type opts struct {
 		query        string
 		wantLogLines []string

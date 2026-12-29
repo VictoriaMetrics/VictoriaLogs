@@ -28,7 +28,7 @@ func TestVlclusterQueryLimit_Success(t *testing.T) {
 }
 
 // testQueryLimit_Success verifies that /select/logsql/query returns the logs selected by limit, offset and sort_direction query args.
-func testQueryLimit_Success(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testQueryLimit_Success(t *testing.T, sut *apptest.Vlinstance) {
 	// The logs are sorted by _time in ascending order. They span two days, which are stored in distinct partitions.
 	// The {x="a"} and {x="b"} streams are stored at distinct storage nodes in cluster.
 	records := []string{
@@ -101,7 +101,7 @@ func TestVlclusterQueryLimit_IdenticalTimestamps(t *testing.T) {
 
 // testQueryLimit_IdenticalTimestamps verifies that /select/logsql/query returns exactly limit logs
 // when the logs at the limit boundary share the same _time.
-func testQueryLimit_IdenticalTimestamps(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testQueryLimit_IdenticalTimestamps(t *testing.T, sut *apptest.Vlinstance) {
 	const (
 		oldest = "2025-01-01T01:00:00Z"
 		middle = "2025-01-01T02:00:00Z"
@@ -163,7 +163,7 @@ func TestVlclusterQueryLimit_Failure(t *testing.T) {
 }
 
 // testQueryLimit_Failure verifies that /select/logsql/query rejects invalid limit, offset and sort_direction query args.
-func testQueryLimit_Failure(t *testing.T, sut apptest.VictoriaLogsWriteQuerier) {
+func testQueryLimit_Failure(t *testing.T, sut *apptest.Vlinstance) {
 	f := func(opts apptest.QueryOpts) {
 		t.Helper()
 
