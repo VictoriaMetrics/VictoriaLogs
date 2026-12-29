@@ -262,7 +262,14 @@ func selectHandler(w http.ResponseWriter, r *http.Request, path string) bool {
 		httpserver.Errorf(w, r, "%s", err)
 		return true
 	}
-	ctxWithTimeout, cancel := context.WithTimeout(ctx, d)
+	// The query handlers send this error to the client when the query is interrupted because of the timeout.
+	timeoutErr := &httpserver.ErrorWithStatusCode{
+		Err: fmt.Errorf("the request couldn't be executed in %.3f seconds; possible solutions: "+
+			"to optimize the query according to https://docs.victoriametrics.com/victorialogs/logsql/#performance-tips; "+
+			"to increase -search.maxQueryDuration=%s; to pass bigger value to 'timeout' query arg", d.Seconds(), maxQueryDuration),
+		StatusCode: http.StatusServiceUnavailable,
+	}
+	ctxWithTimeout, cancel := context.WithTimeoutCause(ctx, d, timeoutErr)
 	defer cancel()
 
 	if !incRequestConcurrency(ctxWithTimeout, w, r) {
@@ -289,28 +296,7 @@ func selectHandler(w http.ResponseWriter, r *http.Request, path string) bool {
 		}
 	}
 
-	logRequestErrorIfNeeded(ctxWithTimeout, w, r, startTime)
 	return true
-}
-
-func logRequestErrorIfNeeded(ctx context.Context, w http.ResponseWriter, r *http.Request, startTime time.Time) {
-	err := ctx.Err()
-	switch err {
-	case nil:
-		// nothing to do
-	case context.Canceled:
-		// do not log canceled requests, since they are expected and legal.
-	case context.DeadlineExceeded:
-		err = &httpserver.ErrorWithStatusCode{
-			Err: fmt.Errorf("the request couldn't be executed in %.3f seconds; possible solutions: "+
-				"to optimize the query according to https://docs.victoriametrics.com/victorialogs/logsql/#performance-tips; "+
-				"to increase -search.maxQueryDuration=%s; to pass bigger value to 'timeout' query arg", time.Since(startTime).Seconds(), maxQueryDuration),
-			StatusCode: http.StatusServiceUnavailable,
-		}
-		httpserver.Errorf(w, r, "%s", err)
-	default:
-		httpserver.Errorf(w, r, "unexpected error: %s", err)
-	}
 }
 
 func incRequestConcurrency(ctx context.Context, w http.ResponseWriter, r *http.Request) bool {
