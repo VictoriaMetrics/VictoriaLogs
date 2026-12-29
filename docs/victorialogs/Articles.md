@@ -49,6 +49,7 @@ Integration and Data Collection:
 * [Easy Mode Monitoring and Logging with Shiftmon](https://www.wearedevelopers.com/en/videos/2114/easy-mode-monitoring-and-logging-with-shiftmon)
 * [Central logs and a cheap event store with VictoriaLogs](https://piwowarpawel.com/articles/victorialogs-logs-and-events/)
 * [VictoriaLogs for my homelab](https://blog.javapapo.com/posts/2026/09/13/)
+* [How to Export VulnCheck Canary Data to VictoriaLogs](https://www.vulncheck.com/blog/vlogs_tutorial)
 
 Grafana and Visualization:
 
