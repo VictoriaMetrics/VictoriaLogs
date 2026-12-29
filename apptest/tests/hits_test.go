@@ -6,22 +6,8 @@ import (
 	"github.com/VictoriaMetrics/VictoriaLogs/apptest"
 )
 
-func TestVlsingleHits(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testHits(t, sut)
-}
-
-func TestVlclusterHits(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testHits(t, sut)
+func TestHits(t *testing.T) {
+	testSingleAndCluster(t, testHits)
 }
 
 func testHits(t *testing.T, sut *apptest.Vlinstance) {

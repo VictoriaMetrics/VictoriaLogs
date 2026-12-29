@@ -7,22 +7,8 @@ import (
 	"github.com/VictoriaMetrics/VictoriaLogs/apptest"
 )
 
-func TestVlsingleStatsQueryRange_Success(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testStatsQueryRange_Success(t, sut)
-}
-
-func TestVlclusterStatsQueryRange_Success(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testStatsQueryRange_Success(t, sut)
+func TestStatsQueryRange_Success(t *testing.T) {
+	testSingleAndCluster(t, testStatsQueryRange_Success)
 }
 
 func testStatsQueryRange_Success(t *testing.T, sut *apptest.Vlinstance) {
@@ -73,22 +59,8 @@ func testStatsQueryRange_Success(t *testing.T, sut *apptest.Vlinstance) {
 	f(`* | stats by (x) count() q | last 1 by (q, x)`, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"q","x":"2"},"values":[[1735689600,"1"]]}]}}`)
 }
 
-func TestVlsingleStatsQueryRangeRate(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testStatsQueryRangeRate(t, sut)
-}
-
-func TestVlclusterStatsQueryRangeRate(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testStatsQueryRangeRate(t, sut)
+func TestStatsQueryRangeRate(t *testing.T) {
+	testSingleAndCluster(t, testStatsQueryRangeRate)
 }
 
 func testStatsQueryRangeRate(t *testing.T, sut *apptest.Vlinstance) {
@@ -122,22 +94,8 @@ func testStatsQueryRangeRate(t *testing.T, sut *apptest.Vlinstance) {
 	f(`status:400 | stats by (status) rate_sum(bytes) as bytes_rate`, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"bytes_rate","status":"400"},"values":[[1735689600,"400"],[1735689601,"400"],[1735689602,"400"]]}]}}`)
 }
 
-func TestVlsingleStatsQueryRange_Failure(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testStatsQueryRange_Failure(t, sut)
-}
-
-func TestVlclusterStatsQueryRange_Failure(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testStatsQueryRange_Failure(t, sut)
+func TestStatsQueryRange_Failure(t *testing.T) {
+	testSingleAndCluster(t, testStatsQueryRange_Failure)
 }
 
 func testStatsQueryRange_Failure(t *testing.T, sut *apptest.Vlinstance) {
@@ -179,22 +137,8 @@ func testStatsQueryRange_Failure(t *testing.T, sut *apptest.Vlinstance) {
 	f(`* | stats count() q | offset 10`, "5m")
 }
 
-func TestVlsingleStatsQueryRangeTotalStatsBySubsetLabels(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testStatsQueryRangeTotalStatsBySubsetLabels(t, sut)
-}
-
-func TestVlclusterStatsQueryRangeTotalStatsBySubsetLabels(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testStatsQueryRangeTotalStatsBySubsetLabels(t, sut)
+func TestStatsQueryRangeTotalStatsBySubsetLabels(t *testing.T) {
+	testSingleAndCluster(t, testStatsQueryRangeTotalStatsBySubsetLabels)
 }
 
 // Verifies that `/select/logsql/stats_query_range` allows `total_stats` with `by (...)` fields,
@@ -234,22 +178,8 @@ func testStatsQueryRangeTotalStatsBySubsetLabels(t *testing.T, sut *apptest.Vlin
 	}
 }
 
-func TestVlsingleStatsQueryRangeHistogram(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testStatsQueryRangeHistogram(t, sut)
-}
-
-func TestVlclusterStatsQueryRangeHistogram(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testStatsQueryRangeHistogram(t, sut)
+func TestStatsQueryRangeHistogram(t *testing.T) {
+	testSingleAndCluster(t, testStatsQueryRangeHistogram)
 }
 
 func testStatsQueryRangeHistogram(t *testing.T, sut *apptest.Vlinstance) {

@@ -10,22 +10,8 @@ import (
 	"github.com/VictoriaMetrics/VictoriaLogs/apptest"
 )
 
-func TestVlsingleLiveTailing_Success(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testLiveTailing_Success(t, sut)
-}
-
-func TestVlclusterLiveTailing_Success(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testLiveTailing_Success(t, sut)
+func TestLiveTailing_Success(t *testing.T) {
+	testSingleAndCluster(t, testLiveTailing_Success)
 }
 
 func testLiveTailing_Success(t *testing.T, sut *apptest.Vlinstance) {
@@ -67,22 +53,8 @@ func testLiveTailing_Success(t *testing.T, sut *apptest.Vlinstance) {
 	f(lineNew)
 }
 
-func TestVlsingleLiveTailing_TooManyLogs(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testLiveTailing_TooManyLogs(t, sut)
-}
-
-func TestVlclusterLiveTailing_TooManyLogs(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testLiveTailing_TooManyLogs(t, sut)
+func TestLiveTailing_TooManyLogs(t *testing.T) {
+	testSingleAndCluster(t, testLiveTailing_TooManyLogs)
 }
 
 func testLiveTailing_TooManyLogs(t *testing.T, sut *apptest.Vlinstance) {

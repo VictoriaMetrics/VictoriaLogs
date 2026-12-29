@@ -10,22 +10,8 @@ import (
 	"github.com/VictoriaMetrics/VictoriaLogs/apptest"
 )
 
-func TestVlsingleKeyConcepts(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testKeyConcepts(t, sut)
-}
-
-func TestVlclusterKeyConcepts(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testKeyConcepts(t, sut)
+func TestKeyConcepts(t *testing.T) {
+	testSingleAndCluster(t, testKeyConcepts)
 }
 
 // testKeyConcepts verifies cases from https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model

@@ -7,22 +7,8 @@ import (
 	"github.com/VictoriaMetrics/VictoriaLogs/apptest"
 )
 
-func TestVlsingleStatsQuery_Success(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testStatsQuery_Success(t, sut)
-}
-
-func TestVlclusterStatsQuery_Success(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testStatsQuery_Success(t, sut)
+func TestStatsQuery_Success(t *testing.T) {
+	testSingleAndCluster(t, testStatsQuery_Success)
 }
 
 func testStatsQuery_Success(t *testing.T, sut *apptest.Vlinstance) {
@@ -81,22 +67,8 @@ func testStatsQuery_Success(t *testing.T, sut *apptest.Vlinstance) {
 	f(`* | delete _time | stats count() q `, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"q"},"value":[1735689900,"2"]}]}}`)
 }
 
-func TestVlsingleStatsQueryRateWithTimeBucket(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testStatsQueryRateWithTimeBucket(t, sut)
-}
-
-func TestVlclusterStatsQueryRateWithTimeBucket(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testStatsQueryRateWithTimeBucket(t, sut)
+func TestStatsQueryRateWithTimeBucket(t *testing.T) {
+	testSingleAndCluster(t, testStatsQueryRateWithTimeBucket)
 }
 
 func testStatsQueryRateWithTimeBucket(t *testing.T, sut *apptest.Vlinstance) {
@@ -123,22 +95,8 @@ func testStatsQueryRateWithTimeBucket(t *testing.T, sut *apptest.Vlinstance) {
 	}
 }
 
-func TestVlsingleStatsQuery_Failure(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testStatsQuery_Failure(t, sut)
-}
-
-func TestVlclusterStatsQuery_Failure(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testStatsQuery_Failure(t, sut)
+func TestStatsQuery_Failure(t *testing.T) {
+	testSingleAndCluster(t, testStatsQuery_Failure)
 }
 
 func testStatsQuery_Failure(t *testing.T, sut *apptest.Vlinstance) {
@@ -166,22 +124,8 @@ func testStatsQuery_Failure(t *testing.T, sut *apptest.Vlinstance) {
 	f(`* | last 1`)
 }
 
-func TestVlsingleStatsQueryHistogram(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testStatsQueryHistogram(t, sut)
-}
-
-func TestVlclusterStatsQueryHistogram(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testStatsQueryHistogram(t, sut)
+func TestStatsQueryHistogram(t *testing.T) {
+	testSingleAndCluster(t, testStatsQueryHistogram)
 }
 
 func testStatsQueryHistogram(t *testing.T, sut *apptest.Vlinstance) {
@@ -229,22 +173,8 @@ func testStatsQueryHistogram(t *testing.T, sut *apptest.Vlinstance) {
 	}
 }
 
-func TestVlsingleStatsQueryRelativeTime(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testStatsQueryRelativeTime(t, sut)
-}
-
-func TestVlclusterStatsQueryRelativeTime(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testStatsQueryRelativeTime(t, sut)
+func TestStatsQueryRelativeTime(t *testing.T) {
+	testSingleAndCluster(t, testStatsQueryRelativeTime)
 }
 
 func testStatsQueryRelativeTime(t *testing.T, sut *apptest.Vlinstance) {

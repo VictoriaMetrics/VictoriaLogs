@@ -9,22 +9,8 @@ import (
 	"github.com/VictoriaMetrics/VictoriaLogs/apptest"
 )
 
-func TestVlsingleQueryLimit_Success(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testQueryLimit_Success(t, sut)
-}
-
-func TestVlclusterQueryLimit_Success(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testQueryLimit_Success(t, sut)
+func TestQueryLimit_Success(t *testing.T) {
+	testSingleAndCluster(t, testQueryLimit_Success)
 }
 
 // testQueryLimit_Success verifies that /select/logsql/query returns the logs selected by limit, offset and sort_direction query args.
@@ -81,22 +67,8 @@ func testQueryLimit_Success(t *testing.T, sut *apptest.Vlinstance) {
 	})
 }
 
-func TestVlsingleQueryLimit_IdenticalTimestamps(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testQueryLimit_IdenticalTimestamps(t, sut)
-}
-
-func TestVlclusterQueryLimit_IdenticalTimestamps(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testQueryLimit_IdenticalTimestamps(t, sut)
+func TestQueryLimit_IdenticalTimestamps(t *testing.T) {
+	testSingleAndCluster(t, testQueryLimit_IdenticalTimestamps)
 }
 
 // testQueryLimit_IdenticalTimestamps verifies that /select/logsql/query returns exactly limit logs
@@ -144,22 +116,8 @@ func testQueryLimit_IdenticalTimestamps(t *testing.T, sut *apptest.Vlinstance) {
 	f("asc", oldest, middle, middle, middle)
 }
 
-func TestVlsingleQueryLimit_Failure(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testQueryLimit_Failure(t, sut)
-}
-
-func TestVlclusterQueryLimit_Failure(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testQueryLimit_Failure(t, sut)
+func TestQueryLimit_Failure(t *testing.T) {
+	testSingleAndCluster(t, testQueryLimit_Failure)
 }
 
 // testQueryLimit_Failure verifies that /select/logsql/query rejects invalid limit, offset and sort_direction query args.

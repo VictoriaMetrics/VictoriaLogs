@@ -6,22 +6,8 @@ import (
 	"github.com/VictoriaMetrics/VictoriaLogs/apptest"
 )
 
-func TestVlsingleFacetsResponse(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testFacetsResponse(t, sut)
-}
-
-func TestVlclusterFacetsResponse(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testFacetsResponse(t, sut)
+func TestFacetsResponse(t *testing.T) {
+	testSingleAndCluster(t, testFacetsResponse)
 }
 
 func testFacetsResponse(t *testing.T, sut *apptest.Vlinstance) {
@@ -44,22 +30,8 @@ func testFacetsResponse(t *testing.T, sut *apptest.Vlinstance) {
 	}
 }
 
-func TestVlsingleFieldNamesResponse(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testFieldNamesResponse(t, sut)
-}
-
-func TestVlclusterFieldNamesResponse(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testFieldNamesResponse(t, sut)
+func TestFieldNamesResponse(t *testing.T) {
+	testSingleAndCluster(t, testFieldNamesResponse)
 }
 
 func testFieldNamesResponse(t *testing.T, sut *apptest.Vlinstance) {
@@ -114,22 +86,8 @@ func testFieldNamesResponse(t *testing.T, sut *apptest.Vlinstance) {
 	f(query, "", true, responseExpected)
 }
 
-func TestVlsingleFieldValuesResponse(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testFieldValuesResponse(t, sut)
-}
-
-func TestVlclusterFieldValuesResponse(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testFieldValuesResponse(t, sut)
+func TestFieldValuesResponse(t *testing.T) {
+	testSingleAndCluster(t, testFieldValuesResponse)
 }
 
 func testFieldValuesResponse(t *testing.T, sut *apptest.Vlinstance) {
@@ -203,22 +161,8 @@ func testFieldValuesResponse(t *testing.T, sut *apptest.Vlinstance) {
 	f(query, field, "", false, responseExpected)
 }
 
-func TestVlsingleStreamFieldNamesResponse(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testStreamFieldNamesResponse(t, sut)
-}
-
-func TestVlclusterStreamFieldNamesResponse(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testStreamFieldNamesResponse(t, sut)
+func TestStreamFieldNamesResponse(t *testing.T) {
+	testSingleAndCluster(t, testStreamFieldNamesResponse)
 }
 
 func testStreamFieldNamesResponse(t *testing.T, sut *apptest.Vlinstance) {
@@ -275,22 +219,8 @@ func testStreamFieldNamesResponse(t *testing.T, sut *apptest.Vlinstance) {
 	f(query, "", true, responseExpected)
 }
 
-func TestVlsingleStreamFieldValuesResponse(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testStreamFieldValuesResponse(t, sut)
-}
-
-func TestVlclusterStreamFieldValuesResponse(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testStreamFieldValuesResponse(t, sut)
+func TestStreamFieldValuesResponse(t *testing.T) {
+	testSingleAndCluster(t, testStreamFieldValuesResponse)
 }
 
 func testStreamFieldValuesResponse(t *testing.T, sut *apptest.Vlinstance) {
@@ -352,22 +282,8 @@ func testStreamFieldValuesResponse(t *testing.T, sut *apptest.Vlinstance) {
 	f(query, field, "", true, responseExpected)
 }
 
-func TestVlsingleStreamsResponse(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testStreamsResponse(t, sut)
-}
-
-func TestVlclusterStreamsResponse(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testStreamsResponse(t, sut)
+func TestStreamsResponse(t *testing.T) {
+	testSingleAndCluster(t, testStreamsResponse)
 }
 
 func testStreamsResponse(t *testing.T, sut *apptest.Vlinstance) {

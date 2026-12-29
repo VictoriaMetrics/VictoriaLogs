@@ -7,22 +7,8 @@ import (
 	"github.com/VictoriaMetrics/VictoriaLogs/lib/logstorage"
 )
 
-func TestVlsingleIngestionProtocols(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testIngestionProtocols(t, sut)
-}
-
-func TestVlclusterIngestionProtocols(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testIngestionProtocols(t, sut)
+func TestIngestionProtocols(t *testing.T) {
+	testSingleAndCluster(t, testIngestionProtocols)
 }
 
 func testIngestionProtocols(t *testing.T, sut *apptest.Vlinstance) {

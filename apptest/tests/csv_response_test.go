@@ -6,22 +6,8 @@ import (
 	"github.com/VictoriaMetrics/VictoriaLogs/apptest"
 )
 
-func TestVlsingleQueryCSVResponse(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
-	testQueryCSVResponse(t, sut)
-}
-
-func TestVlclusterQueryCSVResponse(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlcluster()
-
-	testQueryCSVResponse(t, sut)
+func TestQueryCSVResponse(t *testing.T) {
+	testSingleAndCluster(t, testQueryCSVResponse)
 }
 
 func testQueryCSVResponse(t *testing.T, sut *apptest.Vlinstance) {
