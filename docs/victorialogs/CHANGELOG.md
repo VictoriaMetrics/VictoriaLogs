@@ -28,6 +28,7 @@ according to the following docs:
 * BUGFIX: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): fix a crash when a query sets the [`concurrency` option](https://docs.victoriametrics.com/victorialogs/logsql/#concurrency-query-option) to a too big value, such as `options(concurrency=9223372036854775808)`. See [#2074](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2074).
 * BUGFIX: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): fix wrong results and `vlselect` crash in [VictoriaLogs cluster](https://docs.victoriametrics.com/victorialogs/cluster/) when a [range filter](https://docs.victoriametrics.com/victorialogs/logsql/#range-filter) contains a quoted timestamp with a space, such as `created_at:>"2026-11-20 10:00:00"`.
 * BUGFIX: [`block_stats` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#block_stats-pipe): fix a crash when the pipe is used after pipes that add or rename fields, such as `* | math num+1 as z | block_stats`.
+* BUGFIX: [File Collector](https://docs.victoriametrics.com/victorialogs/vlagent/#collect-logs-from-files): fix `vlagent` crash with the `BUG: log file ... was appended after rotation` panic when new logs are written to a log file shortly after it is truncated by the `copytruncate` rotation strategy. See [#2060](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2060).
 
 ## [v1.57.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.57.0)
 
@@ -55,7 +56,6 @@ Released at 2026-12-25
 * BUGFIX: [live tailing API](https://docs.victoriametrics.com/victorialogs/querying/#live-tailing): fix silent log loss when multiple log entries share the same `_time`. See [#1459](https://github.com/VictoriaMetrics/VictoriaLogs/issues/1459).
 * BUGFIX: [data ingestion](https://docs.victoriametrics.com/victorialogs/data-ingestion/): stop pausing data ingestion to `vlstorage` nodes for 10 seconds after calling [`/internal/force_flush`](https://docs.victoriametrics.com/victorialogs/#forced-flush) at `vlinsert` when `vlstorage` runs with the `-forceFlushAuthKey` command-line flag. See [#2045](https://github.com/VictoriaMetrics/VictoriaLogs/pull/2045).
 * BUGFIX: [data ingestion](https://docs.victoriametrics.com/victorialogs/data-ingestion/): return `503 Service Unavailable` instead of `429 Too Many Requests` when the storage is in read-only mode because of low free disk space at `-storageDataPath`. Previously, `429` could be mistaken for overload or rate limiting. Log shippers keep retrying `503` in the same way. See [#2019](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2019).
-* BUGFIX: [File Collector](https://docs.victoriametrics.com/victorialogs/vlagent/#collect-logs-from-files): fix `vlagent` crash with the `BUG: log file ... was appended after rotation` panic when new logs are written to a log file shortly after it is truncated by the `copytruncate` rotation strategy. See [#2060](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2060).
 
 ## [v1.56.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.56.0)
 
