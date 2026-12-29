@@ -3,6 +3,7 @@ package logsql
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -124,6 +125,17 @@ func timestampToRFC3339Nano(nsec int64) string {
 	return time.Unix(0, nsec).UTC().Format(time.RFC3339Nano)
 }
 
+// sendInterruptedError sends the reason of the interrupted query execution to the client.
+//
+// Nothing is sent if the client has canceled the request.
+func sendInterruptedError(ctx context.Context, w http.ResponseWriter, r *http.Request) {
+	err := context.Cause(ctx)
+	if errors.Is(err, context.Canceled) {
+		return
+	}
+	httpserver.Errorf(w, r, "%s", err)
+}
+
 // ProcessFacetsRequest handles /select/logsql/facets request.
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#querying-facets
@@ -194,7 +206,7 @@ func ProcessFacetsRequest(ctx context.Context, w http.ResponseWriter, r *http.Re
 		return
 	}
 	if ctx.Err() != nil {
-		// The query is interrupted. The caller returns the error to the client.
+		sendInterruptedError(ctx, w, r)
 		return
 	}
 
@@ -306,7 +318,7 @@ func ProcessHitsRequest(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if ctx.Err() != nil {
-		// The query is interrupted. The caller returns the error to the client.
+		sendInterruptedError(ctx, w, r)
 		return
 	}
 
@@ -453,7 +465,7 @@ func ProcessFieldNamesRequest(ctx context.Context, w http.ResponseWriter, r *htt
 		return
 	}
 	if ctx.Err() != nil {
-		// The query is interrupted. The caller returns the error to the client.
+		sendInterruptedError(ctx, w, r)
 		return
 	}
 
@@ -505,7 +517,7 @@ func ProcessFieldValuesRequest(ctx context.Context, w http.ResponseWriter, r *ht
 		return
 	}
 	if ctx.Err() != nil {
-		// The query is interrupted. The caller returns the error to the client.
+		sendInterruptedError(ctx, w, r)
 		return
 	}
 
@@ -543,7 +555,7 @@ func ProcessStreamFieldNamesRequest(ctx context.Context, w http.ResponseWriter, 
 		return
 	}
 	if ctx.Err() != nil {
-		// The query is interrupted. The caller returns the error to the client.
+		sendInterruptedError(ctx, w, r)
 		return
 	}
 
@@ -595,7 +607,7 @@ func ProcessStreamFieldValuesRequest(ctx context.Context, w http.ResponseWriter,
 		return
 	}
 	if ctx.Err() != nil {
-		// The query is interrupted. The caller returns the error to the client.
+		sendInterruptedError(ctx, w, r)
 		return
 	}
 
@@ -637,7 +649,7 @@ func ProcessStreamIDsRequest(ctx context.Context, w http.ResponseWriter, r *http
 		return
 	}
 	if ctx.Err() != nil {
-		// The query is interrupted. The caller returns the error to the client.
+		sendInterruptedError(ctx, w, r)
 		return
 	}
 
@@ -679,7 +691,7 @@ func ProcessStreamsRequest(ctx context.Context, w http.ResponseWriter, r *http.R
 		return
 	}
 	if ctx.Err() != nil {
-		// The query is interrupted. The caller returns the error to the client.
+		sendInterruptedError(ctx, w, r)
 		return
 	}
 
@@ -1125,7 +1137,7 @@ func ProcessStatsQueryRangeRequest(ctx context.Context, w http.ResponseWriter, r
 		return
 	}
 	if ctx.Err() != nil {
-		// The query is interrupted. The caller returns the error to the client.
+		sendInterruptedError(ctx, w, r)
 		return
 	}
 
@@ -1265,7 +1277,7 @@ func ProcessStatsQueryRequest(ctx context.Context, w http.ResponseWriter, r *htt
 		return
 	}
 	if ctx.Err() != nil {
-		// The query is interrupted. The caller returns the error to the client.
+		sendInterruptedError(ctx, w, r)
 		return
 	}
 
@@ -1378,7 +1390,7 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 				return
 			}
 			if ctx.Err() != nil {
-				// The query is interrupted. The caller returns the error to the client.
+				sendInterruptedError(ctx, w, r)
 				return
 			}
 			if len(fieldNames) == 0 {
@@ -1401,14 +1413,6 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 	}
 
 	var bwShards atomicutil.Slice[bytesutil.ByteBuffer]
-	defer func() {
-		shards := bwShards.All()
-		for _, shard := range shards {
-			if len(shard.B) > 0 {
-				_, _ = sw.Write(shard.B)
-			}
-		}
-	}()
 
 	var appendRow func(dst []byte, columns []logstorage.BlockColumn, rowIdx int) []byte
 
@@ -1447,12 +1451,19 @@ func ProcessQueryRequest(ctx context.Context, w http.ResponseWriter, r *http.Req
 		return
 	}
 	if ctx.Err() != nil {
-		// The query is interrupted. The caller returns the error to the client.
+		sendInterruptedError(ctx, w, r)
 		return
 	}
 
 	// This call is needed for the case when the response didn't return any results.
 	writeResponseHeadersOnce()
+
+	// Write the remaining buffered rows. This must be done after the check above, so no rows are written after the error.
+	for _, shard := range bwShards.All() {
+		if len(shard.B) > 0 {
+			_, _ = sw.Write(shard.B)
+		}
+	}
 }
 
 func appendCSVRow(dst []byte, columns []logstorage.BlockColumn, rowIdx int) []byte {
@@ -1548,7 +1559,7 @@ func ProcessTenantIDsRequest(ctx context.Context, w http.ResponseWriter, r *http
 		return
 	}
 	if ctx.Err() != nil {
-		// The query is interrupted. The caller returns the error to the client.
+		sendInterruptedError(ctx, w, r)
 		return
 	}
 
