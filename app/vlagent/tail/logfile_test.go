@@ -136,11 +136,19 @@ func TestLogFileStatus(t *testing.T) {
 	lf = newLogFile(filePath)
 	f(lf, logFileStatusNotRotated)
 
-	// New non-empty file.
+	// The file at path has a different inode.
 	filePath, _ = createTestLogFile(t)
 	writeLinesToFile(t, filePath, "foo", "bar")
 	lf = newLogFile(filePath)
-	f(lf, logFileStatusRotated)
+	f(lf, logFileStatusRenamed)
+
+	// The file at path is smaller than the current read offset.
+	filePath, _ = createTestLogFile(t)
+	writeLinesToFile(t, filePath, "foo")
+	lf = newLogFile(filePath)
+	_ = lf.tryReopen()
+	lf.offset = 42
+	f(lf, logFileStatusTruncated)
 
 	// File wasn't changed.
 	filePath, _ = createTestLogFile(t)
@@ -154,8 +162,10 @@ func statusToString(s logFileStatus) string {
 	switch s {
 	case logFileStatusNotRotated:
 		return "not rotated"
-	case logFileStatusRotated:
-		return "rotated"
+	case logFileStatusRenamed:
+		return "renamed"
+	case logFileStatusTruncated:
+		return "truncated"
 	case logFileStatusDeleted:
 		return "deleted"
 	default:

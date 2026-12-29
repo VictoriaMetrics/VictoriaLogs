@@ -28,6 +28,7 @@ according to the following docs:
 * BUGFIX: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): fix a crash when a query sets the [`concurrency` option](https://docs.victoriametrics.com/victorialogs/logsql/#concurrency-query-option) to a too big value, such as `options(concurrency=9223372036854775808)`. See [#2074](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2074).
 * BUGFIX: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): fix wrong results and `vlselect` crash in [VictoriaLogs cluster](https://docs.victoriametrics.com/victorialogs/cluster/) when a [range filter](https://docs.victoriametrics.com/victorialogs/logsql/#range-filter) contains a quoted timestamp with a space, such as `created_at:>"2026-11-20 10:00:00"`.
 * BUGFIX: [`block_stats` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#block_stats-pipe): fix a crash when the pipe is used after pipes that add or rename fields, such as `* | math num+1 as z | block_stats`.
+* BUGFIX: [File Collector](https://docs.victoriametrics.com/victorialogs/vlagent/#collect-logs-from-files): fix `vlagent` crash with the `BUG: log file ... was appended after rotation` panic when new logs are written to a log file shortly after it is truncated by the `copytruncate` rotation strategy. See [#2060](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2060).
 
 ## [v1.57.0](https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.57.0)
 
