@@ -7,17 +7,19 @@ import (
 	"github.com/VictoriaMetrics/VictoriaLogs/apptest"
 )
 
-func TestVlsingleStatsQueryRange_Success(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
+func TestStatsQueryRange_Success(t *testing.T) {
+	testSingleAndCluster(t, testStatsQueryRange_Success)
+}
 
-	sut := tc.MustStartDefaultVlsingle()
-
+func testStatsQueryRange_Success(t *testing.T, sut *apptest.Vlinstance) {
+	// The {app="a"} and {app="b"} streams are stored at distinct storage nodes in cluster.
 	records := []string{
-		`{"_msg":"a","_time":"2025-01-01T00:00:00Z","x":"1"}`,
-		`{"_msg":"b","_time":"2025-01-01T00:00:01Z","x":"2"}`,
+		`{"_msg":"a","_time":"2025-01-01T00:00:00Z","app":"a","x":"1"}`,
+		`{"_msg":"b","_time":"2025-01-01T00:00:01Z","app":"b","x":"2"}`,
 	}
-	sut.JSONLineWrite(t, records, apptest.IngestOpts{})
+	sut.JSONLineWrite(t, records, apptest.IngestOpts{
+		StreamFields: "app",
+	})
 	sut.ForceFlush(t)
 
 	f := func(query, resultExpected string) {
@@ -57,12 +59,11 @@ func TestVlsingleStatsQueryRange_Success(t *testing.T) {
 	f(`* | stats by (x) count() q | last 1 by (q, x)`, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"q","x":"2"},"values":[[1735689600,"1"]]}]}}`)
 }
 
-func TestVlclusterStatsQueryRangeRate(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
+func TestStatsQueryRangeRate(t *testing.T) {
+	testSingleAndCluster(t, testStatsQueryRangeRate)
+}
 
-	sut := tc.MustStartDefaultVlcluster()
-
+func testStatsQueryRangeRate(t *testing.T, sut *apptest.Vlinstance) {
 	records := []string{
 		`{"_msg":"a","_time":"2025-01-01T00:00:00Z","status":"400","bytes":400}`,
 		`{"_msg":"b","_time":"2025-01-01T00:00:01Z","status":"400","bytes":400}`,
@@ -93,12 +94,11 @@ func TestVlclusterStatsQueryRangeRate(t *testing.T) {
 	f(`status:400 | stats by (status) rate_sum(bytes) as bytes_rate`, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"bytes_rate","status":"400"},"values":[[1735689600,"400"],[1735689601,"400"],[1735689602,"400"]]}]}}`)
 }
 
-func TestVlsingleStatsQueryRange_Failure(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
+func TestStatsQueryRange_Failure(t *testing.T) {
+	testSingleAndCluster(t, testStatsQueryRange_Failure)
+}
 
-	sut := tc.MustStartDefaultVlsingle()
-
+func testStatsQueryRange_Failure(t *testing.T, sut *apptest.Vlinstance) {
 	records := []string{
 		`{"_msg":"a","_time":"2025-01-01T00:00:00Z","x":"1"}`,
 		`{"_msg":"b","_time":"2025-01-01T00:00:01Z","x":"2"}`,
@@ -137,26 +137,28 @@ func TestVlsingleStatsQueryRange_Failure(t *testing.T) {
 	f(`* | stats count() q | offset 10`, "5m")
 }
 
+func TestStatsQueryRangeTotalStatsBySubsetLabels(t *testing.T) {
+	testSingleAndCluster(t, testStatsQueryRangeTotalStatsBySubsetLabels)
+}
+
 // Verifies that `/select/logsql/stats_query_range` allows `total_stats` with `by (...)` fields,
 // which are a subset of labels from the preceding `stats` pipe.
 //
 // The test also verifies that `total_stats by (_time)` returns the same per-step total for every original series.
-func TestStatsQueryRangeTotalStatsBySubsetLabels(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-
-	sut := tc.MustStartDefaultVlsingle()
-
+func testStatsQueryRangeTotalStatsBySubsetLabels(t *testing.T, sut *apptest.Vlinstance) {
+	// The {app="a"} and {app="b"} streams are stored at distinct storage nodes in cluster.
 	records := []string{
-		`{"_msg":"a1","_time":"2025-01-01T00:00:10Z","service.name":"prefixA"}`,
-		`{"_msg":"a2","_time":"2025-01-01T00:00:20Z","service.name":"prefixA"}`,
-		`{"_msg":"b1","_time":"2025-01-01T00:00:30Z","service.name":"prefixB"}`,
-		`{"_msg":"a3","_time":"2025-01-01T00:01:10Z","service.name":"prefixA"}`,
-		`{"_msg":"b2","_time":"2025-01-01T00:01:20Z","service.name":"prefixB"}`,
-		`{"_msg":"b3","_time":"2025-01-01T00:01:30Z","service.name":"prefixB"}`,
-		`{"_msg":"b4","_time":"2025-01-01T00:01:40Z","service.name":"prefixB"}`,
+		`{"_msg":"a1","_time":"2025-01-01T00:00:10Z","service.name":"prefixA","app":"a"}`,
+		`{"_msg":"a2","_time":"2025-01-01T00:00:20Z","service.name":"prefixA","app":"b"}`,
+		`{"_msg":"b1","_time":"2025-01-01T00:00:30Z","service.name":"prefixB","app":"a"}`,
+		`{"_msg":"a3","_time":"2025-01-01T00:01:10Z","service.name":"prefixA","app":"b"}`,
+		`{"_msg":"b2","_time":"2025-01-01T00:01:20Z","service.name":"prefixB","app":"a"}`,
+		`{"_msg":"b3","_time":"2025-01-01T00:01:30Z","service.name":"prefixB","app":"b"}`,
+		`{"_msg":"b4","_time":"2025-01-01T00:01:40Z","service.name":"prefixB","app":"a"}`,
 	}
-	sut.JSONLineWrite(t, records, apptest.IngestOpts{})
+	sut.JSONLineWrite(t, records, apptest.IngestOpts{
+		StreamFields: "app",
+	})
 	sut.ForceFlush(t)
 
 	query := `* | stats by (service.name) count() as count | total_stats by (_time) sum(count) as total_count`
@@ -177,18 +179,20 @@ func TestStatsQueryRangeTotalStatsBySubsetLabels(t *testing.T) {
 }
 
 func TestStatsQueryRangeHistogram(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
+	testSingleAndCluster(t, testStatsQueryRangeHistogram)
+}
 
-	sut := tc.MustStartDefaultVlsingle()
-
+func testStatsQueryRangeHistogram(t *testing.T, sut *apptest.Vlinstance) {
+	// The {app="a"} and {app="b"} streams are stored at distinct storage nodes in cluster.
 	records := []string{
-		`{"_time":"2025-01-01T00:00:01Z","size":1,"x":"a"}`,
-		`{"_time":"2025-01-01T00:00:02Z","size":2,"x":"a"}`,
-		`{"_time":"2025-01-01T00:00:03Z","size":3,"x":"b"}`,
-		`{"_time":"2025-01-01T00:00:04Z","size":4,"x":"a"}`,
+		`{"_time":"2025-01-01T00:00:01Z","size":1,"x":"a","app":"a"}`,
+		`{"_time":"2025-01-01T00:00:02Z","size":2,"x":"a","app":"b"}`,
+		`{"_time":"2025-01-01T00:00:03Z","size":3,"x":"b","app":"a"}`,
+		`{"_time":"2025-01-01T00:00:04Z","size":4,"x":"a","app":"b"}`,
 	}
-	sut.JSONLineWrite(t, records, apptest.IngestOpts{})
+	sut.JSONLineWrite(t, records, apptest.IngestOpts{
+		StreamFields: "app",
+	})
 	sut.ForceFlush(t)
 
 	// check histogram without by (...)

@@ -3,32 +3,60 @@ package apptest
 import (
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/VictoriaMetrics/VictoriaLogs/app/vlstorage/netinsert"
+	"github.com/VictoriaMetrics/VictoriaLogs/lib/logstorage"
 )
 
-// Vlcluster holds the state of a VictoriaLogs cluster.
-type Vlcluster struct {
-	storageNodes []*Vlsingle
-	insertNode   *vlnode
-	selectNode   *vlnode
+// Vlinstance holds the state of single-node VictoriaLogs or VictoriaLogs cluster.
+type Vlinstance struct {
+	insertNode *vlnode
+
+	// selectNode is the same as insertNode for single-node VictoriaLogs.
+	selectNode *vlnode
+
+	// storageNodes is empty for single-node VictoriaLogs.
+	storageNodes []*Vlinstance
+}
+
+// MustStartVlsingle starts an instance of vlsingle with the given flags. It also
+// sets the default flags and populates the app instance state with runtime
+// values extracted from the application log (such as httpListenAddr).
+//
+// Stop must be called when the returned Vlinstance is no longer needed.
+func MustStartVlsingle(t *testing.T, instance string, flags []string, cli *Client) *Vlinstance {
+	t.Helper()
+
+	flags = setDefaultFlags(flags, map[string]string{
+		"-storageDataPath": t.TempDir(),
+		"-retentionPeriod": "100y",
+	})
+	node := mustStartVlnode(t, instance, flags, cli)
+
+	return &Vlinstance{
+		insertNode: node,
+		selectNode: node,
+	}
 }
 
 // MustStartVlcluster starts VictoriaLogs cluster with the given storageFlags for storage nodes.
 // It also sets the default flags and populates the app instance state with runtime
 // values extracted from the application log (such as httpListenAddr).
 //
-// Stop must be called on the returned Vlcluster when it is no longer needed.
-func MustStartVlcluster(t *testing.T, instance string, storageFlags []string, cli *Client) *Vlcluster {
+// Stop must be called on the returned Vlinstance when it is no longer needed.
+func MustStartVlcluster(t *testing.T, instance string, storageFlags []string, cli *Client) *Vlinstance {
 	t.Helper()
 
 	// Start storage nodes
 	storageNodeAddrs := make([]string, 3)
-	storageNodes := make([]*Vlsingle, 3)
+	storageNodes := make([]*Vlinstance, 3)
 	for i := range 3 {
 		storageName := fmt.Sprintf("%s-storage-%d", instance, i)
 		storageNodes[i] = MustStartVlsingle(t, storageName, storageFlags, cli)
-		storageNodeAddrs[i] = storageNodes[i].node.httpListenAddr
+		storageNodeAddrs[i] = storageNodes[i].insertNode.httpListenAddr
 	}
 	storageNodeFlag := fmt.Sprintf("-storageNode=%s", strings.Join(storageNodeAddrs, ","))
 
@@ -38,7 +66,7 @@ func MustStartVlcluster(t *testing.T, instance string, storageFlags []string, cl
 		storageNodeFlag,
 		"-select.disable=true",
 	}
-	insertNode, _ := mustStartVlnode(t, insertName, insertFlags, cli, nil)
+	insertNode := mustStartVlnode(t, insertName, insertFlags, cli)
 
 	// Start select node
 	selectName := instance + "-select"
@@ -46,34 +74,65 @@ func MustStartVlcluster(t *testing.T, instance string, storageFlags []string, cl
 		storageNodeFlag,
 		"-insert.disable=true",
 	}
-	selectNode, _ := mustStartVlnode(t, selectName, selectFlags, cli, nil)
+	selectNode := mustStartVlnode(t, selectName, selectFlags, cli)
 
-	return &Vlcluster{
-		storageNodes: storageNodes,
+	return &Vlinstance{
 		insertNode:   insertNode,
 		selectNode:   selectNode,
+		storageNodes: storageNodes,
 	}
 }
 
 // Stop stops app.
-func (app *Vlcluster) Stop() {
+func (app *Vlinstance) Stop() {
 	for _, node := range app.storageNodes {
 		node.Stop()
 	}
 	app.insertNode.Stop()
-	app.selectNode.Stop()
+	if app.selectNode != app.insertNode {
+		app.selectNode.Stop()
+	}
+}
+
+type vlnode struct {
+	*app
+	*ServesMetrics
+
+	httpListenAddr string
+}
+
+func mustStartVlnode(t *testing.T, instance string, flags []string, cli *Client) *vlnode {
+	t.Helper()
+
+	extractREs := []*regexp.Regexp{
+		httpListenAddrRE,
+	}
+
+	flags = setDefaultFlags(flags, map[string]string{
+		"-httpListenAddr": "127.0.0.1:0",
+	})
+
+	app, extracts := mustStartApp(t, instance, "../../bin/victoria-logs-race", flags, extractREs)
+
+	return &vlnode{
+		app: app,
+		ServesMetrics: &ServesMetrics{
+			metricsURL: fmt.Sprintf("http://%s/metrics", extracts[0]),
+			cli:        cli,
+		},
+		httpListenAddr: extracts[0],
+	}
 }
 
 // ForceFlush is a test helper function that forces the flushing of inserted
 // data, so it becomes available for searching immediately.
-func (app *Vlcluster) ForceFlush(t *testing.T) {
+func (app *Vlinstance) ForceFlush(t *testing.T) {
 	t.Helper()
 
 	url := fmt.Sprintf("http://%s/internal/force_flush", app.insertNode.httpListenAddr)
-
 	_, statusCode := app.insertNode.cli.Post(t, url, "", nil)
 	if statusCode != http.StatusOK {
-		t.Fatalf("unexpected status code when querying %s: got %d; want %d", url, statusCode, http.StatusOK)
+		t.Fatalf("unexpected status code when querying %s: got %d, want %d", url, statusCode, http.StatusOK)
 	}
 }
 
@@ -82,7 +141,7 @@ func (app *Vlcluster) ForceFlush(t *testing.T) {
 // POST request to /insert/jsonline endpoint.
 //
 // See https://docs.victoriametrics.com/victorialogs/data-ingestion/#json-stream-api
-func (app *Vlcluster) JSONLineWrite(t *testing.T, records []string, opts IngestOpts) {
+func (app *Vlinstance) JSONLineWrite(t *testing.T, records []string, opts IngestOpts) {
 	t.Helper()
 
 	data := []byte(strings.Join(records, "\n"))
@@ -100,44 +159,70 @@ func (app *Vlcluster) JSONLineWrite(t *testing.T, records []string, opts IngestO
 	}
 }
 
-// LogsQLQuery is a test helper function that performs query by sending a HTTP POST request to /select/logsql/query endpoint.
+// NativeWrite is a test helper function that sends a collection of records
+// to /insert/native API.
+//
+// See https://github.com/VictoriaMetrics/VictoriaLogs/blob/master/app/vlinsert/nativeinsert/nativeinsert.go
+func (app *Vlinstance) NativeWrite(t *testing.T, records []logstorage.InsertRow, opts QueryOpts) {
+	t.Helper()
+	var data []byte
+	for _, record := range records {
+		data = record.Marshal(data)
+	}
+	dstURL := fmt.Sprintf("http://%s/insert/native", app.insertNode.httpListenAddr)
+	uv := opts.asURLValues()
+	uv.Add("version", netinsert.ProtocolVersion)
+	dstURL += "?" + uv.Encode()
+
+	_, statusCode := app.insertNode.cli.PostWithTenant(t, opts.AccountID, opts.ProjectID, dstURL, "application/octet-stream", data)
+	if statusCode != http.StatusOK {
+		t.Fatalf("unexpected status code when sending data to %s: got %d, want %d", dstURL, statusCode, http.StatusOK)
+	}
+}
+
+// LogsQLQuery sends HTTP POST request to /select/logsql/query endpoint.
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#querying-logs
-func (app *Vlcluster) LogsQLQuery(t *testing.T, query string, opts QueryOpts) *LogsQLQueryResponse {
+func (app *Vlinstance) LogsQLQuery(t *testing.T, query string, opts QueryOpts) *LogsQLQueryResponse {
+	t.Helper()
+
+	res, statusCode := app.LogsQLQueryRaw(t, query, opts)
+	if statusCode != http.StatusOK {
+		t.Fatalf("unexpected response status code for query %q: got %d; want %d; response\n%s", query, statusCode, http.StatusOK, res)
+	}
+	return NewLogsQLQueryResponse(t, res)
+}
+
+// LogsQLQueryRaw sends HTTP POST request to /select/logsql/query endpoint and returns the plain response with status code.
+//
+// See https://docs.victoriametrics.com/victorialogs/querying/#querying-logs
+func (app *Vlinstance) LogsQLQueryRaw(t *testing.T, query string, opts QueryOpts) (string, int) {
 	t.Helper()
 
 	values := opts.asURLValues()
 	values.Add("query", query)
 
 	url := fmt.Sprintf("http://%s/select/logsql/query", app.selectNode.httpListenAddr)
-	res, statusCode := app.selectNode.cli.PostFormWithTenant(t, opts.AccountID, opts.ProjectID, url, values)
-	if statusCode != http.StatusOK {
-		t.Fatalf("unexpected status code from %s: %d; want %d", url, statusCode, http.StatusOK)
-	}
-	return NewLogsQLQueryResponse(t, res)
+	return app.selectNode.cli.PostFormWithTenant(t, opts.AccountID, opts.ProjectID, url, values)
 }
 
-// Facets sends the given query to /select/logsql/facets and returns the response.
+// Facets sends HTTP POST request to /select/logsql/facets endpoint and returns the plain response.
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#querying-facets
-func (app *Vlcluster) Facets(t *testing.T, query string, opts FacetsOpts) string {
+func (app *Vlinstance) Facets(t *testing.T, query string, opts FacetsOpts) string {
 	t.Helper()
 
 	values := opts.asURLValues()
 	values.Add("query", query)
 
 	url := fmt.Sprintf("http://%s/select/logsql/facets", app.selectNode.httpListenAddr)
-	res, statusCode := app.selectNode.cli.PostForm(t, url, values)
-	if statusCode != http.StatusOK {
-		t.Fatalf("unexpected status code from %s: %d; want %d", url, statusCode, http.StatusOK)
-	}
-	return res
+	return app.selectNode.cli.PostFormSuccess(t, url, values)
 }
 
 // FieldNames sends HTTP POST request to /select/logsql/field_names endpoint and returns the plain response.
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#querying-field-names
-func (app *Vlcluster) FieldNames(t *testing.T, query string, opts FieldNamesOpts) string {
+func (app *Vlinstance) FieldNames(t *testing.T, query string, opts FieldNamesOpts) string {
 	t.Helper()
 
 	values := opts.asURLValues()
@@ -150,7 +235,7 @@ func (app *Vlcluster) FieldNames(t *testing.T, query string, opts FieldNamesOpts
 // FieldValues sends HTTP POST request to /select/logsql/field_values endpoint and returns the plain response.
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#querying-field-values
-func (app *Vlcluster) FieldValues(t *testing.T, query string, opts FieldValuesOpts) string {
+func (app *Vlinstance) FieldValues(t *testing.T, query string, opts FieldValuesOpts) string {
 	t.Helper()
 
 	values := opts.asURLValues()
@@ -163,7 +248,7 @@ func (app *Vlcluster) FieldValues(t *testing.T, query string, opts FieldValuesOp
 // StreamFieldNames sends HTTP POST request to /select/logsql/stream_field_names endpoint and returns the plain response.
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#querying-stream-field-names
-func (app *Vlcluster) StreamFieldNames(t *testing.T, query string, opts StreamFieldNamesOpts) string {
+func (app *Vlinstance) StreamFieldNames(t *testing.T, query string, opts StreamFieldNamesOpts) string {
 	t.Helper()
 
 	values := opts.asURLValues()
@@ -176,7 +261,7 @@ func (app *Vlcluster) StreamFieldNames(t *testing.T, query string, opts StreamFi
 // StreamFieldValues sends HTTP POST request to /select/logsql/stream_field_values endpoint and returns the plain response.
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#querying-stream-field-values
-func (app *Vlcluster) StreamFieldValues(t *testing.T, query string, opts StreamFieldValuesOpts) string {
+func (app *Vlinstance) StreamFieldValues(t *testing.T, query string, opts StreamFieldValuesOpts) string {
 	t.Helper()
 
 	values := opts.asURLValues()
@@ -189,7 +274,7 @@ func (app *Vlcluster) StreamFieldValues(t *testing.T, query string, opts StreamF
 // Streams sends HTTP POST request to /select/logsql/streams endpoint and returns the plain response.
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#querying-streams
-func (app *Vlcluster) Streams(t *testing.T, query string, opts StreamsOpts) string {
+func (app *Vlinstance) Streams(t *testing.T, query string, opts StreamsOpts) string {
 	t.Helper()
 
 	values := opts.asURLValues()
@@ -202,7 +287,7 @@ func (app *Vlcluster) Streams(t *testing.T, query string, opts StreamsOpts) stri
 // Hits sends HTTP POST request to /select/logsql/hits endpoint and returns the plain response.
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#querying-hits-stats
-func (app *Vlcluster) Hits(t *testing.T, query string, opts HitsOpts) string {
+func (app *Vlinstance) Hits(t *testing.T, query string, opts HitsOpts) string {
 	t.Helper()
 
 	values := opts.asURLValues()
@@ -216,7 +301,7 @@ func (app *Vlcluster) Hits(t *testing.T, query string, opts HitsOpts) string {
 // a POST to /select/logsql/stats_query and returns raw body and status code.
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#querying-log-stats
-func (app *Vlcluster) StatsQueryRaw(t *testing.T, query string, opts StatsQueryOpts) (string, int) {
+func (app *Vlinstance) StatsQueryRaw(t *testing.T, query string, opts StatsQueryOpts) (string, int) {
 	t.Helper()
 
 	values := opts.asURLValues()
@@ -230,7 +315,7 @@ func (app *Vlcluster) StatsQueryRaw(t *testing.T, query string, opts StatsQueryO
 // a POST to /select/logsql/stats_query_range and returns raw body and status code.
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#querying-log-range-stats
-func (app *Vlcluster) StatsQueryRangeRaw(t *testing.T, query string, opts StatsQueryRangeOpts) (string, int) {
+func (app *Vlinstance) StatsQueryRangeRaw(t *testing.T, query string, opts StatsQueryRangeOpts) (string, int) {
 	t.Helper()
 
 	values := opts.asURLValues()
@@ -240,25 +325,12 @@ func (app *Vlcluster) StatsQueryRangeRaw(t *testing.T, query string, opts StatsQ
 	return app.selectNode.cli.PostForm(t, url, values)
 }
 
-// LogsQLQueryRaw sends HTTP POST request to /select/logsql/query endpoint and returns the plain response with status code.
-//
-// See https://docs.victoriametrics.com/victorialogs/querying/#querying-logs
-func (app *Vlcluster) LogsQLQueryRaw(t *testing.T, query string, opts QueryOpts) (string, int) {
-	t.Helper()
-
-	values := opts.asURLValues()
-	values.Add("query", query)
-
-	url := fmt.Sprintf("http://%s/select/logsql/query", app.selectNode.httpListenAddr)
-	return app.selectNode.cli.PostFormWithTenant(t, opts.AccountID, opts.ProjectID, url, values)
-}
-
 // LiveTail sends HTTP POST request to /select/logsql/tail endpoint and returns the response.
 //
 // The caller must call Close on the returned response.
 //
 // See https://docs.victoriametrics.com/victorialogs/querying/#live-tailing
-func (app *Vlcluster) LiveTail(t *testing.T, query string, opts LiveTailOpts) *LiveTailResponse {
+func (app *Vlinstance) LiveTail(t *testing.T, query string, opts LiveTailOpts) *LiveTailResponse {
 	t.Helper()
 
 	values := opts.asURLValues()
@@ -269,12 +341,16 @@ func (app *Vlcluster) LiveTail(t *testing.T, query string, opts LiveTailOpts) *L
 	return newLiveTailResponse(res, cancel)
 }
 
-// StorageNode returns the i-th storage node, allowing direct log ingestion that bypasses the insert node.
-func (app *Vlcluster) StorageNode(i int) *Vlsingle {
-	return app.storageNodes[i]
+// HTTPAddr returns the address at which single-node VictoriaLogs is listening
+// for http connections.
+func (app *Vlinstance) HTTPAddr() string {
+	if len(app.storageNodes) > 0 {
+		panic("BUG: HTTPAddr() cannot be called for VictoriaLogs cluster")
+	}
+	return app.insertNode.httpListenAddr
 }
 
-// String returns the string representation of the app state.
-func (app *Vlcluster) String() string {
-	return "Vlcluster"
+// StorageNode returns the i-th storage node of VictoriaLogs cluster, allowing direct log ingestion that bypasses the insert node.
+func (app *Vlinstance) StorageNode(i int) *Vlinstance {
+	return app.storageNodes[i]
 }

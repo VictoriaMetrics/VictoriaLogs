@@ -21,7 +21,7 @@ queries to them:
 
 -   `app.go` - contains the generic code for starting an application and should
     not be used by integration tests directly.
--   `{vlsingle,vlagent,etc}.go` - build on top of `app.go` and provide the
+-   `{vlinstance,vlagent}.go` - build on top of `app.go` and provide the
     code for starting a specific application.
 -   `client.go` - provides helper functions for sending HTTP requests to
     applications.
