@@ -5740,6 +5740,16 @@ then the number of parallel readers equals the `concurrency` value (capped to `2
 
 The default number of parallel readers can be configured via `-defaultParallelReaders` command-line flag.
 
+Partitions offloaded to [object storage](https://docs.victoriametrics.com/victorialogs/#object-storage) use their own number of parallel readers,
+since reading from object storage has much higher latency. It can be set via `offload_parallel_readers` query option:
+
+```logsql
+options(offload_parallel_readers=500) _time:1y error | count()
+```
+
+If the `offload_parallel_readers` option isn't set, then the `parallel_readers` option is used for offloaded partitions too if it is set.
+Otherwise the number of parallel readers for offloaded partitions is configured via `-offload.defaultParallelReaders` command-line flag.
+
 The `parallel_readers` option is applied individually to every `vlstorage` node in [VictoriaLogs cluster](https://docs.victoriametrics.com/victorialogs/cluster/).
 
 Note that too large a number of parallel readers may result in excessive usage of RAM and CPU.

@@ -260,7 +260,8 @@ func (s *Storage) runQuery(qctx *QueryContext, writeBlock writeBlockResultFunc) 
 
 	search := func(stopCh <-chan struct{}, writeBlockToPipes writeBlockResultFunc) error {
 		workersCount := q.GetParallelReaders(s.defaultParallelReaders)
-		s.searchParallel(workersCount, sso, qctx.QueryStats, stopCh, writeBlockToPipes)
+		offloadWorkersCount := q.GetOffloadParallelReaders(s.offloadParallelReaders)
+		s.searchParallel(workersCount, offloadWorkersCount, sso, qctx.QueryStats, stopCh, writeBlockToPipes)
 		return nil
 	}
 
@@ -737,6 +738,7 @@ func (s *Storage) getTenantIDs(ctx context.Context, start, end int64) ([]TenantI
 					// The search has been canceled. Just skip all the scheduled work in order to save CPU time.
 					continue
 				}
+				pt.ensureOpen()
 				tenantIDs := pt.idb.getTenantIDs()
 				tenantIDsByWorker[workerID] = append(tenantIDsByWorker[workerID], tenantIDs...)
 			}
@@ -1350,13 +1352,34 @@ func (db *DataBlock) mustInitFromBlockResult(br *blockResult) {
 // searchParallel searches for the matching rows according to sso.
 //
 // It uses workersCount parallel workers for the search and calls writeBlock for each matching block.
-func (s *Storage) searchParallel(workersCount int, sso *storageSearchOptions, qs *QueryStats, stopCh <-chan struct{}, writeBlock writeBlockResultFunc) {
+// Offloaded partitions are searched by offloadWorkersCount parallel workers.
+func (s *Storage) searchParallel(workersCount, offloadWorkersCount int, sso *storageSearchOptions, qs *QueryStats, stopCh <-chan struct{}, writeBlock writeBlockResultFunc) {
 	cso := sso.cso
+
+	// Select partitions according to the selected time range
+	allPtws, ptwsDecRef := s.getPartitionsForTimeRange(cso.minTimestamp, cso.maxTimestamp, false)
+	defer ptwsDecRef()
+
+	var ptws, offloadPtws []*partitionWrapper
+	for _, ptw := range allPtws {
+		if ptw.pt.isRemote {
+			offloadPtws = append(offloadPtws, ptw)
+		} else {
+			ptws = append(ptws, ptw)
+		}
+	}
+	if len(ptws) == 0 {
+		workersCount = 0
+	}
+	if len(offloadPtws) == 0 {
+		offloadWorkersCount = 0
+	}
+	totalWorkersCount := workersCount + offloadWorkersCount
 
 	// spin up workers
 	var wg sync.WaitGroup
-	workCh := make(chan *blockSearchWorkBatch, workersCount)
-	for workerID := range workersCount {
+	workCh := make(chan *blockSearchWorkBatch, totalWorkersCount)
+	for workerID := range totalWorkersCount {
 		wg.Go(func() {
 			qsLocal := &QueryStats{}
 			bs := getBlockSearch()
@@ -1400,18 +1423,18 @@ func (s *Storage) searchParallel(workersCount int, sso *storageSearchOptions, qs
 		})
 	}
 
-	// Select partitions according to the selected time range
-	ptws, ptwsDecRef := s.getPartitionsForTimeRange(cso.minTimestamp, cso.maxTimestamp)
-	defer ptwsDecRef()
-
 	// Schedule concurrent search across matching partitions.
-	psfs := make([]partitionSearchFinalizer, 0, len(ptws))
+	psfs := make([]partitionSearchFinalizer, 0, len(allPtws))
 	var psfsLock sync.Mutex
 
 	var wgSearchers sync.WaitGroup
-	var idxGlobal atomic.Int64
+	var idxGlobal, offloadIdxGlobal atomic.Int64
 
-	for range workersCount {
+	for i := range totalWorkersCount {
+		ptws, idxGlobal := ptws, &idxGlobal
+		if i >= workersCount {
+			ptws, idxGlobal = offloadPtws, &offloadIdxGlobal
+		}
 		wgSearchers.Go(func() {
 			for {
 				idx := idxGlobal.Add(1) - 1
@@ -1454,8 +1477,10 @@ func (s *Storage) searchParallel(workersCount int, sso *storageSearchOptions, qs
 
 // getPartitionsForTimeRange returns partitions covered by [minTimestamp, maxTimestamp] time range.
 //
+// If isWrite is set, then read-only partitions are skipped and the returned partitions are referenced for writing.
+//
 // The caller must call ptwsDecRef when the returned partitions are no longer needed.
-func (s *Storage) getPartitionsForTimeRange(minTimestamp, maxTimestamp int64) (ptws []*partitionWrapper, ptwsDecRef func()) {
+func (s *Storage) getPartitionsForTimeRange(minTimestamp, maxTimestamp int64, isWrite bool) (ptws []*partitionWrapper, ptwsDecRef func()) {
 	s.partitionsLock.Lock()
 
 	// s.partitions are sorted by partitionWrapper.day. Use binary search for finding partitions for the given [minTimestamp, maxTimestamp] time range.
@@ -1473,16 +1498,29 @@ func (s *Storage) getPartitionsForTimeRange(minTimestamp, maxTimestamp int64) (p
 
 	// Copy the selected partitions, so they don't interfere with s.partitions.
 	ptws = append([]*partitionWrapper{}, ptwsTmp...)
+	if isWrite {
+		ptws = slices.DeleteFunc(ptws, func(ptw *partitionWrapper) bool {
+			return ptw.isReadOnly.Load()
+		})
+	}
 
 	for _, ptw := range ptws {
-		ptw.incRef()
+		if isWrite {
+			ptw.incWriteRef()
+		} else {
+			ptw.incRef()
+		}
 	}
 
 	s.partitionsLock.Unlock()
 
 	ptwsDecRef = func() {
 		for _, ptw := range ptws {
-			ptw.decRef()
+			if isWrite {
+				ptw.decWriteRef()
+			} else {
+				ptw.decRef()
+			}
 		}
 	}
 
@@ -1502,6 +1540,7 @@ func (pt *partition) search(sso *storageSearchOptions, qs *QueryStats, workCh ch
 }
 
 func (pt *partition) getSearchOptions(sso *storageSearchOptions) *partitionSearchOptions {
+	pt.ensureOpen()
 	tenantIDs := sso.tenantIDs
 	var streamIDs []streamID
 
@@ -1606,9 +1645,9 @@ func (ddb *datadb) search(pso *partitionSearchOptions, qs *QueryStats, workCh ch
 	}
 
 	// Apply search to matching parts.
-	for _, pw := range pws {
+	forEachPartWithPrefetch(pws, pso.filter, func(pw *partWrapper) {
 		pw.p.search(pso, qs, workCh, stopCh)
-	}
+	})
 
 	return pwsDecRef
 }
@@ -1638,12 +1677,12 @@ func (ddb *datadb) getPartsForTimeRange(minTimestamp, maxTimestamp int64) (pws [
 
 func (p *part) search(pso *partitionSearchOptions, qs *QueryStats, workCh chan<- *blockSearchWorkBatch, stopCh <-chan struct{}) {
 	bhss := getBlockHeaders()
+	defer putBlockHeaders(bhss)
 	if len(pso.tenantIDs) > 0 {
 		p.searchByTenantIDs(pso, qs, bhss, workCh, stopCh)
 	} else {
 		p.searchByStreamIDs(pso, qs, bhss, workCh, stopCh)
 	}
-	putBlockHeaders(bhss)
 }
 
 func (p *part) hasMatchingRows(pso *partitionSearchOptions, stopCh <-chan struct{}) bool {
@@ -1658,6 +1697,11 @@ func (p *part) hasMatchingRows(pso *partitionSearchOptions, stopCh <-chan struct
 			qsLocal := &QueryStats{}
 			bs := getBlockSearch()
 			bm := getBitmap(0)
+
+			defer func() {
+				putBlockSearch(bs)
+				putBitmap(bm)
+			}()
 
 			for bswb := range workCh {
 				bsws := bswb.bsws
@@ -1676,9 +1720,6 @@ func (p *part) hasMatchingRows(pso *partitionSearchOptions, stopCh <-chan struct
 				bswb.bsws = bswb.bsws[:0]
 				putBlockSearchWorkBatch(bswb)
 			}
-
-			putBlockSearch(bs)
-			putBitmap(bm)
 		})
 	}
 

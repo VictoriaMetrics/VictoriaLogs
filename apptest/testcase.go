@@ -180,8 +180,15 @@ func (tc *TestCase) MustStartVlagent(instance string, remoteWriteURLs []string, 
 func (tc *TestCase) MustStartDefaultVlcluster() *Vlinstance {
 	tc.t.Helper()
 
-	instance := "vlcluster"
-	app := MustStartVlcluster(tc.t, instance, nil, tc.cli)
+	return tc.MustStartVlcluster("vlcluster", nil)
+}
+
+// MustStartVlcluster starts vlcluster, passing the flags returned by storageFlags to the given storage node.
+// storageFlags may be nil.
+func (tc *TestCase) MustStartVlcluster(instance string, storageFlags func(node int) []string) *Vlinstance {
+	tc.t.Helper()
+
+	app := MustStartVlcluster(tc.t, instance, storageFlags, tc.cli)
 	tc.addApp(instance, app)
 	return app
 }

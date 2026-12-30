@@ -125,7 +125,7 @@ func testFilterMatchForStorage(t *testing.T, s *Storage, tenantID TenantID, f fi
 	var results []result
 
 	const workersCount = 3
-	s.searchParallel(workersCount, sso, qs, nil, func(_ uint, br *blockResult) {
+	s.searchParallel(workersCount, workersCount, sso, qs, nil, func(_ uint, br *blockResult) {
 		// Verify columns
 		cs := br.getColumns()
 		if len(cs) != 2 {

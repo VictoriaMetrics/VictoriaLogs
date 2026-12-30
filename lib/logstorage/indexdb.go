@@ -36,6 +36,8 @@ type IndexdbStats struct {
 	// IndexdbSizeBytes is the size of data in indexdb.
 	IndexdbSizeBytes uint64
 
+	RemoteSizeBytes uint64
+
 	// IndexdbItemsCount is the number of items in indexdb.
 	IndexdbItemsCount uint64
 
@@ -78,6 +80,8 @@ type indexdb struct {
 	// partitionName is the name of the partition for the indexdb.
 	partitionName string
 
+	remoteSizeBytes uint64
+
 	// tb is the storage for indexdb
 	tb *mergeset.Table
 
@@ -104,9 +108,28 @@ func mustOpenIndexdb(path, partitionName string, s *Storage) *indexdb {
 	return idb
 }
 
+func newRemoteIndexdb(path, partitionName string, s *Storage, remoteSizeBytes uint64) *indexdb {
+	return &indexdb{
+		path:            path,
+		partitionName:   partitionName,
+		remoteSizeBytes: remoteSizeBytes,
+		s:               s,
+	}
+}
+
+func (idb *indexdb) mustOpenRemote() {
+	idb.tb = mergeset.MustOpenRemoteTable(idb.s.objFS, idb.path)
+}
+
+func (idb *indexdb) updateRemoteStats(d *IndexdbStats) {
+	d.RemoteSizeBytes += idb.remoteSizeBytes
+}
+
 func mustCloseIndexdb(idb *indexdb) {
-	idb.tb.MustClose()
-	idb.tb = nil
+	if idb.tb != nil {
+		idb.tb.MustClose()
+		idb.tb = nil
+	}
 	idb.s = nil
 	idb.partitionName = ""
 	idb.path = ""

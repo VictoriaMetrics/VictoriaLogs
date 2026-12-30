@@ -42,12 +42,13 @@ func MustStartVlsingle(t *testing.T, instance string, flags []string, cli *Clien
 	}
 }
 
-// MustStartVlcluster starts VictoriaLogs cluster with the given storageFlags for storage nodes.
+// MustStartVlcluster starts VictoriaLogs cluster with the flags returned by storageFlags for the given storage node.
+// storageFlags may be nil.
 // It also sets the default flags and populates the app instance state with runtime
 // values extracted from the application log (such as httpListenAddr).
 //
 // Stop must be called on the returned Vlinstance when it is no longer needed.
-func MustStartVlcluster(t *testing.T, instance string, storageFlags []string, cli *Client) *Vlinstance {
+func MustStartVlcluster(t *testing.T, instance string, storageFlags func(node int) []string, cli *Client) *Vlinstance {
 	t.Helper()
 
 	// Start storage nodes
@@ -55,7 +56,11 @@ func MustStartVlcluster(t *testing.T, instance string, storageFlags []string, cl
 	storageNodes := make([]*Vlinstance, 3)
 	for i := range 3 {
 		storageName := fmt.Sprintf("%s-storage-%d", instance, i)
-		storageNodes[i] = MustStartVlsingle(t, storageName, storageFlags, cli)
+		var flags []string
+		if storageFlags != nil {
+			flags = storageFlags(i)
+		}
+		storageNodes[i] = MustStartVlsingle(t, storageName, flags, cli)
 		storageNodeAddrs[i] = storageNodes[i].insertNode.httpListenAddr
 	}
 	storageNodeFlag := fmt.Sprintf("-storageNode=%s", strings.Join(storageNodeAddrs, ","))
@@ -348,6 +353,19 @@ func (app *Vlinstance) HTTPAddr() string {
 		panic("BUG: HTTPAddr() cannot be called for VictoriaLogs cluster")
 	}
 	return app.insertNode.httpListenAddr
+}
+
+// StorageNodes returns the instances that store the data, i.e. the leaves of the storage node tree.
+// Single-node VictoriaLogs is its own only storage node.
+func (app *Vlinstance) StorageNodes() []*Vlinstance {
+	if len(app.storageNodes) == 0 {
+		return []*Vlinstance{app}
+	}
+	var nodes []*Vlinstance
+	for _, node := range app.storageNodes {
+		nodes = append(nodes, node.StorageNodes()...)
+	}
+	return nodes
 }
 
 // StorageNode returns the i-th storage node of VictoriaLogs cluster, allowing direct log ingestion that bypasses the insert node.

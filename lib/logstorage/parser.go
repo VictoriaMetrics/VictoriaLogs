@@ -409,6 +409,9 @@ type queryOptions struct {
 	// By default the number of parallel readers equals to concurrency.
 	parallelReaders uint
 
+	// offloadParallelReaders is the number of parallel readers to use for offloaded partitions.
+	offloadParallelReaders uint
+
 	// if ignoreGlobalTimeFilter is set, then Query.AddTimeFilter doesn't add the time filter to the query and to all its subqueries.
 	ignoreGlobalTimeFilter *bool
 
@@ -438,6 +441,9 @@ func (opts *queryOptions) String() string {
 	}
 	if opts.parallelReaders > 0 {
 		a = append(a, fmt.Sprintf("parallel_readers=%d", opts.parallelReaders))
+	}
+	if opts.offloadParallelReaders > 0 {
+		a = append(a, fmt.Sprintf("offload_parallel_readers=%d", opts.offloadParallelReaders))
 	}
 	if opts.ignoreGlobalTimeFilter != nil {
 		a = append(a, fmt.Sprintf("ignore_global_time_filter=%v", *opts.ignoreGlobalTimeFilter))
@@ -490,6 +496,15 @@ func (q *Query) GetParallelReaders(defaultParallelReaders int) int {
 		n = maxParallelReaders
 	}
 	return n
+}
+
+// GetOffloadParallelReaders returns the number of parallel readers to use for offloaded partitions when executing the given query.
+func (q *Query) GetOffloadParallelReaders(defaultOffloadParallelReaders int) int {
+	n := int(q.opts.offloadParallelReaders)
+	if n <= 0 {
+		return q.GetParallelReaders(defaultOffloadParallelReaders)
+	}
+	return min(n, maxParallelReaders)
 }
 
 // GetConcurrency returns concurrency for the q.
@@ -2016,6 +2031,17 @@ func parseQueryOptions(dstOpts *queryOptions, lex *lexer) error {
 				return fmt.Errorf("cannot parse 'parallel_readers=%q' option as unsigned integer", v)
 			}
 			dstOpts.parallelReaders = uint(n)
+			dstOpts.needPrint = true
+		case "offload_parallel_readers":
+			v, err := lex.nextCompoundToken()
+			if err != nil {
+				return fmt.Errorf("cannot read 'offload_parallel_readers' value inside 'options': %w", err)
+			}
+			n, ok := tryParseUint64(v)
+			if !ok {
+				return fmt.Errorf("cannot parse 'offload_parallel_readers=%q' option as unsigned integer", v)
+			}
+			dstOpts.offloadParallelReaders = uint(n)
 			dstOpts.needPrint = true
 		case "ignore_global_time_filter":
 			v, err := lex.nextCompoundToken()
