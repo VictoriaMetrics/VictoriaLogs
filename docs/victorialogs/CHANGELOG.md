@@ -23,7 +23,7 @@ according to the following docs:
 
 ## tip
 
-**Update note 1:** [VictoriaLogs cluster](https://docs.victoriametrics.com/victorialogs/cluster/): upgrade all `vlstorage` nodes before upgrading `vlselect` nodes. In [multi-level cluster setups](https://docs.victoriametrics.com/victorialogs/cluster/#multi-level-cluster-setup), upgrade `vlselect` nodes from the lowest level to the highest level. Otherwise, facets queries may fail because older nodes cannot parse the new internal `facets_remote` pipe.
+**Update note 1:** [VictoriaLogs cluster](https://docs.victoriametrics.com/victorialogs/cluster/): upgrade all `vlstorage` nodes before upgrading `vlselect` nodes. In [multi-level cluster setups](https://docs.victoriametrics.com/victorialogs/cluster/#multi-level-cluster-setup), upgrade `vlselect` nodes from the lowest level to the highest level. Otherwise, facets queries may fail because older nodes cannot parse the new internal `facets_remote` pipe. See [#2081](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2081).
 
 * FEATURE: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): reduce CPU usage for [`pack_json`](https://docs.victoriametrics.com/victorialogs/logsql/#pack_json-pipe) and [`pack_logfmt`](https://docs.victoriametrics.com/victorialogs/logsql/#pack_logfmt-pipe) pipes. Thanks to @shraddhaag for [the pull request #2073](https://github.com/VictoriaMetrics/VictoriaLogs/pull/2073).
 
