@@ -23,6 +23,7 @@ according to the following docs:
 
 ## tip
 
+* FEATURE: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): allow placing the [`by (...)` clause](https://docs.victoriametrics.com/victorialogs/logsql/#stats-by-fields) after the stats functions. For example, `stats count() by (host)` is equivalent to `stats by (host) count()`. See [#2000](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2000).
 * FEATURE: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): reduce CPU usage for [`pack_json`](https://docs.victoriametrics.com/victorialogs/logsql/#pack_json-pipe) and [`pack_logfmt`](https://docs.victoriametrics.com/victorialogs/logsql/#pack_logfmt-pipe) pipes. Thanks to @shraddhaag for [the pull request #2073](https://github.com/VictoriaMetrics/VictoriaLogs/pull/2073).
 
 * BUGFIX: [LogsQL](https://docs.victoriametrics.com/victorialogs/logsql/): fix a crash when a query sets the [`concurrency` option](https://docs.victoriametrics.com/victorialogs/logsql/#concurrency-query-option) to a too big value, such as `options(concurrency=9223372036854775808)`. See [#2074](https://github.com/VictoriaMetrics/VictoriaLogs/issues/2074).

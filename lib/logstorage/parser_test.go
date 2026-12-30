@@ -2664,6 +2664,18 @@ func TestParseQuery_Success(t *testing.T) {
 	  fields x # another comment
 	  |filter "foo#this#isn't a comment"#this is comment`, `foo | fields x | filter "foo#this#isn't a comment"`)
 
+	// Trailing stats grouping is printed before the functions.
+	f(`* | stats count() by (host)`, `* | stats by (host) count(*) as "count(*)"`)
+	f(`* | count() rows, count() if (error) as errors by(_time:1m offset 30s, host) | limit 5`, `* | stats by (_time:1m offset 30s, host) count(*) as rows, count(*) if (error) as errors | limit 5`)
+	f(`* | stats count() if (error) by (host)`, `* | stats by (host) count(*) if (error) as "count(*) if (error)"`)
+	f(`* | stats json_values(a) sort by(field) limit 5 by (host)`, `* | stats by (host) json_values(a) sort by (field) limit 5 as "json_values(a) sort by (field) limit 5"`)
+
+	// "by" remains a valid result name.
+	f(`* | stats count() by`, `* | stats count(*) as "by"`)
+	f(`* | stats count() by | limit 5`, `* | stats count(*) as "by" | limit 5`)
+	f(`* | stats count() as by by (host)`, `* | stats by (host) count(*) as "by"`)
+	f(`* | stats count() "by" by (host)`, `* | stats by (host) count(*) as "by"`)
+
 	// skip 'stats' and 'filter' prefixes
 	f(`* | by (host) count() rows | rows:>10`, `* | stats by (host) count(*) as rows | filter rows:>10`)
 	f(`* | (host) count() rows, count() if (error) errors | rows:>10`, `* | stats by (host) count(*) as rows, count(*) if (error) as errors | filter rows:>10`)

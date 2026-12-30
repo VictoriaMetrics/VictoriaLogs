@@ -3739,10 +3739,17 @@ grouped by `(host, path)` fields:
 _time:5m | stats by (host, path) count() logs_total, count_uniq(ip) ips_total
 ```
 
-The `by` keyword can be skipped in `stats ...` pipe. For example, the following query is equivalent to the previous one:
+When the grouping clause precedes the stats functions, the `by` keyword can be skipped. For example, the following query is equivalent to the previous one:
 
 ```logsql
 _time:5m | stats (host, path) count() logs_total, count_uniq(ip) ips_total
+```
+
+The `by (...)` clause can also follow the last stats function{{% available_from "#" %}}. It applies to all the functions in the pipe.
+For example, the following query is equivalent to both queries above:
+
+```logsql
+_time:5m | stats count() logs_total, count_uniq(ip) ips_total by (host, path)
 ```
 
 See also:

@@ -1356,7 +1356,8 @@ func parsePipeStatsExt(lex *lexer, needStatsKeyword bool) (pipe, error) {
 		}
 	}
 
-	if lex.isKeyword("by", "(") {
+	hasLeadingBy := lex.isKeyword("by", "(")
+	if hasLeadingBy {
 		if lex.isKeyword("by") {
 			lex.nextToken()
 		}
@@ -1367,11 +1368,6 @@ func parsePipeStatsExt(lex *lexer, needStatsKeyword bool) (pipe, error) {
 		ps.byFields = bfs
 	}
 
-	seenByFields := make(map[string]*byStatsField, len(ps.byFields))
-	for _, bf := range ps.byFields {
-		seenByFields[bf.name] = bf
-	}
-
 	for {
 		e, err := parseStatsEntry(lex)
 		if err != nil {
@@ -1379,16 +1375,25 @@ func parsePipeStatsExt(lex *lexer, needStatsKeyword bool) (pipe, error) {
 		}
 		ps.entries = append(ps.entries, e)
 
-		if lex.isQueryPartTrailer() {
+		if !lex.isKeyword(",") {
 			break
 		}
-		if !lex.isKeyword(",") {
-			if lex.isKeyword("by") || lex.isPrevRawToken([]string{"by"}) {
-				return nil, fmt.Errorf("'by (...)' must be put in front of stats functions")
-			}
-			return nil, fmt.Errorf("unexpected token %q after [%s]; want ',', '|', ';' or ')'", lex.token, e)
+		lex.nextToken()
+	}
+
+	if lex.isKeyword("by") {
+		if hasLeadingBy {
+			return nil, fmt.Errorf("duplicate 'by' clause in 'stats' pipe")
 		}
 		lex.nextToken()
+		bfs, err := parseByStatsFields(lex)
+		if err != nil {
+			return nil, fmt.Errorf("cannot parse 'by' clause: %w", err)
+		}
+		ps.byFields = bfs
+	}
+	if !lex.isQueryPartTrailer() {
+		return nil, fmt.Errorf("unexpected token %q after 'stats' entries", lex.token)
 	}
 
 	for _, e := range ps.entries {
@@ -1396,6 +1401,11 @@ func parsePipeStatsExt(lex *lexer, needStatsKeyword bool) (pipe, error) {
 	}
 	if len(ps.funcs) == 0 {
 		return nil, fmt.Errorf("'stats' pipe must contain at least a single entry")
+	}
+
+	seenByFields := make(map[string]*byStatsField, len(ps.byFields))
+	for _, bf := range ps.byFields {
+		seenByFields[bf.name] = bf
 	}
 
 	seenResultNames := make(map[string]statsFunc)
@@ -1410,6 +1420,18 @@ func parsePipeStatsExt(lex *lexer, needStatsKeyword bool) (pipe, error) {
 	}
 
 	return &ps, nil
+}
+
+func isStatsByClause(lex *lexer) bool {
+	if !lex.isKeyword("by") {
+		return false
+	}
+	// A bare "by" can also be a result name.
+	ls := lex.backupState()
+	lex.nextToken()
+	ok := lex.isKeyword("(")
+	lex.restoreState(ls)
+	return ok
 }
 
 func parseStatsEntry(lex *lexer) (pipeStatsEntry, error) {
@@ -1435,7 +1457,7 @@ func parseStatsEntry(lex *lexer) (pipeStatsEntry, error) {
 	}
 
 	resultName := ""
-	if lex.isKeyword(",") || lex.isQueryPartTrailer() {
+	if lex.isKeyword(",") || lex.isQueryPartTrailer() || isStatsByClause(lex) {
 		resultName = sf.String()
 		if iff != nil {
 			resultName += " " + iff.String()
