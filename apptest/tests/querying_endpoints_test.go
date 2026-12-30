@@ -334,14 +334,20 @@ func testStreamsResponse(t *testing.T, sut *apptest.Vlinstance) {
 }
 
 func TestFacetsFieldLimits(t *testing.T) {
-	testSingleAndCluster(t, func(t *testing.T, sut *apptest.Vlinstance) {
-		sut.JSONLineWrite(t, []string{
-			`{"x":"p","b":"3"}`,
-			`{"x":"q","b":"3"}`,
-			`{"x":"p","b":"54","c":"d"}`,
-		}, apptest.IngestOpts{StreamFields: "b"})
-		sut.ForceFlush(t)
+	t.Parallel()
 
+	rows := []string{
+		`{"x":"p","b":"3"}`,
+		`{"x":"q","b":"3"}`,
+		`{"x":"p","b":"54","c":"d"}`,
+	}
+	write := func(t *testing.T, node *apptest.Vlinstance, rows []string) {
+		t.Helper()
+		node.JSONLineWrite(t, rows, apptest.IngestOpts{StreamFields: "b"})
+		node.ForceFlush(t)
+	}
+	check := func(t *testing.T, sut *apptest.Vlinstance) {
+		t.Helper()
 		got := sut.Facets(t, "* | fields x", apptest.FacetsOpts{})
 		want := `{"facets":[{"field_name":"x","values":[{"field_value":"p","hits":2},{"field_value":"q","hits":1}]}]}`
 		if got != want {
@@ -359,5 +365,23 @@ func TestFacetsFieldLimits(t *testing.T) {
 			`{"facets":[{"field_name":"c","values":[{"field_value":"d","hits":1}]}]}`)
 		f(apptest.FacetsOpts{Limit: "1", MaxValueLen: "1", KeepConstFields: "1"},
 			`{"facets":[{"field_name":"c","values":[{"field_value":"d","hits":1}]},{"field_name":"x","values":[{"field_value":"p","hits":2}]}]}`)
+	}
+
+	t.Run("single", func(t *testing.T) {
+		tc := apptest.NewTestCase(t)
+		defer tc.Stop()
+		sut := tc.MustStartDefaultVlsingle()
+		write(t, sut, rows)
+		check(t, sut)
+	})
+	t.Run("cluster", func(t *testing.T) {
+		tc := apptest.NewTestCase(t)
+		defer tc.Stop()
+		sut := tc.MustStartDefaultVlcluster()
+
+		// Both nodes contribute x=p, and each has a different constant b.
+		write(t, sut.StorageNode(0), rows[:2])
+		write(t, sut.StorageNode(1), rows[2:])
+		check(t, sut)
 	})
 }
