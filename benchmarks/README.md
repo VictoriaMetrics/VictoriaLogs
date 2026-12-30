@@ -207,25 +207,16 @@ sudo systemd-run --scope --uid=$USER \
 	./bench.test -test.run='^$' -test.bench=BenchmarkQuery -test.benchtime=1x
 ```
 
-The limits apply to the disk that holds `/path/to/datasets`.
+- Every read from a cloud disk goes over the network, which takes extra time. The limits do not simulate this delay, so a query may run faster than on a real cloud disk.
+- A cloud disk usually uses ext4, where Linux reads up to 128 KB of a file in advance. On btrfs it reads up to 4 MB in advance, which takes fewer disk reads, so a query may run faster than on a real cloud disk. If the datasets are on btrfs, lower this size to 128 KB: `echo 128 | sudo tee /sys/class/bdi/btrfs-*/read_ahead_kb`.
 
 ### macOS
 
-Put the datasets on a separate APFS volume and turn off Spotlight there.
-Then remounting the volume drops its cache without touching the rest of the system:
+There is no reliable way to simulate a cloud disk on macOS.
+If a benchmark measures disk reads, run it in a Linux VM and follow the Linux instructions above.
 
-```sh
-diskutil apfs addVolume <container> APFS VLBench
-sudo mdutil -i off /Volumes/VLBench
-diskutil unmount /Volumes/VLBench && diskutil mount VLBench
-```
+Run a benchmark directly on macOS only if its results do not depend on the disk speed, for example:
 
-Slow the volume down with `dmc`. This command adds 1 ms to every read and sets 140 MB/s as the read and write speed:
-
-```sh
-sudo dmc configure /Volumes/VLBench SSD 1000 140 140 3 33554432 33554432 256 256
-sudo dmc start /Volumes/VLBench
-```
-
-- `dmc` delays every read, but it does not limit the total speed. Reading a big file with `dd` still gives about 400 MB/s. So it shows the cost of extra reads, but not the cost of reaching the disk limit.
-- Remounting the volume turns `dmc` off, so run `dmc start` again after every remount.
+- Warm queries, which read the data from the page cache.
+- Benchmarks of a single function.
+- Comparing the number of processed blocks or the amount of data read between two versions.
