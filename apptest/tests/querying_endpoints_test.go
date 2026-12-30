@@ -332,3 +332,32 @@ func testStreamsResponse(t *testing.T, sut *apptest.Vlinstance) {
 	responseExpected = `{"values":[{"value":"{foo=\"bar\",x=\"y\"}","hits":1},{"value":"{foo=\"bar\",x=\"z\"}","hits":1}]}`
 	f(query, true, responseExpected)
 }
+
+func TestFacetsFieldLimits(t *testing.T) {
+	testSingleAndCluster(t, func(t *testing.T, sut *apptest.Vlinstance) {
+		sut.JSONLineWrite(t, []string{
+			`{"x":"p","b":"3"}`,
+			`{"x":"q","b":"3"}`,
+			`{"x":"p","b":"54","c":"d"}`,
+		}, apptest.IngestOpts{StreamFields: "b"})
+		sut.ForceFlush(t)
+
+		got := sut.Facets(t, "* | fields x", apptest.FacetsOpts{})
+		want := `{"facets":[{"field_name":"x","values":[{"field_value":"p","hits":2},{"field_value":"q","hits":1}]}]}`
+		if got != want {
+			t.Fatalf("unexpected facets for x\ngot\n%s\nwant\n%s", got, want)
+		}
+
+		f := func(opts apptest.FacetsOpts, want string) {
+			t.Helper()
+			got := sut.Facets(t, "* | fields b,c,x", opts)
+			if got != want {
+				t.Fatalf("unexpected facets for %+v\ngot\n%s\nwant\n%s", opts, got, want)
+			}
+		}
+		f(apptest.FacetsOpts{MaxValuesPerField: "1", KeepConstFields: "1"},
+			`{"facets":[{"field_name":"c","values":[{"field_value":"d","hits":1}]}]}`)
+		f(apptest.FacetsOpts{Limit: "1", MaxValueLen: "1", KeepConstFields: "1"},
+			`{"facets":[{"field_name":"c","values":[{"field_value":"d","hits":1}]},{"field_name":"x","values":[{"field_value":"p","hits":2}]}]}`)
+	})
+}

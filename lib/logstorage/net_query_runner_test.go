@@ -56,7 +56,8 @@ func TestSplitQueryToRemoteAndLocal(t *testing.T) {
 	f(`foo | drop_empty_fields`, `foo | drop_empty_fields`, ``)
 	f(`foo | extract "foo<bar>baz"`, `foo | extract "foo<bar>baz"`, ``)
 	f(`foo | extract_regexp "foo(?P<ip>[^;]+)"`, `foo | extract_regexp "foo(?P<ip>[^;]+)"`, ``)
-	f(`foo | facets`, `foo | facets 18446744073709551615`, `stats by (field_name, field_value) sum(hits) as hits | total_stats by (field_name) count(*) as field_values_count | filter field_values_count:<=1000 | delete field_values_count | sort by (hits desc) partition by (field_name) limit 10 | sort by (field_name, hits desc, field_value) | fields field_name, field_value, hits`)
+	f(`foo | facets`, `foo | facets_remote`, `facets_local`)
+	f(`foo | facets_remote`, `foo | facets_remote`, `facets_proxy`)
 	f(`foo | field_names`, `foo | field_names`, `stats by (name) sum(hits) as hits`)
 	f(`foo | field_names as hits`, `foo | field_names as hitss`, `stats by (hitss) sum(hits) as hits | rename hitss as hits`)
 	f(`foo | field_values x`, `foo | field_values x`, `field_values_local x`)
@@ -177,4 +178,75 @@ func TestNetQueryRunnerQueryMemory(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "not enough memory:") {
 		t.Fatalf("unexpected error; got %v; want the query memory limit error", err)
 	}
+}
+
+func TestNetQueryRunnerFacets(t *testing.T) {
+	nodes := [][][]Field{
+		{
+			{{"x", "p"}, {"b", "3"}, {"hits", "0"}},
+			{{"x", "q"}, {"b", "3"}, {"hits", "0"}},
+		},
+		{
+			{{"x", "p"}, {"b", "54"}, {"c", "d"}, {"hits", "0"}},
+		},
+	}
+
+	// Round-trip the remote query at every hop, just as on the wire.
+	var run func(q *Query, depth int, write WriteDataBlockFunc) error
+	run = func(q *Query, depth int, write WriteDataBlockFunc) error {
+		nqr := NewNetQueryRunner(newTestQueryContext(nil, q), nil, write)
+		return nqr.Run(context.Background(), 2, func(_ <-chan struct{}, remote *Query, next WriteDataBlockFunc) error {
+			rq := mustParseQuery(remote.String())
+			if depth > 0 {
+				return run(rq, depth-1, next)
+			}
+			for i, rows := range nodes {
+				search := func(_ <-chan struct{}, send writeBlockResultFunc) error {
+					var br blockResult
+					br.mustInitFromRows(rows)
+					send(0, &br)
+					return nil
+				}
+				out := WriteDataBlockFunc(func(_ uint, db *DataBlock) { next(uint(i), db) })
+				if err := runPipes(newTestQueryContext(nil, rq), rq.pipes, search, out.newBlockResultWriter(), 1); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+
+	f := func(query, want string) {
+		t.Helper()
+		for _, depth := range []int{0, 2} {
+			var got strings.Builder
+			err := run(mustParseQuery(query), depth, func(_ uint, db *DataBlock) {
+				cs := db.GetColumns(false)
+				for i := range db.RowsCount() {
+					fmt.Fprintf(&got, "%s=%s:%s ", cs[0].Values[i], cs[1].Values[i], cs[2].Values[i])
+				}
+			})
+			if err != nil {
+				t.Fatalf("%s with %d proxies: %s", query, depth, err)
+			}
+			if s := strings.TrimSpace(got.String()); s != want {
+				t.Fatalf("%s with %d proxies: got %q; want %q", query, depth, s, want)
+			}
+		}
+	}
+	f("* | fields x | facets", "x=p:2 x=q:1")
+	// A node without any values for c must still contribute its row count.
+	f("* | fields c | facets", "c=d:1")
+	f("* | fields b,c,x | facets max_values_per_field 1 keep_const_fields", "c=d:1")
+	f("* | fields b,c,x | facets 1 max_value_len 1 keep_const_fields", "c=d:1 x=p:2")
+	f("* | fields c,hits,x | facets max_values_per_field 2", "c=d:1 x=p:2 x=q:1")
+	f("* | fields hits | facets keep_const_fields", "hits=0:3")
+
+	// The global winner isn't the most frequent value on either node.
+	nodes = [][][]Field{
+		{{{"x", "a"}}, {{"x", "a"}}, {{"x", "a"}}, {{"x", "p"}}, {{"x", "p"}}},
+		{{{"x", "b"}}, {{"x", "b"}}, {{"x", "b"}}, {{"x", "p"}}, {{"x", "p"}}},
+	}
+	f("* | fields x | facets 1 max_values_per_field 3", "x=p:4")
+	f("* | fields x | facets max_values_per_field 2", "")
 }

@@ -2,7 +2,6 @@ package logstorage
 
 import (
 	"fmt"
-	"math"
 	"sort"
 	"sync"
 	"unsafe"
@@ -38,10 +37,20 @@ type pipeFacets struct {
 	//
 	// by default such fields are skipped, since they do not help investigating the selected logs.
 	keepConstFields bool
+
+	mode pipeStatsMode
 }
 
 func (pf *pipeFacets) String() string {
 	s := "facets"
+	switch pf.mode {
+	case pipeStatsModeRemote:
+		s = "facets_remote"
+	case pipeStatsModeLocal:
+		s = "facets_local"
+	case pipeStatsModeProxy:
+		s = "facets_proxy"
+	}
 	if pf.limit != pipeFacetsDefaultLimit {
 		s += fmt.Sprintf(" %d", pf.limit)
 	}
@@ -57,20 +66,15 @@ func (pf *pipeFacets) String() string {
 	return s
 }
 
-func (pf *pipeFacets) splitToRemoteAndLocal(timestamp int64) (pipe, []pipe) {
-	pRemote := *pf
-	pRemote.limit = math.MaxUint64
-
-	psLocalStr := fmt.Sprintf(`stats by (field_name, field_value) sum(hits) as hits
-	        | total_stats by (field_name) count() as field_values_count
-		| filter field_values_count:<=%d
-		| delete field_values_count
-		| sort by (hits desc) limit %d partition by (field_name)
-		| sort by (field_name, hits desc, field_value)
-		| fields field_name, field_value, hits`, pf.maxValuesPerField, pf.limit)
-	psLocal := mustParsePipes(psLocalStr, timestamp)
-
-	return &pRemote, psLocal
+func (pf *pipeFacets) splitToRemoteAndLocal(_ int64) (pipe, []pipe) {
+	// Only the final coordinator can determine constant fields and top values.
+	remote, local := *pf, *pf
+	remote.mode = pipeStatsModeRemote
+	local.mode = pipeStatsModeLocal
+	if pf.mode == pipeStatsModeRemote {
+		local.mode = pipeStatsModeProxy
+	}
+	return &remote, []pipe{&local}
 }
 
 func (pf *pipeFacets) canLiveTail() bool {
@@ -129,6 +133,8 @@ type pipeFacetsProcessor struct {
 }
 
 type pipeFacetsProcessorShard struct {
+	err error
+
 	// pfp points to the parent pipeFacetsProcessor.
 	pfp *pipeFacetsProcessor
 
@@ -158,11 +164,49 @@ func (fhs *pipeFacetsFieldHits) enableIgnoreField() {
 
 // writeBlock writes br to shard.
 func (shard *pipeFacetsProcessorShard) writeBlock(br *blockResult) {
+	if shard.pfp.pf.mode.needImportState() {
+		shard.mergeFacets(br)
+		return
+	}
 	cs := br.getColumns()
 	for _, c := range cs {
 		shard.updateFacetsForColumn(br, c)
 	}
 	shard.rowsTotal += uint64(br.rowsLen)
+}
+
+// Empty values are never counted by facets, so they can carry metadata
+// without reserving any field names. Positive hits give the total row count,
+// including rows missing a field. Zero hits invalidate the named field.
+func (shard *pipeFacetsProcessorShard) mergeFacets(br *blockResult) {
+	names := br.getColumnByName("field_name").getValues(br)
+	values := br.getColumnByName("field_value").getValues(br)
+	counts := br.getColumnByName("hits").getValues(br)
+	for i, name := range names {
+		hits, ok := tryParseUint64(counts[i])
+		if !ok {
+			shard.err = fmt.Errorf("invalid remote facets hit count %q", counts[i])
+			shard.pfp.cancel()
+			return
+		}
+		v := values[i]
+		if v == "" && hits > 0 {
+			shard.rowsTotal += hits
+			continue
+		}
+		fhs := shard.getFieldHits(name)
+		if fhs.mustIgnore {
+			continue
+		}
+		if v == "" {
+			fhs.enableIgnoreField()
+			continue
+		}
+		shard.updateStateGeneric(fhs, v, hits)
+		if fhs.m.entriesCount() > shard.pfp.pf.maxValuesPerField {
+			fhs.enableIgnoreField()
+		}
+	}
 }
 
 func (shard *pipeFacetsProcessorShard) updateFacetsForColumn(br *blockResult, c *blockResultColumn) {
@@ -351,6 +395,9 @@ func (pfp *pipeFacetsProcessor) flush() error {
 	hmasByFieldName := make(map[string][]*hitsMapAdaptive)
 	rowsTotal := uint64(0)
 	for _, shard := range shards {
+		if shard.err != nil {
+			return shard.err
+		}
 		if needStop(pfp.stopCh) {
 			return nil
 		}
@@ -379,6 +426,15 @@ func (pfp *pipeFacetsProcessor) flush() error {
 	wctx := &pipeFacetsWriteContext{
 		pfp: pfp,
 	}
+	export := pfp.pf.mode.needExportState()
+	if export {
+		if rowsTotal > 0 {
+			wctx.writeRow("", "", rowsTotal)
+		}
+		for name := range ignoreFields {
+			wctx.writeRow(name, "", 0)
+		}
+	}
 	limit := pfp.pf.limit
 	for _, fieldName := range fieldNames {
 		if needStop(pfp.stopCh) {
@@ -399,6 +455,9 @@ func (pfp *pipeFacetsProcessor) flush() error {
 			entriesCount += hm.entriesCount()
 		}
 		if entriesCount > pfp.pf.maxValuesPerField {
+			if export {
+				wctx.writeRow(fieldName, "", 0)
+			}
 			continue
 		}
 
@@ -407,15 +466,20 @@ func (pfp *pipeFacetsProcessor) flush() error {
 			vs = appendTopEntryFacets(vs, hm)
 		}
 
-		if len(vs) == 1 && vs[0].hits == rowsTotal && !wctx.pfp.pf.keepConstFields {
-			// Skip field with constant value.
-			continue
-		}
-		sort.Slice(vs, func(i, j int) bool {
-			return vs[i].hits > vs[j].hits
-		})
-		if uint64(len(vs)) > limit {
-			vs = vs[:limit]
+		if !export {
+			if len(vs) == 1 && vs[0].hits == rowsTotal && !wctx.pfp.pf.keepConstFields {
+				// Skip field with constant value.
+				continue
+			}
+			sort.Slice(vs, func(i, j int) bool {
+				if vs[i].hits == vs[j].hits {
+					return vs[i].k < vs[j].k
+				}
+				return vs[i].hits > vs[j].hits
+			})
+			if uint64(len(vs)) > limit {
+				vs = vs[:limit]
+			}
 		}
 		for _, v := range vs {
 			if needStop(pfp.stopCh) {
@@ -508,7 +572,10 @@ func (wctx *pipeFacetsWriteContext) flush() {
 }
 
 func parsePipeFacets(lex *lexer) (pipe, error) {
-	if !lex.isKeyword("facets") {
+	mode := pipeStatsModeDefault
+	if lex.isKeyword("facets_remote") {
+		mode = pipeStatsModeRemote
+	} else if !lex.isKeyword("facets") {
 		return nil, fmt.Errorf("expecting 'facets'; got %q", lex.token)
 	}
 	lex.nextToken()
@@ -526,6 +593,7 @@ func parsePipeFacets(lex *lexer) (pipe, error) {
 	}
 
 	pf := &pipeFacets{
+		mode:              mode,
 		limit:             limit,
 		maxValuesPerField: pipeFacetsDefaultMaxValuesPerField,
 		maxValueLen:       pipeFacetsDefaultMaxValueLen,

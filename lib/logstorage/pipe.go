@@ -224,6 +224,7 @@ func initPipeParsers() {
 		"extract_regexp":    parsePipeExtractRegexp,
 		"eval":              parsePipeMath,
 		"facets":            parsePipeFacets,
+		"facets_remote":     parsePipeFacets,
 		"field_names":       parsePipeFieldNames,
 		"field_values":      parsePipeFieldValues,
 		"fields":            parsePipeFields,
