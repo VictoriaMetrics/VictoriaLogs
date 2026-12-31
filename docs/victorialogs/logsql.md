@@ -3609,6 +3609,23 @@ It is recommended to limit the number of logs before sorting with the following 
 - Reducing the selected time range with [time filter](https://docs.victoriametrics.com/victorialogs/logsql/#time-filter).
 - Using more specific [filters](https://docs.victoriametrics.com/victorialogs/logsql/#filters), so they select less logs.
 - Limiting the number of selected [fields](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model) via [`fields` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#fields-pipe).
+- Putting pipes that aren't needed for sorting after `sort ... limit N`, so they process only `N` logs. For example, `_time:1h | sort by (_time desc) limit 10 | unpack_json | math duration_ms / 1000 as duration_seconds`.
+
+VictoriaLogs has a special optimization for `sort by (_time) limit N`. It works correctly only if the original [`_time` field](https://docs.victoriametrics.com/victorialogs/keyconcepts/#time-field) isn't replaced before sorting.
+The [`unpack_json`](https://docs.victoriametrics.com/victorialogs/logsql/#unpack_json-pipe), [`unpack_logfmt`](https://docs.victoriametrics.com/victorialogs/logsql/#unpack_logfmt-pipe) and [`unpack_syslog`](https://docs.victoriametrics.com/victorialogs/logsql/#unpack_syslog-pipe) pipes replace it
+when the unpacked data also contains a `_time` field, so the query may return incorrect results.
+
+If you need to sort by the unpacked `_time` field, then store it under another name and sort by the new name. Use `result_prefix` for this:
+
+```logsql
+_time:1h | unpack_json result_prefix "json_" | sort by (json__time desc) limit 10
+```
+
+Or rename the field after unpacking with the [`rename` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#rename-pipe):
+
+```logsql
+_time:1h | unpack_json | rename _time as _timestamp | sort by (_timestamp desc) limit 10
+```
 
 See also:
 
