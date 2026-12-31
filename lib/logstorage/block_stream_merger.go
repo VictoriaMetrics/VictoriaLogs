@@ -96,7 +96,7 @@ type blockStreamMerger struct {
 	// rowsTmp is temporary storage for log entries during merge.
 	rowsTmp rows
 
-	// uncompressedRowsSizeBytes is the current size of uncompressed rows.
+	// uncompressedRowsSizeBytes is the current size of uncompressed rows, including the rows dropped by dropFilter.
 	//
 	// It is used for flushing rows to blocks when their size reaches maxUncompressedBlockSize
 	uncompressedRowsSizeBytes uint64
@@ -182,6 +182,10 @@ func (bsm *blockStreamMerger) mustInit(idb *indexdb, bsw *blockStreamWriter, bsr
 // mustWriteBlock writes bd to bsm
 func (bsm *blockStreamMerger) mustWriteBlock(bd *blockData) {
 	bsm.checkNextBlock(bd)
+	if bsm.canDropWholeBlock(bd) {
+		// Fast path: drop the whole bd without unpacking it.
+		return
+	}
 	switch {
 	case !bd.streamID.equal(&bsm.streamID):
 		// The bd contains another streamID.
@@ -254,12 +258,6 @@ func (bsm *blockStreamMerger) mustWriteBlockData(bd *blockData) {
 
 	td := &bd.timestampsData
 	if bsm.needDropRows(&bd.streamID, td.minTimestamp, td.maxTimestamp) {
-		if _, ok := bsm.dropFilter.filter.(*filterNoop); ok {
-			// Fast path - drop the whole bd.
-			// This path occurs when the dropFilter contains only stream filter - '{...}'.
-			// The stream filter goes to dropFilter.streamFilter, while dropFilter.filter becomes noop.
-			return
-		}
 		// Slow path - unpack bd and drop the needed rows before the merge.
 		bsm.mustMergeRows(bd)
 		return
@@ -312,17 +310,32 @@ func (bsm *blockStreamMerger) mustUnmarshalRows(bd *blockData) {
 		logger.Panicf("FATAL: cannot merge %s: cannot unmarshal log entries from blockData: %s", bsm.ReadersPaths(), err)
 	}
 
+	// Count the dropped rows too, since their data stays in bsm.sbu until the rows are flushed.
+	// Otherwise bsm.sbu grows without limits when all the rows of a long stream are dropped.
+	bsm.uncompressedRowsSizeBytes += uncompressedRowsSizeBytes(bsm.rows.rows[rowsLen:])
+
 	td := &bd.timestampsData
 	if bsm.needDropRows(&bd.streamID, td.minTimestamp, td.maxTimestamp) {
 		stream, streamID := bsm.getStreamAndStreamID()
 		bsm.rows.skipRowsByDropFilter(bsm.dropFilter, &bsm.dropFilterFields, rowsLen, stream, streamID)
 	}
-
-	bsm.uncompressedRowsSizeBytes += uncompressedRowsSizeBytes(bsm.rows.rows[rowsLen:])
 }
 
 func (bsm *blockStreamMerger) needDropRows(sid *streamID, minTimestamp, maxTimestamp int64) bool {
 	return bsm.dropFilter != nil && bsm.dropFilter.matchStreamID(sid) && bsm.dropFilter.cso.matchTimeRange(minTimestamp, maxTimestamp)
+}
+
+// canDropWholeBlock returns true if all the rows in bd match bsm.dropFilter.
+//
+// This is the case when the dropFilter contains only stream filter '{...}' and time filters (delete query always contains time filter),
+// which cover the whole bd time range.
+func (bsm *blockStreamMerger) canDropWholeBlock(bd *blockData) bool {
+	td := &bd.timestampsData
+	if !bsm.needDropRows(&bd.streamID, td.minTimestamp, td.maxTimestamp) {
+		return false
+	}
+	df := bsm.dropFilter
+	return hasOnlyTimeFilters(df.filter) && td.minTimestamp >= df.cso.minTimestamp && td.maxTimestamp <= df.cso.maxTimestamp
 }
 
 func (bsm *blockStreamMerger) setStreamID(sid streamID) {

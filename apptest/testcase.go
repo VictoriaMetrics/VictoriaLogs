@@ -142,7 +142,7 @@ func (tc *TestCase) Assert(opts *AssertOptions) {
 
 // MustStartDefaultVlsingle is a test helper function that starts an instance of
 // vlsingle with defaults suitable for most tests.
-func (tc *TestCase) MustStartDefaultVlsingle() *Vlsingle {
+func (tc *TestCase) MustStartDefaultVlsingle() *Vlinstance {
 	tc.t.Helper()
 
 	return tc.MustStartVlsingle("vlsingle", nil)
@@ -150,7 +150,7 @@ func (tc *TestCase) MustStartDefaultVlsingle() *Vlsingle {
 
 // MustStartVlsingle is a test helper function that starts an instance of
 // vlsingle and fails the test if the app fails to start.
-func (tc *TestCase) MustStartVlsingle(instance string, flags []string) *Vlsingle {
+func (tc *TestCase) MustStartVlsingle(instance string, flags []string) *Vlinstance {
 	tc.t.Helper()
 
 	app := MustStartVlsingle(tc.t, instance, flags, tc.cli)
@@ -176,8 +176,8 @@ func (tc *TestCase) MustStartVlagent(instance string, remoteWriteURLs []string, 
 	return app
 }
 
-// MustStartDefaultVlcluster starts Vlcluster with default settings
-func (tc *TestCase) MustStartDefaultVlcluster() *Vlcluster {
+// MustStartDefaultVlcluster starts vlcluster with default settings
+func (tc *TestCase) MustStartDefaultVlcluster() *Vlinstance {
 	tc.t.Helper()
 
 	instance := "vlcluster"

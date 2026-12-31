@@ -15,12 +15,8 @@ import (
 	"time"
 )
 
-// Regular expressions for runtime information to extract from the app logs.
-var (
-	httpListenAddrRE = regexp.MustCompile(`started server at http://(.*:\d{1,5})/`)
-
-	logsStorageDataPathRE = regexp.MustCompile(`opening storage at -storageDataPath=(.*)`)
-)
+// httpListenAddrRE extracts the address of the started HTTP server from the app logs.
+var httpListenAddrRE = regexp.MustCompile(`started server at http://(.*:\d{1,5})/`)
 
 // app represents an instance of some VictoriaLogs server (such as vlsingle or vlagent).
 type app struct {
