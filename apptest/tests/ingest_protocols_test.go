@@ -7,10 +7,11 @@ import (
 	"github.com/VictoriaMetrics/VictoriaLogs/lib/logstorage"
 )
 
-func TestVlsingleIngestionProtocols(t *testing.T) {
-	tc := apptest.NewTestCase(t)
-	defer tc.Stop()
-	sut := tc.MustStartDefaultVlsingle()
+func TestIngestionProtocols(t *testing.T) {
+	testSingleAndCluster(t, testIngestionProtocols)
+}
+
+func testIngestionProtocols(t *testing.T, sut *apptest.Vlinstance) {
 	type opts struct {
 		query        string
 		wantLogLines []string
