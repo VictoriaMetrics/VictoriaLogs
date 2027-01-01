@@ -42,6 +42,10 @@ func testStatsQueryRange_Success(t *testing.T, sut *apptest.Vlinstance) {
 	// a single metric
 	f(`* | stats count() q`, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"q"},"values":[[1735689600,"2"]]}]}}`)
 
+	f(`app:a | stats by (app) prometheus_buckets(x) as size`, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"size_bucket","app":"a","le":"+Inf"},"values":[[1735689600,"1"]]},{"metric":{"__name__":"size_bucket","app":"a","le":"1.000e+00"},"values":[[1735689600,"1"]]},{"metric":{"__name__":"size_bucket","app":"a","le":"8.799e-01"},"values":[[1735689600,"0"]]}]}}`)
+	f(`* | stats prometheus_buckets(app) as size`, `{"status":"success","data":{"resultType":"matrix","result":[]}}`)
+	f(`app:a | copy app as le | stats by (le) prometheus_buckets(x) as size`, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"size_bucket","exported_le":"a","le":"+Inf"},"values":[[1735689600,"1"]]},{"metric":{"__name__":"size_bucket","exported_le":"a","le":"1.000e+00"},"values":[[1735689600,"1"]]},{"metric":{"__name__":"size_bucket","exported_le":"a","le":"8.799e-01"},"values":[[1735689600,"0"]]}]}}`)
+
 	// multiple metrics
 	f(`* | stats count() q, max(x) xmax`, `{"status":"success","data":{"resultType":"matrix","result":[{"metric":{"__name__":"q"},"values":[[1735689600,"2"]]},{"metric":{"__name__":"xmax"},"values":[[1735689600,"2"]]}]}}`)
 

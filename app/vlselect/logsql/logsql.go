@@ -980,7 +980,7 @@ func ProcessStatsQueryRangeRequest(ctx context.Context, w http.ResponseWriter, r
 		return
 	}
 
-	labelFields, err := ca.q.GetStatsLabelsAddGroupingByTime(step, offset)
+	labelFields, metricFields, err := ca.q.GetStatsFields(step, offset)
 	if err != nil {
 		sendPrometheusError(w, r, err)
 		return
@@ -1046,30 +1046,12 @@ func ProcessStatsQueryRangeRequest(ctx context.Context, w http.ResponseWriter, r
 				}
 
 				v := strings.Clone(c.Values[i])
-				if v == "[]" || strings.HasPrefix(v, `[{"vmrange":"`) {
-					// Special case - the value is the result of histogram() stats function.
-					// See https://docs.victoriametrics.com/victorialogs/logsql/#histogram-stats .
-					// Convert it to values for individual buckets.
-					var buckets []histogramBucket
-					if err := json.Unmarshal([]byte(v), &buckets); err == nil {
-						name := clonedColumnNames[j] + "_bucket"
-						for _, bucket := range buckets {
-							bucketLabels := make([]logstorage.Field, 0, len(labels)+1)
-							bucketLabels = append(bucketLabels, labels...)
-							bucketLabels = append(bucketLabels, logstorage.Field{
-								Name:  "vmrange",
-								Value: bucket.VMRange,
-							})
-							p := statsPoint{
-								Timestamp: ts,
-								Value:     strconv.FormatUint(bucket.Hits, 10),
-							}
-							addPoint(name, columnIdx, bucketLabels, p)
-						}
-						columnIdx++
-
-						continue
+				if bucketRows := parseHistogramRows(metricFields[c.Name], clonedColumnNames[j], labels, ts, v); bucketRows != nil {
+					for _, row := range bucketRows {
+						addPoint(row.Name, columnIdx, row.Labels, statsPoint{Timestamp: row.Timestamp, Value: row.Value})
 					}
+					columnIdx++
+					continue
 				}
 
 				p := statsPoint{
@@ -1139,7 +1121,7 @@ func ProcessStatsQueryRequest(ctx context.Context, w http.ResponseWriter, r *htt
 		return
 	}
 
-	labelFields, err := ca.q.GetStatsLabels()
+	labelFields, metricFields, err := ca.q.GetStatsFields(0, 0)
 	if err != nil {
 		sendPrometheusError(w, r, err)
 		return
@@ -1174,34 +1156,11 @@ func ProcessStatsQueryRequest(ctx context.Context, w http.ResponseWriter, r *htt
 				}
 
 				v := strings.Clone(c.Values[i])
-				if v == "[]" || strings.HasPrefix(v, `[{"vmrange":"`) {
-					// Special case - the value is the result of histogram() stats function.
-					// See https://docs.victoriametrics.com/victorialogs/logsql/#histogram-stats .
-					// Convert it to values for individual buckets.
-					var buckets []histogramBucket
-					if err := json.Unmarshal([]byte(v), &buckets); err == nil {
-						name := clonedColumnNames[j] + "_bucket"
-						bucketRows := make([]statsRow, 0, len(buckets))
-						for _, bucket := range buckets {
-							bucketLabels := make([]logstorage.Field, 0, len(labels)+1)
-							bucketLabels = append(bucketLabels, labels...)
-							bucketLabels = append(bucketLabels, logstorage.Field{
-								Name:  "vmrange",
-								Value: bucket.VMRange,
-							})
-							bucketRows = append(bucketRows, statsRow{
-								Name:      name,
-								Labels:    bucketLabels,
-								Timestamp: timestamp,
-								Value:     strconv.FormatUint(bucket.Hits, 10),
-							})
-						}
-						rowsLock.Lock()
-						rows = append(rows, bucketRows...)
-						rowsLock.Unlock()
-
-						continue
-					}
+				if bucketRows := parseHistogramRows(metricFields[c.Name], clonedColumnNames[j], labels, timestamp, v); bucketRows != nil {
+					rowsLock.Lock()
+					rows = append(rows, bucketRows...)
+					rowsLock.Unlock()
+					continue
 				}
 
 				r := statsRow{
@@ -1246,9 +1205,59 @@ type statsRow struct {
 	Value     string
 }
 
-type histogramBucket struct {
-	VMRange string `json:"vmrange"`
-	Hits    uint64 `json:"hits"`
+// parseHistogramRows returns nil for ordinary stats values and an empty slice for an empty histogram.
+func parseHistogramRows(histogramFunc, name string, labels []logstorage.Field, timestamp int64, v string) []statsRow {
+	if histogramFunc == "" {
+		return nil
+	}
+	if v == "[]" {
+		return []statsRow{}
+	}
+	isPrometheus := histogramFunc == "prometheus_buckets"
+
+	var buckets []struct {
+		VMRange string  `json:"vmrange"`
+		LE      string  `json:"le"`
+		Hits    *uint64 `json:"hits"`
+	}
+	if err := json.Unmarshal([]byte(v), &buckets); err != nil {
+		return nil
+	}
+
+	if isPrometheus {
+		for i, label := range labels {
+			if label.Name != "le" {
+				continue
+			}
+			// Reserve le for the bucket boundary without changing labels shared by sibling metrics.
+			groupName := "exported_le"
+			for slices.ContainsFunc(labels, func(f logstorage.Field) bool { return f.Name == groupName }) {
+				groupName = "exported_" + groupName
+			}
+			labels = slices.Clone(labels)
+			labels[i].Name = groupName
+			break
+		}
+	}
+
+	name += "_bucket"
+	rows := make([]statsRow, len(buckets))
+	for i, b := range buckets {
+		label := logstorage.Field{Name: "vmrange", Value: b.VMRange}
+		if isPrometheus {
+			label = logstorage.Field{Name: "le", Value: b.LE}
+		}
+		if label.Value == "" || b.Hits == nil {
+			return nil
+		}
+		rows[i] = statsRow{
+			Name:      name,
+			Labels:    append(slices.Clip(labels), label),
+			Timestamp: timestamp,
+			Value:     strconv.FormatUint(*b.Hits, 10),
+		}
+	}
+	return rows
 }
 
 // ProcessQueryRequest handles /select/logsql/query request.

@@ -4889,6 +4889,7 @@ LogsQL supports the following functions for [`stats` pipe](https://docs.victoria
 - [`max`](https://docs.victoriametrics.com/victorialogs/logsql/#max-stats) returns the maximum value over the given [log fields](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model).
 - [`median`](https://docs.victoriametrics.com/victorialogs/logsql/#median-stats) returns the [median](https://en.wikipedia.org/wiki/Median) value over the given [log fields](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model).
 - [`min`](https://docs.victoriametrics.com/victorialogs/logsql/#min-stats) returns the minimum value over the given [log fields](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model).
+- [`prometheus_buckets`](https://docs.victoriametrics.com/victorialogs/logsql/#prometheus_buckets-stats) returns cumulative Prometheus histogram buckets for the given field.
 - [`quantile`](https://docs.victoriametrics.com/victorialogs/logsql/#quantile-stats) returns the given quantile for the given [log fields](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model).
 - [`rate`](https://docs.victoriametrics.com/victorialogs/logsql/#rate-stats) returns the average per-second rate of matching logs on the selected time range.
 - [`rate_sum`](https://docs.victoriametrics.com/victorialogs/logsql/#rate_sum-stats) returns the average per-second rate of sum for the given [log fields](https://docs.victoriametrics.com/victorialogs/keyconcepts/#data-model).
@@ -5140,6 +5141,7 @@ _time:5m
 
 See also:
 
+- [`prometheus_buckets`](https://docs.victoriametrics.com/victorialogs/logsql/#prometheus_buckets-stats)
 - [`quantile`](https://docs.victoriametrics.com/victorialogs/logsql/#quantile-stats)
 - [`unroll` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#unroll-pipe)
 - [`unpack_json` pipe](https://docs.victoriametrics.com/victorialogs/logsql/#unpack_json-pipe)
@@ -5277,6 +5279,39 @@ See also:
 - [`max`](https://docs.victoriametrics.com/victorialogs/logsql/#max-stats)
 - [`quantile`](https://docs.victoriametrics.com/victorialogs/logsql/#quantile-stats)
 - [`avg`](https://docs.victoriametrics.com/victorialogs/logsql/#avg-stats)
+
+### prometheus_buckets stats
+
+`prometheus_buckets(field)` groups individual measurements into the same buckets as
+[`histogram(field)`](https://docs.victoriametrics.com/victorialogs/logsql/#histogram-stats), including the same unit conversions.
+Only non-negative numeric measurements contribute. Negative values, NaNs and non-numeric values are skipped.
+It returns a JSON array in increasing order of upper bound (`le`). Each `hits` value counts all measurements
+up to and including that bucket. The final `+Inf` bucket counts all accepted measurements.
+If there are no accepted measurements, the result is `[]`.
+
+For example, measurements `1.9` and `2` produce the following result:
+
+```json
+[{"le":"1.896e+00","hits":0},{"le":"2.154e+00","hits":2},{"le":"+Inf","hits":2}]
+```
+
+For vmalert recording rules, [`/select/logsql/stats_query`](https://docs.victoriametrics.com/victorialogs/querying/#querying-log-stats)
+and [`/select/logsql/stats_query_range`](https://docs.victoriametrics.com/victorialogs/querying/#querying-log-range-stats)
+return one series per bucket and group. For example, `stats by (host) prometheus_buckets(response_size) as size`
+produces `size_bucket` series with `host` and `le` labels. Zero counts are included. An empty array produces no series.
+If you group by `le`, these endpoints rename the grouping label to `exported_le` on bucket series only.
+They repeat the `exported_` prefix until the name is unique.
+The `histogram` function continues to use the `vmrange` label.
+
+The following query returns one row per host and bucket for the last five minutes:
+
+```logsql
+_time:5m
+  | stats by (host) prometheus_buckets(response_size) as buckets
+  | unroll (buckets)
+  | unpack_json from buckets
+  | fields host, le, hits
+```
 
 ### quantile stats
 

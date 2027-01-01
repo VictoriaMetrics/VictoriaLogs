@@ -286,3 +286,89 @@ func TestTailProcessorGetTailRows(t *testing.T) {
 	// streamA is unaffected by streamB and still drops its boundary row D.
 	f(streamA, []logRow{row(ts+2, "D")})
 }
+
+func TestParseHistogramRowsLEConflict(t *testing.T) {
+	labels := []logstorage.Field{
+		{Name: "exported_le", Value: "a"},
+		{Name: "le", Value: "b"},
+		{Name: "exported_exported_le", Value: "c"},
+	}
+	got := parseHistogramRows("prometheus_buckets", "size", labels, 123, `[{"le":"1","hits":2}]`)
+	want := []logstorage.Field{
+		{Name: "exported_le", Value: "a"},
+		{Name: "exported_exported_exported_le", Value: "b"},
+		{Name: "exported_exported_le", Value: "c"},
+		{Name: "le", Value: "1"},
+	}
+	if len(got) != 1 || !reflect.DeepEqual(got[0].Labels, want) {
+		t.Fatalf("got rows %#v; want one row with labels %#v", got, want)
+	}
+	if labels[1].Name != "le" {
+		t.Fatalf("modified shared labels: %#v", labels)
+	}
+	got = parseHistogramRows("histogram", "size", labels, 123, `[{"vmrange":"1...2","hits":2}]`)
+	if len(got) != 1 || got[0].Labels[1].Name != "le" {
+		t.Fatalf("unexpected vmrange rows: %#v", got)
+	}
+}
+
+func TestParseHistogramRows(t *testing.T) {
+	f := func(histogramFunc, v string, want []statsRow) {
+		t.Helper()
+		got := parseHistogramRows(histogramFunc, "size", []logstorage.Field{{Name: "host", Value: "a"}}, 123, v)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("parseHistogramRows(%q, %q) = %#v; want %#v", histogramFunc, v, got, want)
+		}
+	}
+	f("", "[]", nil)
+	f("histogram", "[]", []statsRow{})
+	f("prometheus_buckets", "[]", []statsRow{})
+	f("prometheus_buckets", "0", nil)
+	f("prometheus_buckets", `[{"le":"1"}]`, nil)
+	f("prometheus_buckets", `[{"le":"1","hits":0},{"le":"+Inf"}]`, nil)
+	f("prometheus_buckets", `[{"le":"1","hits":null}]`, nil)
+	f("prometheus_buckets", `[{"le":"1","hits":0}]`, []statsRow{{
+		Name:      "size_bucket",
+		Labels:    []logstorage.Field{{Name: "host", Value: "a"}, {Name: "le", Value: "1"}},
+		Timestamp: 123,
+		Value:     "0",
+	}})
+	f("histogram", `[{"vmrange":"1...2","hits":3}]`, []statsRow{{
+		Name:      "size_bucket",
+		Labels:    []logstorage.Field{{Name: "host", Value: "a"}, {Name: "vmrange", Value: "1...2"}},
+		Timestamp: 123,
+		Value:     "3",
+	}})
+}
+
+func TestParseHistogramRowsStatsFields(t *testing.T) {
+	f := func(step int64) {
+		t.Helper()
+		q, err := logstorage.ParseQuery(`* | stats by (host) prometheus_buckets(x) as size, histogram(x) as old, max(payload) as raw, values(x) as items | rename size as latency | copy latency as duplicate`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		labels, metrics, err := q.GetStatsFields(step, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(labels, "host") || slices.Contains(labels, "_time") != (step > 0) {
+			t.Fatalf("unexpected labels: %q", labels)
+		}
+		want := map[string]string{"latency": "prometheus_buckets", "duplicate": "prometheus_buckets", "old": "histogram", "raw": "", "items": ""}
+		if !reflect.DeepEqual(metrics, want) {
+			t.Fatalf("unexpected metrics: %q; want %q", metrics, want)
+		}
+		// A single payload passed through max() can look exactly like a bucket array.
+		const v = `[{"le":"1","hits":2}]`
+		if rows := parseHistogramRows(metrics["raw"], "raw", nil, 123, v); rows != nil {
+			t.Fatalf("unexpected expansion of scalar JSON: %#v", rows)
+		}
+		if rows := parseHistogramRows(metrics["latency"], "latency", nil, 123, v); len(rows) != 1 || rows[0].Name != "latency_bucket" {
+			t.Fatalf("unexpected bucket rows: %#v", rows)
+		}
+	}
+
+	f(0)
+	f(1e9)
+}
