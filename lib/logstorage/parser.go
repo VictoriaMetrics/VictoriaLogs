@@ -1596,7 +1596,7 @@ func optimizeOffsetLimitPipesInternal(pipes []pipe) []pipe {
 			continue
 		}
 		pl, ok := pipes[i+1].(*pipeLimit)
-		if !ok {
+		if !ok || po.offset > math.MaxUint64-pl.limit {
 			continue
 		}
 
@@ -1610,7 +1610,7 @@ func optimizeOffsetLimitPipesInternal(pipes []pipe) []pipe {
 	for i < len(pipes) {
 		po1, ok1 := pipes[i-1].(*pipeOffset)
 		po2, ok2 := pipes[i].(*pipeOffset)
-		if !ok1 || !ok2 {
+		if !ok1 || !ok2 || po1.offset > math.MaxUint64-po2.offset {
 			i++
 			continue
 		}
@@ -1671,7 +1671,7 @@ func optimizeSortOffsetPipes(pipes []pipe) []pipe {
 	for i < len(pipes) {
 		ps, ok1 := pipes[i-1].(*pipeSort)
 		po, ok2 := pipes[i].(*pipeOffset)
-		if !ok1 || !ok2 {
+		if !ok1 || !ok2 || ps.offset > math.MaxUint64-po.offset {
 			i++
 			continue
 		}
@@ -1697,7 +1697,7 @@ func optimizeSortLimitPipes(pipes []pipe) []pipe {
 	for i < len(pipes) {
 		ps, ok1 := pipes[i-1].(*pipeSort)
 		pl, ok2 := pipes[i].(*pipeLimit)
-		if !ok1 || !ok2 {
+		if !ok1 || !ok2 || ps.offset > math.MaxUint64-pl.limit {
 			i++
 			continue
 		}
