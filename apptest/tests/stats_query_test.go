@@ -40,6 +40,12 @@ func testStatsQuery_Success(t *testing.T, sut *apptest.Vlinstance) {
 	// a single metric
 	f(`* | stats count() q`, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"q"},"value":[1735689900,"2"]}]}}`)
 
+	f(`app:a | stats by (app) prometheus_buckets(x) as size`, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"size_bucket","app":"a","le":"8.799e-01"},"value":[1735689900,"0"]},{"metric":{"__name__":"size_bucket","app":"a","le":"1.000e+00"},"value":[1735689900,"1"]},{"metric":{"__name__":"size_bucket","app":"a","le":"+Inf"},"value":[1735689900,"1"]}]}}`)
+	f(`* | stats prometheus_buckets(app) as size`, `{"status":"success","data":{"resultType":"vector","result":[]}}`)
+
+	// Both storage nodes contribute to the same group and bucket. Only the bucket series rename le.
+	f(`* | math x / x as le | stats by (le) prometheus_buckets(le) as size, count() as q`, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"size_bucket","exported_le":"1","le":"8.799e-01"},"value":[1735689900,"0"]},{"metric":{"__name__":"size_bucket","exported_le":"1","le":"1.000e+00"},"value":[1735689900,"2"]},{"metric":{"__name__":"size_bucket","exported_le":"1","le":"+Inf"},"value":[1735689900,"2"]},{"metric":{"__name__":"q","le":"1"},"value":[1735689900,"2"]}]}}`)
+
 	// multiple metrics
 	f(`* | stats count() q, max(x) xmax`, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"q"},"value":[1735689900,"2"]},{"metric":{"__name__":"xmax"},"value":[1735689900,"5"]}]}}`)
 

@@ -286,3 +286,55 @@ func TestTailProcessorGetTailRows(t *testing.T) {
 	// streamA is unaffected by streamB and still drops its boundary row D.
 	f(streamA, []logRow{row(ts+2, "D")})
 }
+
+func TestParseHistogramRowsLEConflict(t *testing.T) {
+	labels := []logstorage.Field{
+		{Name: "exported_le", Value: "a"},
+		{Name: "le", Value: "b"},
+		{Name: "exported_exported_le", Value: "c"},
+	}
+	got := parseHistogramRows("size", labels, 123, `[{"le":"1","hits":2}]`)
+	want := []logstorage.Field{
+		{Name: "exported_le", Value: "a"},
+		{Name: "exported_exported_exported_le", Value: "b"},
+		{Name: "exported_exported_le", Value: "c"},
+		{Name: "le", Value: "1"},
+	}
+	if len(got) != 1 || !reflect.DeepEqual(got[0].Labels, want) {
+		t.Fatalf("got rows %#v; want one row with labels %#v", got, want)
+	}
+	if labels[1].Name != "le" {
+		t.Fatalf("modified shared labels: %#v", labels)
+	}
+	got = parseHistogramRows("size", labels, 123, `[{"vmrange":"1...2","hits":2}]`)
+	if len(got) != 1 || got[0].Labels[1].Name != "le" {
+		t.Fatalf("unexpected vmrange rows: %#v", got)
+	}
+}
+
+func TestParseHistogramRows(t *testing.T) {
+	f := func(v string, want []statsRow) {
+		t.Helper()
+		got := parseHistogramRows("size", []logstorage.Field{{Name: "host", Value: "a"}}, 123, v)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("parseHistogramRows(%q) = %#v; want %#v", v, got, want)
+		}
+	}
+	f("[]", []statsRow{})
+	f("0", nil)
+	f(`[{"le":"1"}]`, nil)
+	f(`[{"le":"1","hits":0},{"le":"+Inf"}]`, nil)
+	f(`[{"le":"1","hits":null}]`, nil)
+	f(`[{"le":"1","hits":0}]`, []statsRow{{
+		Name:      "size_bucket",
+		Labels:    []logstorage.Field{{Name: "host", Value: "a"}, {Name: "le", Value: "1"}},
+		Timestamp: 123,
+		Value:     "0",
+	}})
+	f(`[{"vmrange":"1...2","hits":3}]`, []statsRow{{
+		Name:      "size_bucket",
+		Labels:    []logstorage.Field{{Name: "host", Value: "a"}, {Name: "vmrange", Value: "1...2"}},
+		Timestamp: 123,
+		Value:     "3",
+	}})
+}

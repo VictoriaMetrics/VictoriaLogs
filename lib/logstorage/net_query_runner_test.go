@@ -83,6 +83,7 @@ func TestSplitQueryToRemoteAndLocal(t *testing.T) {
 	f(`foo | running_stats by (x) sum(y) as z`, `foo | delete z`, `running_stats by (x) sum(y) as z`)
 	f(`foo | sample 10`, `foo | sample 10`, ``)
 	f(`foo | split ","`, `foo | split ","`, ``)
+	f(`foo | stats by (x) prometheus_buckets(size) as y`, `foo | stats_remote by (x) prometheus_buckets(size) as y`, `stats_local by (x) import_state(y) as y`)
 	f(`foo | stats by (x) count() as y`, `foo | stats_remote by (x) count(*) as y`, `stats_local by (x) import_state(y) as y`)
 	f(`foo | stats by (x,a) count() as y, sum(q) as b`, `foo | stats_remote by (x, a) count(*) as y, sum(q) as b`, `stats_local by (x, a) import_state(y) as y, import_state(b) as b`)
 	f(`foo | stream_context before 10 after 3`, `foo`, `stream_context before 10 after 3`)

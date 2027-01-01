@@ -90,3 +90,51 @@ func TestStatsHistogram_ExportImportState(t *testing.T) {
 	}
 	f(&shp, 49)
 }
+
+func TestParseStatsPrometheusBuckets(t *testing.T) {
+	expectParseStatsFuncSuccess(t, "prometheus_buckets(foo)")
+	for _, s := range []string{"", "()", "(*)", "(a*)", "(a, b)", "(a) abc"} {
+		expectParseStatsFuncFailure(t, "prometheus_buckets"+s)
+	}
+}
+
+func TestStatsPrometheusBuckets(t *testing.T) {
+	expectPipeResults(t, "stats prometheus_buckets(a) as x", [][]Field{
+		{{"a", "2"}},
+		{{"a", "0.9"}},
+		{{"a", "1.1"}},
+		{{"a", "1.9"}},
+	}, [][]Field{
+		{{"x", `[{"le":"8.799e-01","hits":0},{"le":"1.000e+00","hits":1},{"le":"1.136e+00","hits":2},{"le":"1.896e+00","hits":2},{"le":"2.154e+00","hits":4},{"le":"+Inf","hits":4}]`}},
+	})
+	expectPipeResults(t, "stats prometheus_buckets(a) as x", [][]Field{
+		{{"a", "-1"}},
+		{{"a", "abc"}},
+	}, [][]Field{
+		{{"x", "[]"}},
+	})
+}
+
+func TestStatsPrometheusBucketsMergeState(t *testing.T) {
+	sf := &statsHistogram{funcName: "prometheus_buckets", fieldName: "a"}
+	var src, imported, dst statsHistogramProcessor
+	src.h.Update(0)
+	src.h.Update(2)
+	if _, err := imported.importState(src.exportState(nil, nil), nil); err != nil {
+		t.Fatal(err)
+	}
+	imported.h.Update(1e20)
+	dst.h.Update(1.9)
+	dst.mergeState(nil, sf, &imported)
+
+	var merged statsHistogramProcessor
+	if _, err := merged.importState(dst.exportState(nil, nil), nil); err != nil {
+		t.Fatal(err)
+	}
+	merged.bucketsMap["1.000e+00...1.136e+00"] = 0
+	got := string(merged.finalizeStats(sf, nil, nil))
+	want := `[{"le":"1.000e-09","hits":1},{"le":"1.896e+00","hits":1},{"le":"2.154e+00","hits":3},{"le":"1.000e+18","hits":3},{"le":"+Inf","hits":4}]`
+	if got != want {
+		t.Fatalf("unexpected buckets; got %s; want %s", got, want)
+	}
+}

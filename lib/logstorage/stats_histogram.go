@@ -3,7 +3,10 @@ package logstorage
 import (
 	"fmt"
 	"maps"
+	"math"
 	"sort"
+	"strconv"
+	"strings"
 	"unsafe"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
@@ -15,11 +18,12 @@ import (
 )
 
 type statsHistogram struct {
+	funcName  string
 	fieldName string
 }
 
 func (sh *statsHistogram) String() string {
-	return "histogram(" + quoteTokenIfNeeded(sh.fieldName) + ")"
+	return sh.funcName + "(" + quoteTokenIfNeeded(sh.fieldName) + ")"
 }
 
 func (sh *statsHistogram) updateNeededFields(pf *prefixfilter.Filter) {
@@ -232,11 +236,15 @@ func (shp *statsHistogramProcessor) importState(src []byte, _ <-chan struct{}) (
 	return stateSizeIncrease, nil
 }
 
-func (shp *statsHistogramProcessor) finalizeStats(_ statsFunc, dst []byte, _ <-chan struct{}) []byte {
+func (shp *statsHistogramProcessor) finalizeStats(sf statsFunc, dst []byte, _ <-chan struct{}) []byte {
 	m := shp.getCompleteBucketsMap()
 
 	if len(m) == 0 {
 		return append(dst, "[]"...)
+	}
+
+	if sf.(*statsHistogram).funcName == "prometheus_buckets" {
+		return appendPrometheusBuckets(dst, m)
 	}
 
 	vmranges := make([]string, 0, len(m))
@@ -260,6 +268,67 @@ func (shp *statsHistogramProcessor) finalizeStats(_ statsFunc, dst []byte, _ <-c
 	return dst
 }
 
+func appendPrometheusBuckets(dst []byte, m map[string]uint64) []byte {
+	type bucket struct {
+		start string
+		end   string
+		lower float64
+		upper float64
+		hits  uint64
+	}
+	buckets := make([]bucket, 0, len(m))
+	for vmrange, hits := range m {
+		if hits == 0 {
+			continue
+		}
+		start, end, ok := strings.Cut(vmrange, "...")
+		if !ok {
+			continue
+		}
+		lower, err := strconv.ParseFloat(start, 64)
+		if err != nil || !(lower >= 0) {
+			continue
+		}
+		upper, err := strconv.ParseFloat(end, 64)
+		if err != nil || !(upper > lower) {
+			continue
+		}
+		buckets = append(buckets, bucket{start, end, lower, upper, hits})
+	}
+	if len(buckets) == 0 {
+		return append(dst, "[]"...)
+	}
+	sort.Slice(buckets, func(i, j int) bool {
+		return buckets[i].upper < buckets[j].upper
+	})
+
+	dst = append(dst, '[')
+	var prev float64
+	var total uint64
+	for _, b := range buckets {
+		// Preserve the cumulative count across gaps, including the initial gap.
+		if b.lower != prev {
+			dst = appendPrometheusBucket(dst, b.start, total)
+		}
+		total += b.hits
+		dst = appendPrometheusBucket(dst, b.end, total)
+		prev = b.upper
+	}
+	if !math.IsInf(prev, 1) {
+		dst = appendPrometheusBucket(dst, "+Inf", total)
+	}
+	dst[len(dst)-1] = ']'
+	return dst
+}
+
+func appendPrometheusBucket(dst []byte, le string, hits uint64) []byte {
+	dst = append(dst, `{"le":`...)
+	dst = strconv.AppendQuote(dst, le)
+	dst = append(dst, `,"hits":`...)
+	dst = marshalUint64String(dst, hits)
+	return append(dst, '}', ',')
+}
+
 func (shp *statsHistogramProcessor) getCompleteBucketsMap() map[string]uint64 {
 	m := maps.Clone(shp.bucketsMap)
 	if m == nil {
@@ -272,15 +341,24 @@ func (shp *statsHistogramProcessor) getCompleteBucketsMap() map[string]uint64 {
 }
 
 func parseStatsHistogram(lex *lexer) (statsFunc, error) {
-	fields, err := parseStatsFuncFields(lex, "histogram")
+	return parseStatsHistogramFunc(lex, "histogram")
+}
+
+func parseStatsPrometheusBuckets(lex *lexer) (statsFunc, error) {
+	return parseStatsHistogramFunc(lex, "prometheus_buckets")
+}
+
+func parseStatsHistogramFunc(lex *lexer, funcName string) (statsFunc, error) {
+	fields, err := parseStatsFuncFields(lex, funcName)
 	if err != nil {
 		return nil, fmt.Errorf("cannot parse field name: %w", err)
 	}
 	if len(fields) != 1 {
-		return nil, fmt.Errorf("'histogram' accepts only a single field; got %d fields", len(fields))
+		return nil, fmt.Errorf("'%s' accepts only a single field; got %d fields", funcName, len(fields))
 	}
 
 	sh := &statsHistogram{
+		funcName:  funcName,
 		fieldName: fields[0],
 	}
 	return sh, nil
