@@ -980,7 +980,7 @@ func ProcessStatsQueryRangeRequest(ctx context.Context, w http.ResponseWriter, r
 		return
 	}
 
-	labelFields, err := ca.q.GetStatsLabelsAddGroupingByTime(step, offset)
+	labelFields, metricFields, err := ca.q.GetStatsFields(step, offset)
 	if err != nil {
 		sendPrometheusError(w, r, err)
 		return
@@ -1046,7 +1046,7 @@ func ProcessStatsQueryRangeRequest(ctx context.Context, w http.ResponseWriter, r
 				}
 
 				v := strings.Clone(c.Values[i])
-				if bucketRows := parseHistogramRows(clonedColumnNames[j], labels, ts, v); bucketRows != nil {
+				if bucketRows := parseHistogramRows(metricFields[c.Name], clonedColumnNames[j], labels, ts, v); bucketRows != nil {
 					for _, row := range bucketRows {
 						addPoint(row.Name, columnIdx, row.Labels, statsPoint{Timestamp: row.Timestamp, Value: row.Value})
 					}
@@ -1121,7 +1121,7 @@ func ProcessStatsQueryRequest(ctx context.Context, w http.ResponseWriter, r *htt
 		return
 	}
 
-	labelFields, err := ca.q.GetStatsLabels()
+	labelFields, metricFields, err := ca.q.GetStatsFields(0, 0)
 	if err != nil {
 		sendPrometheusError(w, r, err)
 		return
@@ -1156,7 +1156,7 @@ func ProcessStatsQueryRequest(ctx context.Context, w http.ResponseWriter, r *htt
 				}
 
 				v := strings.Clone(c.Values[i])
-				if bucketRows := parseHistogramRows(clonedColumnNames[j], labels, timestamp, v); bucketRows != nil {
+				if bucketRows := parseHistogramRows(metricFields[c.Name], clonedColumnNames[j], labels, timestamp, v); bucketRows != nil {
 					rowsLock.Lock()
 					rows = append(rows, bucketRows...)
 					rowsLock.Unlock()
@@ -1206,14 +1206,14 @@ type statsRow struct {
 }
 
 // parseHistogramRows returns nil for ordinary stats values and an empty slice for an empty histogram.
-func parseHistogramRows(name string, labels []logstorage.Field, timestamp int64, v string) []statsRow {
+func parseHistogramRows(histogramFunc, name string, labels []logstorage.Field, timestamp int64, v string) []statsRow {
+	if histogramFunc == "" {
+		return nil
+	}
 	if v == "[]" {
 		return []statsRow{}
 	}
-	isPrometheus := strings.HasPrefix(v, `[{"le":"`)
-	if !isPrometheus && !strings.HasPrefix(v, `[{"vmrange":"`) {
-		return nil
-	}
+	isPrometheus := histogramFunc == "prometheus_buckets"
 
 	var buckets []struct {
 		VMRange string  `json:"vmrange"`

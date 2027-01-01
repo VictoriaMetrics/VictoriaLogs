@@ -1091,9 +1091,17 @@ func (q *Query) GetStatsLabels() ([]string, error) {
 //
 // if step > 0, then _time:step is added to the last `stats by (...)` pipe at q.
 func (q *Query) GetStatsLabelsAddGroupingByTime(step, offset int64) ([]string, error) {
+	labels, _, err := q.GetStatsFields(step, offset)
+	return labels, err
+}
+
+// GetStatsFields applies the same query rewrites as GetStatsLabelsAddGroupingByTime.
+// It returns labels and a map from metric names to histogram function names,
+// with an empty function name for scalar metrics.
+func (q *Query) GetStatsFields(step, offset int64) ([]string, map[string]string, error) {
 	idx := getLastPipeStatsIdx(q.pipes)
 	if idx < 0 {
-		return nil, fmt.Errorf("missing `| stats ...` pipe in the query [%s]", q)
+		return nil, nil, fmt.Errorf("missing `| stats ...` pipe in the query [%s]", q)
 	}
 	ps := q.pipes[idx].(*pipeStats)
 
@@ -1108,7 +1116,7 @@ func (q *Query) GetStatsLabelsAddGroupingByTime(step, offset int64) ([]string, e
 				continue
 			}
 			if !p.canReturnTimeSortedNResults() {
-				return nil, fmt.Errorf("the pipe `| %q` cannot be put in front of `| %q`, since it may modify or delete `_time` field", p, ps)
+				return nil, nil, fmt.Errorf("the pipe `| %q` cannot be put in front of `| %q`, since it may modify or delete `_time` field", p, ps)
 			}
 		}
 	}
@@ -1122,7 +1130,7 @@ func (q *Query) GetStatsLabelsAddGroupingByTime(step, offset int64) ([]string, e
 	q.addPartitionByTime(step)
 
 	labelFields := make([]string, 0, len(ps.byFields))
-	metricFields := make(map[string]struct{}, len(ps.funcs))
+	metricFields := make(map[string]string, len(ps.funcs))
 
 	addToLabelFields := func(f string) {
 		if !slices.Contains(labelFields, f) {
@@ -1131,11 +1139,11 @@ func (q *Query) GetStatsLabelsAddGroupingByTime(step, offset int64) ([]string, e
 		delete(metricFields, f)
 	}
 
-	addToMetricFields := func(f string) {
+	addToMetricFields := func(f, histogramFunc string) {
 		if idx := slices.Index(labelFields, f); idx >= 0 {
 			labelFields = append(labelFields[:idx], labelFields[idx+1:]...)
 		}
-		metricFields[f] = struct{}{}
+		metricFields[f] = histogramFunc
 	}
 
 	// extract by(...) field names from ps
@@ -1146,11 +1154,13 @@ func (q *Query) GetStatsLabelsAddGroupingByTime(step, offset int64) ([]string, e
 	// extract metric fields from stats pipe
 	for i := range ps.funcs {
 		f := &ps.funcs[i]
-		switch f.f.(type) {
+		switch sf := f.f.(type) {
+		case *statsHistogram:
+			addToMetricFields(f.resultName, sf.funcName)
 		case *statsRowAny, *statsRowMin, *statsRowMax:
 			addToLabelFields(f.resultName)
 		default:
-			addToMetricFields(f.resultName)
+			addToMetricFields(f.resultName, "")
 		}
 	}
 
@@ -1164,7 +1174,7 @@ func (q *Query) GetStatsLabelsAddGroupingByTime(step, offset int64) ([]string, e
 			// These pipes do not change the set of fields.
 		case *pipeLimit, *pipeOffset:
 			if step > 0 {
-				return nil, fmt.Errorf("the %s pipe isn't allowed in range queries, since it cannot be applied individually for each step; step=%d", p, step)
+				return nil, nil, fmt.Errorf("the %s pipe isn't allowed in range queries, since it cannot be applied individually for each step; step=%d", p, step)
 			}
 			// limit and offset pipes do not change the set of fields, so they are allowed in instant queries.
 		case *pipeRunningStats:
@@ -1174,16 +1184,16 @@ func (q *Query) GetStatsLabelsAddGroupingByTime(step, offset int64) ([]string, e
 			if !hasNeededFieldsExceptTime(t.byFields, labelFields) {
 				allowTotalStatsBySubset := t.isTotal && hasOnlyKnownFields(t.byFields, labelFields)
 				if !allowTotalStatsBySubset {
-					return nil, fmt.Errorf("the %q must contain the same list of fields as `stats` pipe in the query [%s]", t, q)
+					return nil, nil, fmt.Errorf("the %q must contain the same list of fields as `stats` pipe in the query [%s]", t, q)
 				}
 			}
 			for _, f := range t.funcs {
-				addToMetricFields(f.resultName)
+				addToMetricFields(f.resultName, "")
 			}
 		case *pipeMath:
 			// Allow `| math ...` pipe, since it adds additional metrics to the given set of fields.
 			for _, me := range t.entries {
-				addToMetricFields(me.resultField)
+				addToMetricFields(me.resultField, "")
 			}
 		case *pipeFields:
 			labelFieldsCopy := append([]string{}, labelFields...)
@@ -1224,13 +1234,16 @@ func (q *Query) GetStatsLabelsAddGroupingByTime(step, offset int64) ([]string, e
 					}
 				}
 
-				for f := range maps.Clone(metricFields) {
+				srcMetrics := maps.Clone(metricFields)
+				for f := range srcMetrics {
 					if prefixfilter.MatchFilter(fDst, f) {
 						delete(metricFields, f)
 					}
+				}
+				for f, histogramFunc := range srcMetrics {
 					if prefixfilter.MatchFilter(fSrc, f) {
 						dstFieldName := string(prefixfilter.AppendReplace(nil, fSrc, fDst, f))
-						addToMetricFields(dstFieldName)
+						addToMetricFields(dstFieldName, histogramFunc)
 					}
 				}
 			}
@@ -1251,14 +1264,16 @@ func (q *Query) GetStatsLabelsAddGroupingByTime(step, offset int64) ([]string, e
 					}
 				}
 
-				for f := range maps.Clone(metricFields) {
-					if prefixfilter.MatchFilter(fDst, f) {
+				srcMetrics := maps.Clone(metricFields)
+				for f := range srcMetrics {
+					if prefixfilter.MatchFilter(fDst, f) || prefixfilter.MatchFilter(fSrc, f) {
 						delete(metricFields, f)
 					}
+				}
+				for f, histogramFunc := range srcMetrics {
 					if prefixfilter.MatchFilter(fSrc, f) {
-						delete(metricFields, f)
 						dstFieldName := string(prefixfilter.AppendReplace(nil, fSrc, fDst, f))
-						addToMetricFields(dstFieldName)
+						addToMetricFields(dstFieldName, histogramFunc)
 					}
 				}
 			}
@@ -1268,24 +1283,24 @@ func (q *Query) GetStatsLabelsAddGroupingByTime(step, offset int64) ([]string, e
 		case *pipeUnpackJSON:
 			// Assume that `| unpack_json ... fields (...)` pipe generates an additional by(...) labels from fields(...)
 			if len(t.fieldFilters) == 0 {
-				return nil, fmt.Errorf("missing fields(...) after %q in the query [%s]", t, q)
+				return nil, nil, fmt.Errorf("missing fields(...) after %q in the query [%s]", t, q)
 			}
 			for _, f := range t.fieldFilters {
 				if prefixfilter.IsWildcardFilter(f) {
-					return nil, fmt.Errorf("fields(...) at %q cannot contain wildcard filter; got %s; query [%s]", t, f, q)
+					return nil, nil, fmt.Errorf("fields(...) at %q cannot contain wildcard filter; got %s; query [%s]", t, f, q)
 				}
 				addToLabelFields(f)
 			}
 		default:
-			return nil, fmt.Errorf("the %q pipe cannot be put after %q pipe in the query [%s]", p, ps, q)
+			return nil, nil, fmt.Errorf("the %q pipe cannot be put after %q pipe in the query [%s]", p, ps, q)
 		}
 	}
 
 	if len(metricFields) == 0 {
-		return nil, fmt.Errorf("missing metric fields in the results of query [%s]", q)
+		return nil, nil, fmt.Errorf("missing metric fields in the results of query [%s]", q)
 	}
 
-	return labelFields, nil
+	return labelFields, metricFields, nil
 }
 
 func hasNeededFieldsExceptTime(fields, neededFields []string) bool {

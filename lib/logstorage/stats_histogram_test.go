@@ -91,16 +91,45 @@ func TestStatsHistogram_ExportImportState(t *testing.T) {
 	f(&shp, 49)
 }
 
-func TestParseStatsPrometheusBuckets(t *testing.T) {
+func TestParseStatsPrometheusBucketsSuccess(t *testing.T) {
 	expectParseStatsFuncSuccess(t, "prometheus_buckets(foo)")
-	for _, s := range []string{"", "()", "(*)", "(a*)", "(a, b)", "(a) abc"} {
-		expectParseStatsFuncFailure(t, "prometheus_buckets"+s)
+}
+
+func TestParseStatsPrometheusBucketsFailure(t *testing.T) {
+	f := func(pipeStr string) {
+		t.Helper()
+		expectParseStatsFuncFailure(t, pipeStr)
 	}
+
+	f(`prometheus_buckets`)
+	f(`prometheus_buckets()`)
+	f(`prometheus_buckets(*)`)
+	f(`prometheus_buckets(a*)`)
+	f(`prometheus_buckets(a, b)`)
+	f(`prometheus_buckets(a) abc`)
+}
+
+func TestStatsHistogramImportInvalidRange(t *testing.T) {
+	f := func(vmrange string) {
+		t.Helper()
+		src := statsHistogramProcessor{bucketsMap: map[string]uint64{vmrange: 1}}
+		var dst statsHistogramProcessor
+		if _, err := dst.importState(src.exportState(nil, nil), nil); err == nil {
+			t.Fatalf("expected error for range %q", vmrange)
+		}
+	}
+
+	f("bad")
+	f("-1...0")
+	f("NaN...1")
+	f("1...bad")
+	f("2...1")
 }
 
 func TestStatsPrometheusBuckets(t *testing.T) {
 	expectPipeResults(t, "stats prometheus_buckets(a) as x", [][]Field{
 		{{"a", "2"}},
+		{{"a", "-2"}},
 		{{"a", "0.9"}},
 		{{"a", "1.1"}},
 		{{"a", "1.9"}},

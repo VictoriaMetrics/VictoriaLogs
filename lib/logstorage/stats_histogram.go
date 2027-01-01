@@ -11,6 +11,7 @@ import (
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/bytesutil"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/encoding"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/logger"
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/stringsutil"
 	"github.com/VictoriaMetrics/metrics"
 
@@ -205,6 +206,9 @@ func (shp *statsHistogramProcessor) importState(src []byte, _ <-chan struct{}) (
 	src = src[n:]
 
 	stateSizeIncrease := 0
+	if bucketsLen > uint64(len(src)/2) {
+		return 0, fmt.Errorf("too many histogram buckets: %d", bucketsLen)
+	}
 	m := make(map[string]uint64, bucketsLen)
 	for range bucketsLen {
 		v, n := encoding.UnmarshalBytes(src)
@@ -212,6 +216,9 @@ func (shp *statsHistogramProcessor) importState(src []byte, _ <-chan struct{}) (
 			return 0, fmt.Errorf("cannot unmarshal vmrange")
 		}
 		vmrange := string(v)
+		if _, _, _, _, ok := parseHistogramRange(vmrange); !ok {
+			return 0, fmt.Errorf("invalid histogram range %q", vmrange)
+		}
 		src = src[n:]
 
 		count, n := encoding.UnmarshalVarUint64(src)
@@ -268,6 +275,21 @@ func (shp *statsHistogramProcessor) finalizeStats(sf statsFunc, dst []byte, _ <-
 	return dst
 }
 
+func parseHistogramRange(vmrange string) (start, end string, lower, upper float64, ok bool) {
+	start, end, ok = strings.Cut(vmrange, "...")
+	if !ok {
+		return
+	}
+	lower, err := strconv.ParseFloat(start, 64)
+	if err != nil || !(lower >= 0) {
+		ok = false
+		return
+	}
+	upper, err = strconv.ParseFloat(end, 64)
+	ok = err == nil && upper > lower
+	return
+}
+
 func appendPrometheusBuckets(dst []byte, m map[string]uint64) []byte {
 	type bucket struct {
 		start string
@@ -281,17 +303,10 @@ func appendPrometheusBuckets(dst []byte, m map[string]uint64) []byte {
 		if hits == 0 {
 			continue
 		}
-		start, end, ok := strings.Cut(vmrange, "...")
+		start, end, lower, upper, ok := parseHistogramRange(vmrange)
 		if !ok {
-			continue
-		}
-		lower, err := strconv.ParseFloat(start, 64)
-		if err != nil || !(lower >= 0) {
-			continue
-		}
-		upper, err := strconv.ParseFloat(end, 64)
-		if err != nil || !(upper > lower) {
-			continue
+			// Imported ranges have already been validated in importState.
+			logger.Panicf("BUG: invalid histogram range %q", vmrange)
 		}
 		buckets = append(buckets, bucket{start, end, lower, upper, hits})
 	}

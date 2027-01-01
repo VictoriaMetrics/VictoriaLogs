@@ -5284,6 +5284,7 @@ See also:
 
 `prometheus_buckets(field)` groups individual measurements into the same buckets as
 [`histogram(field)`](https://docs.victoriametrics.com/victorialogs/logsql/#histogram-stats), including the same unit conversions.
+Only non-negative numeric measurements contribute. Negative values, NaNs and non-numeric values are skipped.
 It returns a JSON array in increasing order of upper bound (`le`). Each `hits` value counts all measurements
 up to and including that bucket. The final `+Inf` bucket counts all accepted measurements.
 If there are no accepted measurements, the result is `[]`.
