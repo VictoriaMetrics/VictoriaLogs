@@ -317,7 +317,7 @@ func TestParseHistogramRows(t *testing.T) {
 		t.Helper()
 		got := parseHistogramRows(histogramFunc, "size", []logstorage.Field{{Name: "host", Value: "a"}}, 123, v)
 		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("parseHistogramRows(%q) = %#v; want %#v", v, got, want)
+			t.Fatalf("parseHistogramRows(%q, %q) = %#v; want %#v", histogramFunc, v, got, want)
 		}
 	}
 	f("", "[]", nil)
