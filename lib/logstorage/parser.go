@@ -517,6 +517,26 @@ func (q *Query) CanLiveTail() bool {
 	return true
 }
 
+// RemovesTimeField reports whether the trailing pipes definitely remove _time.
+// The caller must still validate timestamps in the returned rows.
+func (q *Query) RemovesTimeField() bool {
+	for i := len(q.pipes) - 1; i >= 0; i-- {
+		p := q.pipes[i]
+		switch p.(type) {
+		case *pipeFields, *pipeDelete:
+			if !p.canReturnTimeSortedNResults() {
+				return true
+			}
+		case *pipeFilter:
+			// Filtering rows doesn't change their fields.
+		default:
+			// This pipe may restore _time removed by an earlier pipe.
+			return false
+		}
+	}
+	return false
+}
+
 func (q *Query) getStreamIDs() []streamID {
 	f := q.getFinalFilter()
 	switch t := f.(type) {
