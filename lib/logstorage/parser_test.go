@@ -554,6 +554,17 @@ func TestParseQuery_OptimizeOffsetLimitPipes(t *testing.T) {
 	f(`* | offset 10 | limit 30`, `* | limit 40 | offset 10`)
 	f(`* | offset 10 | limit 30 | fields x`, `* | limit 40 | offset 10 | fields x`)
 
+	// Skip rewrites that would overflow offset or limit.
+	// See https://github.com/VictoriaMetrics/VictoriaLogs/issues/2075
+	f(`* | offset 1 | limit inf`, `* | offset 1 | limit 18446744073709551615`)
+	f(`* | offset inf | offset 1`, `* | offset 18446744073709551615 | offset 1`)
+	f(`* | sort by (x) offset 1 | offset inf`, `* | sort by (x) offset 1 | offset 18446744073709551615`)
+	f(`* | sort by (x) offset 1 | limit +inf`, `* | sort by (x) offset 1 | limit 18446744073709551615`)
+	f(`* | offset 1 | limit 18446744073709551614`, `* | limit 18446744073709551615 | offset 1`)
+	f(`* | offset 1 | limit inf | limit 10`, `* | limit 11 | offset 1`)
+	f(`* | sort by (x) offset 1 limit 10 | offset inf`, `* | sort by (x) offset 1 limit 10 | offset 18446744073709551615`)
+	f(`* | sort by (x) offset 1 limit 10 | limit inf`, `* | sort by (x) offset 1 limit 10 | limit 18446744073709551615`)
+
 	// 'limit N | offset M' where M >= N
 	f(`* | limit 10 | offset 20`, `* | limit 0`)
 
