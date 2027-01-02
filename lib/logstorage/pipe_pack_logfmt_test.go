@@ -83,27 +83,31 @@ func TestPipePackLogfmt(t *testing.T) {
 		},
 	})
 
-	// pack only the needed fields
+	// pack only the needed fields and skip empty values
 	f(`pack_logfmt fields (foo, baz) a`, [][]Field{
 		{
 			{"_msg", "x"},
 			{"foo", `abc`},
 			{"bar", `cde`},
+			{"baz", ""},
 		},
 		{
 			{"a", "b"},
 			{"c", "d"},
+			{"foo", ""},
 		},
 	}, [][]Field{
 		{
 			{"_msg", `x`},
 			{"foo", `abc`},
 			{"bar", `cde`},
+			{"baz", ""},
 			{"a", `foo=abc`},
 		},
 		{
 			{"a", ""},
 			{"c", "d"},
+			{"foo", ""},
 		},
 	})
 
