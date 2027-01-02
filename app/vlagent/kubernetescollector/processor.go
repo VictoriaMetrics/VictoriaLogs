@@ -19,6 +19,7 @@ import (
 
 	"github.com/VictoriaMetrics/VictoriaLogs/app/vlinsert/insertutil"
 	"github.com/VictoriaMetrics/VictoriaLogs/lib/logstorage"
+	"github.com/VictoriaMetrics/VictoriaLogs/lib/prefixfilter"
 )
 
 var (
@@ -60,12 +61,13 @@ type logFileProcessor struct {
 	lr       *logstorage.LogRows
 	tenantID logstorage.TenantID
 
-	// commonFields are common fields for the given log file.
-	commonFields        []logstorage.Field
-	commonFieldsJSONLen int
+	// podName handled by the processor.
+	podName string
+	// namespace name of the pod.
+	namespace string
 
-	// fieldsBuf is used for constructing log fields from commonFields and the actual log line fields before sending them to VictoriaLogs.
-	fieldsBuf     []logstorage.Field
+	extraFieldsJSONLen int
+
 	prevTimestamp int64
 
 	partialCRIStdout partialCRILineState
@@ -76,27 +78,40 @@ type logFileProcessor struct {
 }
 
 // newLogFileProcessor returns a new logFileProcessor for the given storage.
-// commonFields must not be modified as they can be accessed from multiple goroutines.
-func newLogFileProcessor(storage insertutil.LogRowsStorage, commonFields []logstorage.Field) *logFileProcessor {
-	var fs []logstorage.Field
-	for _, f := range commonFields {
+// metadataFields must not be modified as they can be accessed from multiple goroutines.
+func newLogFileProcessor(storage insertutil.LogRowsStorage, metadataFields []logstorage.Field) *logFileProcessor {
+	efsOrig := getExtraFields()
+	efs := slices.Clone(efsOrig)
+	for _, f := range metadataFields {
+		if prefixfilter.MatchFilters(*ignoreFields, f.Name) {
+			// extraFields in logstorage.LogRows are not checked against ignoreFields,
+			// so filter metadata fields here to exclude metadata fields from the log,
+			// according to the vlagent docs.
+			continue
+		}
+		if fieldIndex(efsOrig, []string{f.Name}) >= 0 {
+			// extraFields must overwrite metadata fields.
+			continue
+		}
 		if shouldIncludeMetadataField(f.Name) {
-			fs = append(fs, f)
+			efs = append(efs, f)
 		}
 	}
-	commonFields = fs
-	commonFieldsJSONLen := logstorage.EstimatedJSONRowLen(commonFields)
+	extraFieldsJSONLen := logstorage.EstimatedJSONRowLen(efs)
 
 	sfs := getStreamFields()
-	efs := getExtraFields()
 	lr := logstorage.GetLogRows(sfs, *ignoreFields, *decolorizeFields, efs, *insertutil.DefaultMsgValue)
 
+	podName := mustGetFieldValByName(metadataFields, "kubernetes.pod_name")
+	namespace := mustGetFieldValByName(metadataFields, "kubernetes.pod_namespace")
+
 	return &logFileProcessor{
-		storage:             storage,
-		lr:                  lr,
-		tenantID:            getTenantID(),
-		commonFields:        commonFields,
-		commonFieldsJSONLen: commonFieldsJSONLen,
+		storage:            storage,
+		lr:                 lr,
+		tenantID:           getTenantID(),
+		podName:            podName,
+		namespace:          namespace,
+		extraFieldsJSONLen: extraFieldsJSONLen,
 	}
 }
 
@@ -114,10 +129,8 @@ func (lfp *logFileProcessor) TryAddLine(logLine []byte) bool {
 		criLine, err := parseCRILineJSON(parser, logLine)
 		if err != nil {
 			rowsDroppedTotalInvalidCRI.Inc()
-			pod := mustGetFieldValByName(lfp.commonFields, "kubernetes.pod_name")
-			namespace := mustGetFieldValByName(lfp.commonFields, "kubernetes.pod_namespace")
 			invalidCRILineLogger.Errorf("skipping invalid json-file log line %q from Pod %q in Namespace %q: %s; "+
-				"see https://docs.victoriametrics.com/victorialogs/vlagent/#troubleshooting for more details", logLine, pod, namespace, err)
+				"see https://docs.victoriametrics.com/victorialogs/vlagent/#troubleshooting for more details", logLine, lfp.podName, lfp.namespace, err)
 			return true
 		}
 
@@ -129,12 +142,10 @@ func (lfp *logFileProcessor) TryAddLine(logLine []byte) bool {
 	criLine, err := parseCRILine(logLine)
 	if err != nil {
 		rowsDroppedTotalInvalidCRI.Inc()
-		pod := mustGetFieldValByName(lfp.commonFields, "kubernetes.pod_name")
-		namespace := mustGetFieldValByName(lfp.commonFields, "kubernetes.pod_namespace")
 		lfp.partialCRIStdout.reset()
 		lfp.partialCRIStderr.reset()
 		invalidCRILineLogger.Errorf("skipping invalid CRI log line %q from Pod %q in Namespace %q: %s; "+
-			"see https://docs.victoriametrics.com/victorialogs/vlagent/#troubleshooting for more details", logLine, pod, namespace, err)
+			"see https://docs.victoriametrics.com/victorialogs/vlagent/#troubleshooting for more details", logLine, lfp.podName, lfp.namespace, err)
 		return true
 	}
 
@@ -208,10 +219,8 @@ func (lfp *logFileProcessor) joinPartialLinesSlow(state *partialCRILineState, cr
 	if state.size > maxLogLineSize {
 		// Discard the too large log line.
 		tooLongLinesSkipped.Inc()
-		pod := mustGetFieldValByName(lfp.commonFields, "kubernetes.pod_name")
-		namespace := mustGetFieldValByName(lfp.commonFields, "kubernetes.pod_namespace")
 		logLineExceedsMaxLineSizeLogger.Warnf("skipping log entry from Pod %q in namespace %q: entry size of %.2f MiB exceeds the maximum allowed size of %d MiB",
-			pod, namespace, float64(state.size)/1024/1024, maxLogLineSize/1024/1024)
+			lfp.podName, lfp.namespace, float64(state.size)/1024/1024, maxLogLineSize/1024/1024)
 		return 0, nil, true
 	}
 
@@ -267,18 +276,14 @@ func (lfp *logFileProcessor) addLineInternal(criTimestamp int64, line []byte, st
 	lfp.addRow(timestamp, parser.Fields)
 
 	lfp.rowsIngestedLocal++
-	lfp.bytesIngestedLocal += lfp.commonFieldsJSONLen + len(line) + len(`"output_stream":"stderr",`)
+	lfp.bytesIngestedLocal += lfp.extraFieldsJSONLen + len(line) + len(`"output_stream":"stderr",`)
 	if lfp.rowsIngestedLocal > 128 {
 		lfp.flushMetrics()
 	}
 }
 
 func (lfp *logFileProcessor) addRow(timestamp int64, fields []logstorage.Field) {
-	clear(lfp.fieldsBuf)
-	lfp.fieldsBuf = append(lfp.fieldsBuf[:0], lfp.commonFields...)
-	lfp.fieldsBuf = append(lfp.fieldsBuf, fields...)
-
-	lfp.lr.MustAdd(lfp.tenantID, timestamp, lfp.fieldsBuf, -1)
+	lfp.lr.MustAdd(lfp.tenantID, timestamp, fields, -1)
 	lfp.storage.MustAddRows(lfp.lr)
 	lfp.lr.ResetKeepSettings()
 }
@@ -672,7 +677,7 @@ func getTimeFields() []string {
 }
 
 // defaultStreamFields is a list of default _stream fields.
-// Must be synced with getCommonFields.
+// Must be synced with getMetadataFields.
 var defaultStreamFields = []string{"kubernetes.container_name", "kubernetes.pod_name", "kubernetes.pod_namespace"}
 
 func getStreamFields() []string {
@@ -712,14 +717,14 @@ var partialCRIContentBufPool bytesutil.ByteBufferPool
 
 var criJSONParserPool fastjson.ParserPool
 
-func mustGetFieldValByName(commonFields []logstorage.Field, fieldName string) string {
-	n := slices.IndexFunc(commonFields, func(f logstorage.Field) bool {
+func mustGetFieldValByName(fields []logstorage.Field, fieldName string) string {
+	n := slices.IndexFunc(fields, func(f logstorage.Field) bool {
 		return f.Name == fieldName
 	})
 	if n < 0 {
-		panic(fmt.Errorf("BUG: cannot find field %q in commonFields", fieldName))
+		panic(fmt.Errorf("BUG: cannot find field %q in fields", fieldName))
 	}
-	return commonFields[n].Value
+	return fields[n].Value
 }
 
 var tooLongLinesSkipped = metrics.GetOrCreateCounter("vl_too_long_lines_skipped_total")
