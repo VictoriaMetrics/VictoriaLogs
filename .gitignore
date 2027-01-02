@@ -10,6 +10,7 @@
 /vmdocs
 /gocache-for-docker
 /victoria-logs-data
+/benchmarks/datasets
 /vlagent-remotewrite-data
 /vlagent-kubernetes-checkpoints.json
 /vlagent-file-checkpoints.json
