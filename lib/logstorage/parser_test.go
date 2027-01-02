@@ -4324,6 +4324,33 @@ func TestQueryCanReturnTimeSortedNResults(t *testing.T) {
 	f("* | fields foo, _time | filter foo:bar", true)
 }
 
+func TestQueryRemovesTimeField(t *testing.T) {
+	f := func(qStr string, want bool) {
+		t.Helper()
+
+		q, err := ParseQuery(qStr)
+		if err != nil {
+			t.Fatalf("cannot parse [%s]: %s", qStr, err)
+		}
+		if got := q.RemovesTimeField(); got != want {
+			t.Fatalf("unexpected RemovesTimeField() for %q; got %v; want %v", qStr, got, want)
+		}
+	}
+
+	f("*", false)
+	f("* | fields _*", false)
+	f("* | delete foo", false)
+	f("* | fields ts | copy ts as _time", false)
+	f("* | delete _time | copy ts as _time | fields _time, _msg", false)
+	f("* | len(_time) as _time", false)
+
+	f("* | fields _msg", true)
+	f("* | delete _*", true)
+	f("* | delete _time | fields _time, _msg", true)
+	f("* | fields _msg | filter _msg:* | delete foo", true)
+	f("* | copy ts as _time | fields _msg", true)
+}
+
 func TestQueryCanLiveTail(t *testing.T) {
 	f := func(qStr string, resultExpected bool) {
 		t.Helper()

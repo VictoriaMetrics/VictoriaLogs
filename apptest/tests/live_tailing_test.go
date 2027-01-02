@@ -79,3 +79,42 @@ func testLiveTailing_TooManyLogs(t *testing.T, sut *apptest.Vlinstance) {
 		t.Fatalf("unexpected response:\n%s", line)
 	}
 }
+
+func TestLiveTailing_TimeField(t *testing.T) {
+	testSingleAndCluster(t, testLiveTailing_TimeField)
+}
+
+func testLiveTailing_TimeField(t *testing.T, sut *apptest.Vlinstance) {
+	// Reject queries that remove _time even when no logs match.
+	f := func(query string) {
+		t.Helper()
+
+		ltr := sut.LiveTail(t, query, apptest.LiveTailOpts{})
+		defer ltr.Close()
+		if ltr.StatusCode != http.StatusBadRequest {
+			t.Fatalf("unexpected status for %q; got %d; want %d", query, ltr.StatusCode, http.StatusBadRequest)
+		}
+		if line := ltr.NextLine(t); !strings.Contains(line, "must return the _time field for live tailing") {
+			t.Fatalf("unexpected response for %q: %s", query, line)
+		}
+	}
+	f("* | fields _msg")
+	f("* | fields _msg | filter _msg:*")
+	f("* | delete _time")
+
+	// A later pipe can restore _time.
+	ts := time.Now().UTC().Format(time.RFC3339Nano)
+	sut.JSONLineWrite(t, []string{fmt.Sprintf(`{"_time":%q,"ts":%q,"_msg":"test"}`, ts, ts)}, apptest.IngestOpts{})
+	sut.ForceFlush(t)
+
+	ltr := sut.LiveTail(t, "* | delete _time | copy ts as _time | fields _time, _msg", apptest.LiveTailOpts{
+		Offset: "0s",
+	})
+	defer ltr.Close()
+	if ltr.StatusCode != http.StatusOK {
+		t.Fatalf("unexpected status %d; want %d", ltr.StatusCode, http.StatusOK)
+	}
+	if line, want := ltr.NextLine(t), fmt.Sprintf(`{"_time":%q,"_msg":"test"}`, ts); line != want {
+		t.Fatalf("unexpected line\ngot\n%s\nwant\n%s", line, want)
+	}
+}
