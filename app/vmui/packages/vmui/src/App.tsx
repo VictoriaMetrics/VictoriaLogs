@@ -5,6 +5,8 @@ import ThemeProvider from "./components/Main/ThemeProvider/ThemeProvider";
 import QueryPage from "./pages/QueryPage/QueryPage";
 import LogsLayout from "./layouts/LogsLayout/LogsLayout";
 import OverviewPage from "./pages/OverviewPage/OverviewPage";
+import ExploreRules from "./pages/ExploreAlerts/ExploreRules";
+import ExploreNotifiers from "./pages/ExploreAlerts/ExploreNotifiers";
 import router from "./router";
 import PreviewIcons from "./components/Main/Icons/PreviewIcons";
 import AllButtonsPreview from "./components/Main/Button/AllButtonsPreview";
@@ -32,6 +34,14 @@ const App: FC = () => {
                 <Route
                   path={router.overview}
                   element={<OverviewPage/>}
+                />
+                <Route
+                  path={router.rules}
+                  element={<ExploreRules/>}
+                />
+                <Route
+                  path={router.notifiers}
+                  element={<ExploreNotifiers/>}
                 />
 
                 {isDev && (

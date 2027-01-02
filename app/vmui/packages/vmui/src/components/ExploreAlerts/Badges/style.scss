@@ -1,0 +1,41 @@
+@use "src/styles/variables" as *;
+
+$state-colors: (
+  firing: $color-error,
+  pending: $color-warning,
+  inactive: $color-success,
+  ok: $color-success,
+);
+
+.vm-alerts-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc($padding-small / 2);
+}
+
+.vm-alerts-badge {
+  max-width: 300px;
+  padding: 3px 6px;
+  overflow: hidden;
+  border: 1px solid $color-text-disabled;
+  border-radius: $border-radius-small;
+  color: $color-text-secondary;
+  font-size: $font-size-small;
+  font-weight: 400;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  @each $state, $color in $state-colors {
+    &_#{$state} {
+      border-color: $color;
+      color: $color;
+    }
+  }
+
+  &_unhealthy {
+    border-color: $color-error;
+    background-color: $color-error;
+    color: $color-error-text;
+  }
+}

@@ -1,0 +1,43 @@
+@use "src/styles/variables" as *;
+
+.vm-alerts-table-wrapper {
+  overflow-x: auto;
+}
+
+.vm-alerts-table {
+  width: 100%;
+  font-size: $font-size-small;
+  line-height: 1.4;
+
+  &__title {
+    padding: $padding-small;
+    font-size: $font-size;
+    font-weight: 500;
+  }
+
+  th,
+  td {
+    padding: $padding-small;
+    text-align: left;
+    vertical-align: top;
+    white-space: pre-line;
+    word-break: break-word;
+  }
+
+  th {
+    color: $color-text-secondary;
+    font-weight: 400;
+  }
+
+  thead th {
+    white-space: nowrap;
+  }
+
+  tr:not(:last-child) {
+    border-bottom: $border-divider;
+  }
+
+  &_details th {
+    width: 150px;
+  }
+}
