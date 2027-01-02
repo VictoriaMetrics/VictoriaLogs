@@ -66,6 +66,14 @@ func (tsnt *timeSortedNThreshold) getAdjustedTimeRange(minTimestamp, maxTimestam
 	return minTimestamp, maxTimestamp
 }
 
+// isWorseTimestamp returns true if the given timestamp seen in pipes is worse than the current threshold.
+func (tsnt *timeSortedNThreshold) isWorseTimestamp(timestamp int64) bool {
+	if tsnt == nil {
+		return false
+	}
+	return isWorseInt64(timestamp, tsnt.threshold.Load(), tsnt.isDesc)
+}
+
 // updateThreshold updates tsnt.threshold with the given timestamp seen in pipes if it is better than the current threshold.
 func (tsnt *timeSortedNThreshold) updateThreshold(timestamp int64) {
 	if tsnt == nil {
