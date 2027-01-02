@@ -80,9 +80,16 @@ func (pdp *pipeDropEmptyFieldsProcessor) writeBlock(workerID uint, br *blockResu
 
 	cs := br.getColumns()
 
+	timeIdx := -1
 	shard.columnValues = slicesutil.SetLength(shard.columnValues, len(cs))
 	columnValues := shard.columnValues
 	for i, c := range cs {
+		if c.isTime && c.name == "_time" {
+			// _time values are never empty. Keep them as timestamps, so _time stays a time column.
+			timeIdx = i
+			columnValues[i] = nil
+			continue
+		}
 		columnValues[i] = c.getValues(br)
 	}
 
@@ -95,10 +102,23 @@ func (pdp *pipeDropEmptyFieldsProcessor) writeBlock(workerID uint, br *blockResu
 	// Slow path - drop fields with empty values
 	shard.wctx.init(workerID, pdp.ppNext)
 
+	var timestamps []int64
+	if timeIdx >= 0 {
+		timestamps = br.getTimestamps()
+	}
+
 	fields := shard.fields
 	for rowIdx := range br.rowsLen {
 		fields = fields[:0]
+		fieldsTimeIdx := -1
+		timestamp := int64(0)
 		for i, values := range columnValues {
+			if i == timeIdx {
+				fieldsTimeIdx = len(fields)
+				timestamp = timestamps[rowIdx]
+				fields = append(fields, Field{Name: "_time"})
+				continue
+			}
 			v := values[rowIdx]
 			if v == "" {
 				continue
@@ -108,7 +128,7 @@ func (pdp *pipeDropEmptyFieldsProcessor) writeBlock(workerID uint, br *blockResu
 				Value: values[rowIdx],
 			})
 		}
-		shard.wctx.writeRow(fields)
+		shard.wctx.writeRow(fields, fieldsTimeIdx, timestamp)
 	}
 	shard.fields = fields
 
@@ -126,6 +146,12 @@ type pipeDropEmptyFieldsWriteContext struct {
 	rcs []resultColumn
 	br  blockResult
 
+	// timeIdx is the index of the _time column in rcs, or -1 if rcs has no _time column.
+	timeIdx int
+
+	// timestamps contains _time values for the rows in the current block.
+	timestamps []int64
+
 	// rowsCount is the number of rows in the current block
 	rowsCount int
 
@@ -136,6 +162,9 @@ type pipeDropEmptyFieldsWriteContext struct {
 func (wctx *pipeDropEmptyFieldsWriteContext) reset() {
 	wctx.workerID = 0
 	wctx.ppNext = nil
+
+	wctx.timeIdx = -1
+	wctx.timestamps = wctx.timestamps[:0]
 
 	rcs := wctx.rcs
 	for i := range rcs {
@@ -154,7 +183,10 @@ func (wctx *pipeDropEmptyFieldsWriteContext) init(workerID uint, ppNext pipeProc
 	wctx.ppNext = ppNext
 }
 
-func (wctx *pipeDropEmptyFieldsWriteContext) writeRow(fields []Field) {
+// writeRow writes fields to wctx.
+//
+// fields[timeIdx] is the _time field with the given timestamp. timeIdx is -1 if fields have no _time field.
+func (wctx *pipeDropEmptyFieldsWriteContext) writeRow(fields []Field, timeIdx int, timestamp int64) {
 	if len(fields) == 0 {
 		// skip rows without non-empty fields
 		return
@@ -180,9 +212,14 @@ func (wctx *pipeDropEmptyFieldsWriteContext) writeRow(fields []Field) {
 			rcs = appendResultColumnWithName(rcs, f.Name)
 		}
 		wctx.rcs = rcs
+		wctx.timeIdx = timeIdx
 	}
 
 	for i, f := range fields {
+		if i == wctx.timeIdx {
+			wctx.timestamps = append(wctx.timestamps, timestamp)
+			continue
+		}
 		v := f.Value
 		rcs[i].addValue(v)
 		wctx.valuesLen += len(v)
@@ -201,8 +238,9 @@ func (wctx *pipeDropEmptyFieldsWriteContext) flush() {
 
 	// Flush rcs to ppNext
 	br := &wctx.br
-	br.setResultColumns(rcs, wctx.rowsCount)
+	br.setResultColumnsWithTimestamps(rcs, wctx.rowsCount, wctx.timeIdx, wctx.timestamps)
 	wctx.rowsCount = 0
+	wctx.timestamps = wctx.timestamps[:0]
 	wctx.ppNext.writeBlock(wctx.workerID, br)
 	br.reset()
 	for i := range rcs {

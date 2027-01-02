@@ -267,7 +267,7 @@ func TestStorageRunQuery_TimeSortedN(t *testing.T) {
 	f("* | filter level:error | fields _time, id, app | sort by (_time desc) limit 10", true)
 	f("* | format '<app>' as x | sort by (_time) limit 10", false)
 
-	// pipes in front of the sort pipe, which convert _time to a string column
+	// pipes in front of the sort pipe, which rebuild blocks and keep _time as a time column
 	f("* | unpack_json | sort by (_time desc) limit 10", true)
 	f("* | unpack_logfmt | sort by (_time) limit 10", false)
 	f("* | unpack_syslog | sort by (_time desc) limit 10", true)
